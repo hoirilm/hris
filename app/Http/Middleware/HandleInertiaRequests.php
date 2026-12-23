@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Models\Company;
+use Illuminate\Http\Request;
+use Inertia\Middleware;
+
+class HandleInertiaRequests extends Middleware
+{
+    protected $rootView = 'app';
+
+    public function version(Request $request): ?string
+    {
+        return parent::version($request);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function share(Request $request): array
+    {
+        $user = $request->user();
+        $user?->loadMissing(['roles:id,slug,name', 'branchScopes:id,code,name', 'employee:id,public_id,user_id,branch_id,full_name,nip']);
+
+        return [
+            ...parent::share($request),
+            'name' => config('app.name'),
+            'companyName' => Company::query()->value('name') ?? config('app.name'),
+            'auth' => [
+                'user' => $user ? [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'email_verified_at' => $user->email_verified_at?->toISOString(),
+                    'roles' => $user->roles->map(fn ($r) => ['slug' => $r->slug, 'name' => $r->name])->values()->all(),
+                    'branch_scopes' => $user->branchScopes->map(fn ($b) => ['id' => $b->id, 'code' => $b->code, 'name' => $b->name])->values()->all(),
+                    'employee_public_id' => $user->employee?->public_id,
+                    'permissions' => [
+                        'manage_employees' => $user->canManageEmployees(),
+                        'view_compensation' => $user->canViewCompensation(),
+                        'manage_settings' => $user->canManageSettings(),
+                        'view_audit_logs' => $user->canViewAuditLogs(),
+                        'all_branches' => $user->canAccessAllBranches(),
+                    ],
+                ] : null,
+            ],
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
+            ],
+            'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+        ];
+    }
+}
