@@ -88,6 +88,12 @@ class Employee extends Model
         return $this->belongsTo(JobPosition::class);
     }
 
+    /** @return BelongsTo<WorkSchedule, $this> */
+    public function workSchedule(): BelongsTo
+    {
+        return $this->belongsTo(WorkSchedule::class);
+    }
+
     /** @return BelongsTo<Employee, $this> */
     public function manager(): BelongsTo
     {
@@ -122,5 +128,35 @@ class Employee extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(EmployeeDocument::class)->with('attachment')->latest();
+    }
+
+    /** @return HasMany<AttendanceRecord, $this> */
+    public function attendanceRecords(): HasMany
+    {
+        return $this->hasMany(AttendanceRecord::class)->orderByDesc('work_date');
+    }
+
+    /** @return HasMany<FingerprintLog, $this> */
+    public function fingerprintLogs(): HasMany
+    {
+        return $this->hasMany(FingerprintLog::class)->orderByDesc('punched_at');
+    }
+
+    /** @return HasMany<LeaveBalance, $this> */
+    public function leaveBalances(): HasMany
+    {
+        return $this->hasMany(LeaveBalance::class);
+    }
+
+    /** @return HasMany<LeaveRequest, $this> */
+    public function leaveRequests(): HasMany
+    {
+        return $this->hasMany(LeaveRequest::class)->latest();
+    }
+
+    /** @return HasMany<OvertimeRequest, $this> */
+    public function overtimeRequests(): HasMany
+    {
+        return $this->hasMany(OvertimeRequest::class)->latest();
     }
 }

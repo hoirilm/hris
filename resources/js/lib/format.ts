@@ -63,3 +63,49 @@ export const docTypeLabel: Record<string, string> = {
     certificate: 'Sertifikat',
     other: 'Lainnya',
 };
+
+export const attendanceStatusLabel: Record<string, string> = {
+    present: 'Hadir',
+    late: 'Terlambat',
+    wfa: 'WFA',
+    leave: 'Cuti / Izin',
+    sick: 'Sakit',
+    holiday: 'Libur',
+    absent: 'Alpa',
+    incomplete: 'Belum Lengkap',
+};
+
+export const attendanceSourceLabel: Record<string, string> = {
+    web: 'Web',
+    mobile_pwa: 'HP / PWA',
+    fingerprint: 'Fingerprint',
+    manual: 'Manual HR',
+};
+
+export const approvalStatusLabel: Record<string, string> = {
+    pending_manager: 'Menunggu Atasan',
+    pending_hr: 'Menunggu HR',
+    approved: 'Disetujui',
+    rejected: 'Ditolak',
+    cancelled: 'Dibatalkan',
+};
+
+export function formatMinutes(minutes: number | null | undefined): string {
+    if (!minutes || minutes <= 0) {
+        return '-';
+    }
+    const hrs = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    if (hrs === 0) {
+        return `${mins} mnt`;
+    }
+    return mins === 0 ? `${hrs} jam` : `${hrs} jam ${mins} mnt`;
+}
+
+export function getXsrfToken(): string {
+    if (typeof document === 'undefined') {
+        return '';
+    }
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : '';
+}

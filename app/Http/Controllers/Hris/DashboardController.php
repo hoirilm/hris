@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
+use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\LeaveRequest;
+use App\Models\OvertimeRequest;
 use App\Models\StatutoryRate;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -80,13 +84,55 @@ class DashboardController extends Controller
             ])->all()
             : [];
 
+        $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+        $todayAttendance = AttendanceRecord::query()
+            ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+            ->whereDate('work_date', $today);
+
+        $myToday = null;
+        if ($user->employee !== null) {
+            $tz = $user->employee->branch?->timezone ?? (string) config('hris.default_timezone', 'Asia/Jakarta');
+            $rec = AttendanceRecord::query()
+                ->where('employee_id', $user->employee->id)
+                ->whereDate('work_date', Carbon::now($tz)->toDateString())
+                ->first();
+            $myToday = $rec !== null ? [
+                'status' => $rec->status,
+                'work_mode' => $rec->work_mode,
+                'clock_in_at' => $rec->clock_in_at?->copy()->setTimezone($tz)->format('H:i'),
+                'clock_out_at' => $rec->clock_out_at?->copy()->setTimezone($tz)->format('H:i'),
+                'needs_review' => $rec->needs_review,
+            ] : null;
+        }
+
+        $pendingApprovals = 0;
+        if ($user->canApproveTeam()) {
+            $leaveQ = LeaveRequest::query()->whereIn('status', ['pending_manager', 'pending_hr']);
+            $otQ = OvertimeRequest::query()->whereIn('status', ['pending_manager', 'pending_hr']);
+            if ($user->canManageAttendance()) {
+                if ($allowedBranchIds !== null) {
+                    $leaveQ->whereHas('employee', fn ($q) => $q->whereIn('branch_id', $allowedBranchIds));
+                    $otQ->whereHas('employee', fn ($q) => $q->whereIn('branch_id', $allowedBranchIds));
+                }
+            } else {
+                $subIds = $user->subordinateEmployeeIds();
+                $leaveQ->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
+                $otQ->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
+            }
+            $pendingApprovals = $leaveQ->count() + $otQ->count();
+        }
+
         return Inertia::render('dashboard', [
             'stats' => [
                 'total_employees' => $totalEmployees,
                 'total_branches' => $totalBranches,
                 'expiring_contracts' => $expiringContracts,
                 'missing_pin' => $missingPin,
+                'present_today' => (clone $todayAttendance)->whereIn('status', ['present', 'late', 'wfa'])->count(),
+                'review_today' => (clone $todayAttendance)->where('needs_review', true)->count(),
+                'pending_approvals' => $pendingApprovals,
             ],
+            'myToday' => $myToday,
             'byBranch' => $byBranch,
             'byDepartment' => $byDepartment,
             'byStatus' => $byStatus,

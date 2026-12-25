@@ -150,4 +150,42 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         return $this->hasRole(['super_admin']);
     }
+
+    public function canManageAttendance(): bool
+    {
+        return $this->hasRole(['super_admin', 'hr_admin', 'branch_admin']);
+    }
+
+    public function canManageHolidays(): bool
+    {
+        return $this->hasRole(['super_admin', 'hr_admin']);
+    }
+
+    public function canApproveTeam(): bool
+    {
+        if ($this->canManageAttendance() || $this->hasRole(Role::MANAGER)) {
+            return true;
+        }
+
+        return $this->employee !== null && $this->employee->subordinates()->exists();
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function subordinateEmployeeIds(): array
+    {
+        if ($this->employee === null) {
+            return [];
+        }
+
+        /** @var list<int> $ids */
+        $ids = $this->employee->subordinates()
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+
+        return $ids;
+    }
 }

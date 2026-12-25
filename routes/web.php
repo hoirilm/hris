@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Hris\AttachmentController;
+use App\Http\Controllers\Hris\AttendanceController;
 use App\Http\Controllers\Hris\AuditLogController;
 use App\Http\Controllers\Hris\BranchController;
 use App\Http\Controllers\Hris\DashboardController;
@@ -46,14 +47,31 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit.index');
     });
 
-    // Placeholder rapi untuk Tahap 2 & 3 (skema DB sudah siap)
-    Route::inertia('kehadiran', 'roadmap/module', [
-        'title' => 'Kehadiran',
-        'phase' => 'Tahap 2',
-        'summary' => 'Absensi hybrid (WFO GPS & WFA + selfie), cadangan impor CSV mesin fingerprint anti-duplikat, cuti/izin, dan pengajuan lembur.',
-        'tablesReady' => ['attendance_records', 'attendance_imports', 'fingerprint_logs', 'overtime_requests', 'leave_types', 'leave_balances', 'leave_requests'],
-    ])->name('kehadiran.index');
+    // Modul Tahap 2A: Kehadiran, Fingerprint, Cuti & Lembur
+    Route::prefix('kehadiran')->name('kehadiran.')->group(function () {
+        Route::get('/', [AttendanceController::class, 'index'])->name('index');
+        Route::post('/clock-in', [AttendanceController::class, 'clockIn'])->name('clock-in');
+        Route::post('/clock-out', [AttendanceController::class, 'clockOut'])->name('clock-out');
+        Route::post('/manual', [AttendanceController::class, 'storeManual'])->name('manual');
+        Route::post('/rekap/{record}/tinjau', [AttendanceController::class, 'reviewRecord'])->name('review');
 
+        Route::post('/cuti', [AttendanceController::class, 'storeLeave'])->name('leave.store');
+        Route::post('/cuti/{leaveRequest}/keputusan', [AttendanceController::class, 'decideLeave'])->name('leave.decide');
+        Route::post('/cuti/{leaveRequest}/batal', [AttendanceController::class, 'cancelLeave'])->name('leave.cancel');
+
+        Route::post('/lembur', [AttendanceController::class, 'storeOvertime'])->name('overtime.store');
+        Route::post('/lembur/{overtimeRequest}/keputusan', [AttendanceController::class, 'decideOvertime'])->name('overtime.decide');
+        Route::post('/lembur/{overtimeRequest}/batal', [AttendanceController::class, 'cancelOvertime'])->name('overtime.cancel');
+
+        Route::post('/fingerprint/preview', [AttendanceController::class, 'previewFingerprint'])->name('fingerprint.preview');
+        Route::post('/fingerprint/import', [AttendanceController::class, 'importFingerprint'])->name('fingerprint.import');
+        Route::get('/fingerprint/{import}', [AttendanceController::class, 'showImportLogs'])->name('fingerprint.show');
+
+        Route::post('/hari-libur', [AttendanceController::class, 'storeHoliday'])->name('holiday.store');
+        Route::delete('/hari-libur/{holiday}', [AttendanceController::class, 'destroyHoliday'])->name('holiday.destroy');
+    });
+
+    // Placeholder rapi untuk Tahap 2B & 3 (skema DB sudah siap)
     Route::inertia('reimbursement', 'roadmap/module', [
         'title' => 'Reimbursement',
         'phase' => 'Tahap 2',

@@ -15,6 +15,9 @@ export type UserPermissions = {
     manage_settings: boolean;
     view_audit_logs: boolean;
     all_branches: boolean;
+    manage_attendance: boolean;
+    approve_team: boolean;
+    manage_holidays: boolean;
 };
 
 export type User = {
