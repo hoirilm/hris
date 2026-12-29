@@ -1,0 +1,68 @@
+<?php
+
+use App\Http\Controllers\Api\V1\ApprovalController;
+use App\Http\Controllers\Api\V1\AttendanceController;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\LeaveController;
+use App\Http\Controllers\Api\V1\OvertimeController;
+use App\Http\Controllers\Api\V1\PayrollController;
+use App\Http\Controllers\Api\V1\ReimbursementController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->name('api.v1.')->group(function () {
+    // Public auth endpoint (rate-limited against brute-force)
+    Route::post('/auth/login', [AuthController::class, 'login'])
+        ->middleware('throttle:10,1')
+        ->name('auth.login');
+
+    // Authenticated ESS & MSS endpoints via Laravel Sanctum Bearer Token
+    Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me'])->name('auth.me');
+        Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+        Route::post('/auth/logout-all', [AuthController::class, 'logoutAll'])->name('auth.logout-all');
+
+        // Kehadiran (WFO GPS + anti-mock flag / WFA + selfie)
+        Route::prefix('attendance')->name('attendance.')->group(function () {
+            Route::get('/today', [AttendanceController::class, 'today'])->name('today');
+            Route::get('/history', [AttendanceController::class, 'history'])->name('history');
+            Route::post('/clock-in', [AttendanceController::class, 'clockIn'])->name('clock-in');
+            Route::post('/clock-out', [AttendanceController::class, 'clockOut'])->name('clock-out');
+        });
+
+        // Cuti & Izin
+        Route::prefix('leaves')->name('leaves.')->group(function () {
+            Route::get('/', [LeaveController::class, 'index'])->name('index');
+            Route::post('/', [LeaveController::class, 'store'])->name('store');
+            Route::post('/{leaveRequest}/cancel', [LeaveController::class, 'cancel'])->name('cancel');
+        });
+
+        // Lembur
+        Route::prefix('overtimes')->name('overtimes.')->group(function () {
+            Route::get('/', [OvertimeController::class, 'index'])->name('index');
+            Route::post('/', [OvertimeController::class, 'store'])->name('store');
+            Route::post('/{overtimeRequest}/cancel', [OvertimeController::class, 'cancel'])->name('cancel');
+        });
+
+        // Persetujuan Tim (MSS)
+        Route::prefix('approvals')->name('approvals.')->group(function () {
+            Route::get('/', [ApprovalController::class, 'index'])->name('index');
+            Route::post('/leaves/{leaveRequest}', [ApprovalController::class, 'decideLeave'])->name('leave.decide');
+            Route::post('/overtimes/{overtimeRequest}', [ApprovalController::class, 'decideOvertime'])->name('overtime.decide');
+            Route::post('/reimbursements/{reimbursement}', [ApprovalController::class, 'decideReimbursement'])->name('reimbursement.decide');
+        });
+
+        // Reimbursement
+        Route::prefix('reimbursements')->name('reimbursements.')->group(function () {
+            Route::get('/', [ReimbursementController::class, 'index'])->name('index');
+            Route::post('/', [ReimbursementController::class, 'store'])->name('store');
+            Route::post('/{reimbursement}/cancel', [ReimbursementController::class, 'cancel'])->name('cancel');
+        });
+
+        // Slip Gaji & Kasbon Pribadi
+        Route::get('/payslips', [PayrollController::class, 'payslips'])->name('payslips.index');
+        Route::get('/payslips/{payrollItem}', [PayrollController::class, 'showPayslip'])->name('payslips.show');
+        Route::get('/loans', [PayrollController::class, 'loans'])->name('loans.index');
+        Route::post('/loans', [PayrollController::class, 'storeLoan'])->name('loans.store');
+        Route::post('/loans/{loan}/cancel', [PayrollController::class, 'cancelLoan'])->name('loans.cancel');
+    });
+});
