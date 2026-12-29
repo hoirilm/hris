@@ -157,4 +157,10 @@
     body {
         @apply bg-background text-foreground antialiased;
     }
+
+    button,
+    a,
+    [role='tab'] {
+        touch-action: manipulation;
+    }
 }

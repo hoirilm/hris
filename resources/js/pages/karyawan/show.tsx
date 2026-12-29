@@ -198,7 +198,7 @@ export default function KaryawanShow({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-7 shrink-0"
+                                className="size-9 shrink-0 sm:size-8"
                                 aria-label={`Sembunyikan ${label}`}
                                 onClick={() =>
                                     setRevealed((prev) => {
@@ -215,7 +215,7 @@ export default function KaryawanShow({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-7 shrink-0"
+                                className="size-9 shrink-0 sm:size-8"
                                 aria-label={`Tampilkan ${label}`}
                                 title="Tampilkan (wajib kata sandi & tercatat di audit log)"
                                 onClick={() => {

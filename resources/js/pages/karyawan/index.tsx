@@ -423,8 +423,83 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                     </div>
                 )}
 
-                {/* Data Table */}
-                <Card className="overflow-hidden py-0">
+                {/* Mobile Card List (< 640px) */}
+                <div className="space-y-3 sm:hidden">
+                    {loading ? (
+                        <Card>
+                            <CardContent className="py-8 text-center text-sm text-muted-foreground">
+                                Memuat data karyawan...
+                            </CardContent>
+                        </Card>
+                    ) : employees.data.length === 0 ? (
+                        <Card>
+                            <CardContent className="p-0">
+                                <EmptyState
+                                    icon={Users}
+                                    title="Karyawan tidak ditemukan"
+                                    description="Ubah pencarian atau filter untuk menampilkan data."
+                                />
+                            </CardContent>
+                        </Card>
+                    ) : (
+                        employees.data.map((emp) => (
+                            <Card key={emp.public_id} className="gap-3 py-4">
+                                <CardContent className="space-y-2.5 px-4">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <Link
+                                            href={`/karyawan/${emp.public_id}`}
+                                            className="min-w-0 flex-1"
+                                        >
+                                            <div className="truncate text-sm font-semibold hover:text-primary">
+                                                {emp.full_name}
+                                            </div>
+                                            <div className="truncate text-xs text-muted-foreground">
+                                                {emp.nip} ·{' '}
+                                                {emp.job_position ??
+                                                    'Tanpa jabatan'}
+                                            </div>
+                                        </Link>
+                                        <Badge
+                                            variant={
+                                                emp.employment_status ===
+                                                'pkwtt'
+                                                    ? 'success'
+                                                    : emp.employment_status ===
+                                                        'probation'
+                                                      ? 'warning'
+                                                      : 'info'
+                                            }
+                                        >
+                                            {employmentStatusLabel[
+                                                emp.employment_status
+                                            ]?.split(' ')[0] ??
+                                                emp.employment_status}
+                                        </Badge>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                        {emp.branch && (
+                                            <Badge variant="outline">
+                                                {emp.branch.code}
+                                            </Badge>
+                                        )}
+                                        <Badge variant="outline">
+                                            {workModeLabel[emp.work_mode] ??
+                                                emp.work_mode}
+                                        </Badge>
+                                        {emp.department && (
+                                            <span className="text-muted-foreground">
+                                                {emp.department}
+                                            </span>
+                                        )}
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        ))
+                    )}
+                </div>
+
+                {/* Desktop / Tablet Data Table */}
+                <Card className="hidden overflow-hidden py-0 sm:block">
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                             <thead className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">

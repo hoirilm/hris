@@ -6,6 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
 import { CommandPalette } from '@/components/command-palette';
+import { MobileBottomNav } from '@/components/mobile-bottom-nav';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppSidebarLayout({
@@ -36,7 +37,7 @@ export default function AppSidebarLayout({
             <AppContent
                 variant="sidebar"
                 id="main-content"
-                className="min-w-0 overflow-x-clip"
+                className="min-w-0 overflow-x-clip pb-20 md:pb-0 print:pb-0"
             >
                 <AppSidebarHeader
                     breadcrumbs={breadcrumbs}
@@ -44,6 +45,7 @@ export default function AppSidebarLayout({
                 />
                 {children}
             </AppContent>
+            <MobileBottomNav />
             <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
         </AppShell>
     );

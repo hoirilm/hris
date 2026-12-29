@@ -37,7 +37,7 @@ export function AppSidebarHeader({
                         size="sm"
                         onClick={onOpenSearch}
                         aria-label="Buka pencarian cepat"
-                        className="h-8 gap-2 rounded-full border-border/80 bg-card px-3 text-xs font-normal text-muted-foreground hover:text-foreground"
+                        className="h-9 gap-2 rounded-full border-border/80 bg-card px-3 text-xs font-normal text-muted-foreground hover:text-foreground sm:h-8"
                     >
                         <Search className="size-3.5" />
                         <span className="hidden md:inline">Cari cepat...</span>
@@ -55,7 +55,7 @@ export function AppSidebarHeader({
                     aria-label={
                         isDark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'
                     }
-                    className="h-8 gap-1.5 rounded-full border-border/80 bg-card px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    className="h-9 gap-1.5 rounded-full border-border/80 bg-card px-3 text-xs font-medium text-muted-foreground hover:text-foreground sm:h-8"
                     title={
                         isDark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'
                     }
