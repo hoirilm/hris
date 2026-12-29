@@ -1,6 +1,8 @@
 import { router, useForm } from '@inertiajs/react';
 import { Clock4, Send, X } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { ApprovalStepper } from '@/components/approval-stepper';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -45,6 +47,8 @@ export function OvertimePanel({
     today: string;
     myRequests: OvertimeRequestRow[];
 }) {
+    const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
+    const [cancelling, setCancelling] = useState(false);
     const form = useForm({
         work_date: today,
         start_time: '18:00',
@@ -78,12 +82,19 @@ export function OvertimePanel({
         });
     };
 
-    const cancelRequest = (id: number) => {
-        if (!window.confirm('Batalkan pengajuan lembur ini?')) return;
+    const confirmCancel = () => {
+        if (cancelTargetId === null) return;
+        setCancelling(true);
         router.post(
-            `/kehadiran/lembur/${id}/batal`,
+            `/kehadiran/lembur/${cancelTargetId}/batal`,
             {},
-            { preserveScroll: true },
+            {
+                preserveScroll: true,
+                onFinish: () => {
+                    setCancelling(false);
+                    setCancelTargetId(null);
+                },
+            },
         );
     };
 
@@ -239,6 +250,13 @@ export function OvertimePanel({
                                                 Catatan: {ot.decision_note}
                                             </div>
                                         )}
+                                        <ApprovalStepper
+                                            status={ot.status}
+                                            managerName={
+                                                ot.manager_approver_name
+                                            }
+                                            hrName={ot.hr_approver_name}
+                                        />
                                     </div>
                                     {['pending_manager', 'pending_hr'].includes(
                                         ot.status,
@@ -248,7 +266,9 @@ export function OvertimePanel({
                                             variant="ghost"
                                             size="sm"
                                             className="shrink-0 text-destructive hover:text-destructive"
-                                            onClick={() => cancelRequest(ot.id)}
+                                            onClick={() =>
+                                                setCancelTargetId(ot.id)
+                                            }
                                         >
                                             <X className="mr-1 size-3.5" />
                                             Batalkan
@@ -260,6 +280,16 @@ export function OvertimePanel({
                     )}
                 </CardContent>
             </Card>
+
+            <ConfirmDialog
+                open={cancelTargetId !== null}
+                onOpenChange={(open) => !open && setCancelTargetId(null)}
+                title="Batalkan Pengajuan Lembur?"
+                description="Pengajuan lembur yang dibatalkan tidak akan masuk ke perhitungan payroll."
+                confirmLabel="Ya, Batalkan"
+                loading={cancelling}
+                onConfirm={confirmCancel}
+            />
         </div>
     );
 }

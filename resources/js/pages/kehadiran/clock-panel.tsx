@@ -1,15 +1,18 @@
 import { router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
+    Calendar,
     Camera,
     CheckCircle2,
     Clock,
+    List,
     LocateFixed,
     LogIn,
     LogOut,
     MapPin,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AttendanceHeatmap } from '@/components/attendance-heatmap';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -98,6 +101,9 @@ export function ClockPanel({
         accuracy: number;
     } | null>(null);
     const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
+    const [historyView, setHistoryView] = useState<'heatmap' | 'table'>(
+        'heatmap',
+    );
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
     const tz = employeeProfile?.branch?.timezone ?? 'Asia/Jakarta';
@@ -573,15 +579,50 @@ export function ClockPanel({
                             Cuti/Sakit {monthlyStats.cuti} hari
                         </CardDescription>
                     </div>
-                    <Input
-                        type="month"
-                        className="w-40"
-                        value={month}
-                        onChange={(e) => handleMonthChange(e.target.value)}
-                    />
+                    <div className="flex items-center gap-2">
+                        <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                            <button
+                                type="button"
+                                onClick={() => setHistoryView('heatmap')}
+                                aria-label="Tampilan kalender heatmap"
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                                    historyView === 'heatmap'
+                                        ? 'bg-card text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                                <Calendar className="size-3.5" />
+                                <span className="hidden sm:inline">
+                                    Kalender
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setHistoryView('table')}
+                                aria-label="Tampilan daftar tabel"
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                                    historyView === 'table'
+                                        ? 'bg-card text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                                <List className="size-3.5" />
+                                <span className="hidden sm:inline">Daftar</span>
+                            </button>
+                        </div>
+                        <Input
+                            type="month"
+                            className="w-36"
+                            aria-label="Pilih bulan riwayat kehadiran"
+                            value={month}
+                            onChange={(e) => handleMonthChange(e.target.value)}
+                        />
+                    </div>
                 </CardHeader>
                 <CardContent>
-                    {myHistory.length === 0 ? (
+                    {historyView === 'heatmap' ? (
+                        <AttendanceHeatmap month={month} records={myHistory} />
+                    ) : myHistory.length === 0 ? (
                         <p className="py-8 text-center text-sm text-muted-foreground">
                             Belum ada data kehadiran di bulan ini.
                         </p>

@@ -1,6 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import { Check, Paperclip, X } from 'lucide-react';
 import { useState } from 'react';
+import { ApprovalStepper } from '@/components/approval-stepper';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -110,6 +111,11 @@ export function ApprovalsPanel({
                                         </Badge>
                                     </div>
                                     <p className="text-xs">{lr.reason}</p>
+                                    <ApprovalStepper
+                                        status={lr.status}
+                                        managerName={lr.manager_approver_name}
+                                        hrName={lr.hr_approver_name}
+                                    />
                                     {lr.attachment_public_id && (
                                         <a
                                             href={`/lampiran/${lr.attachment_public_id}`}
@@ -207,6 +213,11 @@ export function ApprovalsPanel({
                                         </Badge>
                                     </div>
                                     <p className="text-xs">{ot.reason}</p>
+                                    <ApprovalStepper
+                                        status={ot.status}
+                                        managerName={ot.manager_approver_name}
+                                        hrName={ot.hr_approver_name}
+                                    />
                                     <div className="flex gap-2 pt-1">
                                         <Button
                                             size="sm"

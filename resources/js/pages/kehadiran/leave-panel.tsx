@@ -1,5 +1,8 @@
 import { router, useForm } from '@inertiajs/react';
 import { CalendarDays, Paperclip, Send, X } from 'lucide-react';
+import { useState } from 'react';
+import { ApprovalStepper } from '@/components/approval-stepper';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -62,6 +65,8 @@ export function LeavePanel({
     myRequests: LeaveRequestRow[];
 }) {
     const defaultTypeId = leaveTypes[0] ? String(leaveTypes[0].id) : '';
+    const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
+    const [cancelling, setCancelling] = useState(false);
     const form = useForm<{
         leave_type_id: string;
         start_date: string;
@@ -112,12 +117,19 @@ export function LeavePanel({
         });
     };
 
-    const cancelRequest = (id: number) => {
-        if (!window.confirm('Batalkan pengajuan cuti/izin ini?')) return;
+    const confirmCancel = () => {
+        if (cancelTargetId === null) return;
+        setCancelling(true);
         router.post(
-            `/kehadiran/cuti/${id}/batal`,
+            `/kehadiran/cuti/${cancelTargetId}/batal`,
             {},
-            { preserveScroll: true },
+            {
+                preserveScroll: true,
+                onFinish: () => {
+                    setCancelling(false);
+                    setCancelTargetId(null);
+                },
+            },
         );
     };
 
@@ -393,6 +405,13 @@ export function LeavePanel({
                                                         'Unduh Lampiran'}
                                                 </a>
                                             )}
+                                            <ApprovalStepper
+                                                status={lr.status}
+                                                managerName={
+                                                    lr.manager_approver_name
+                                                }
+                                                hrName={lr.hr_approver_name}
+                                            />
                                         </div>
                                         {[
                                             'pending_manager',
@@ -404,7 +423,7 @@ export function LeavePanel({
                                                 size="sm"
                                                 className="shrink-0 text-destructive hover:text-destructive"
                                                 onClick={() =>
-                                                    cancelRequest(lr.id)
+                                                    setCancelTargetId(lr.id)
                                                 }
                                             >
                                                 <X className="mr-1 size-3.5" />
@@ -418,6 +437,16 @@ export function LeavePanel({
                     </CardContent>
                 </Card>
             </div>
+
+            <ConfirmDialog
+                open={cancelTargetId !== null}
+                onOpenChange={(open) => !open && setCancelTargetId(null)}
+                title="Batalkan Pengajuan Cuti?"
+                description="Pengajuan yang dibatalkan tidak akan diproses lagi oleh atasan maupun HR."
+                confirmLabel="Ya, Batalkan"
+                loading={cancelling}
+                onConfirm={confirmCancel}
+            />
         </div>
     );
 }

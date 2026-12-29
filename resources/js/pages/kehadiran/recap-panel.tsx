@@ -8,6 +8,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -100,6 +101,8 @@ export function RecapPanel({
     const [manualOpen, setManualOpen] = useState(false);
     const [holidayOpen, setHolidayOpen] = useState(false);
     const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
+    const [deleteHolidayId, setDeleteHolidayId] = useState<number | null>(null);
+    const [deletingHoliday, setDeletingHoliday] = useState(false);
 
     const reviewForm = useForm({
         work_mode: 'wfo' as 'wfo' | 'wfa',
@@ -181,8 +184,19 @@ export function RecapPanel({
     };
 
     const deleteHoliday = (id: number) => {
-        if (!window.confirm('Hapus hari libur ini?')) return;
-        router.delete(`/kehadiran/hari-libur/${id}`, { preserveScroll: true });
+        setDeleteHolidayId(id);
+    };
+
+    const confirmDeleteHoliday = () => {
+        if (deleteHolidayId === null) return;
+        setDeletingHoliday(true);
+        router.delete(`/kehadiran/hari-libur/${deleteHolidayId}`, {
+            preserveScroll: true,
+            onFinish: () => {
+                setDeletingHoliday(false);
+                setDeleteHolidayId(null);
+            },
+        });
     };
 
     return (
@@ -942,6 +956,16 @@ export function RecapPanel({
                     )}
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={deleteHolidayId !== null}
+                onOpenChange={(open) => !open && setDeleteHolidayId(null)}
+                title="Hapus Hari Libur?"
+                description="Tanggal ini akan kembali dihitung sebagai hari kerja efektif dalam pengajuan cuti."
+                confirmLabel="Hapus"
+                loading={deletingHoliday}
+                onConfirm={confirmDeleteHoliday}
+            />
         </div>
     );
 }

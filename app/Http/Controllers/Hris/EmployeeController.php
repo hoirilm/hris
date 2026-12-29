@@ -20,8 +20,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EmployeeController extends Controller
 {
@@ -34,23 +36,16 @@ class EmployeeController extends Controller
         $branchFilter = $request->query('branch_id');
         $statusFilter = $request->query('status');
         $deptFilter = $request->query('department_id');
+        $sort = (string) $request->query('sort', 'nip');
+        $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
 
-        $query = Employee::query()
-            ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name'])
-            ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
-            ->when($search !== '', function ($q) use ($search): void {
-                $like = '%'.mb_strtolower($search).'%';
-                $q->where(function ($sub) use ($like): void {
-                    $sub->whereRaw('LOWER(full_name) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(work_email) LIKE ?', [$like])
-                        ->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ?", [$like]);
-                });
-            })
-            ->when($branchFilter && is_numeric($branchFilter), fn ($q) => $q->where('branch_id', (int) $branchFilter))
-            ->when($deptFilter && is_numeric($deptFilter), fn ($q) => $q->where('department_id', (int) $deptFilter))
-            ->when($statusFilter && in_array($statusFilter, ['pkwtt', 'pkwt', 'probation', 'intern'], true), fn ($q) => $q->where('employment_status', $statusFilter))
-            ->orderBy('nip');
+        $allowedSorts = ['nip', 'full_name', 'employment_status', 'join_date', 'branch_id'];
+        if (! in_array($sort, $allowedSorts, true)) {
+            $sort = 'nip';
+        }
+
+        $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter)
+            ->orderBy($sort, $dir);
 
         $employees = $query->paginate(15)->withQueryString()->through(fn (Employee $emp) => [
             'public_id' => $emp->public_id,
@@ -75,9 +70,179 @@ class EmployeeController extends Controller
                 'branch_id' => $branchFilter ? (string) $branchFilter : '',
                 'department_id' => $deptFilter ? (string) $deptFilter : '',
                 'status' => $statusFilter ? (string) $statusFilter : '',
+                'sort' => $sort,
+                'dir' => $dir,
             ],
             'options' => $this->formOptions($allowedBranchIds),
         ]);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $user = $request->user();
+        $allowedBranchIds = $user->accessibleBranchIds();
+
+        $search = trim((string) $request->query('q', ''));
+        $branchFilter = $request->query('branch_id');
+        $statusFilter = $request->query('status');
+        $deptFilter = $request->query('department_id');
+
+        $rows = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter)
+            ->orderBy('nip')
+            ->get();
+
+        AuditLogger::record('employee.exported', null, null, [
+            'count' => $rows->count(),
+            'filters' => compact('search', 'branchFilter', 'deptFilter', 'statusFilter'),
+        ], null, $user);
+
+        $filename = 'karyawan-'.now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['NIP', 'Nama Lengkap', 'Email Kerja', 'No. HP', 'Cabang', 'Departemen', 'Jabatan', 'Status', 'Mode Kerja', 'PIN Mesin', 'Tanggal Bergabung', 'Aktif']);
+
+            foreach ($rows as $emp) {
+                fputcsv($out, [
+                    $emp->nip,
+                    $emp->full_name,
+                    $emp->work_email,
+                    $emp->phone ?? '',
+                    $emp->branch?->name ?? '',
+                    $emp->department?->name ?? '',
+                    $emp->jobPosition?->name ?? '',
+                    strtoupper($emp->employment_status),
+                    strtoupper($emp->work_mode),
+                    $emp->fingerprint_pin ?? '',
+                    $emp->join_date?->toDateString() ?? '',
+                    $emp->is_active ? 'Ya' : 'Tidak',
+                ]);
+            }
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function bulkAction(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canManageEmployees(), 403);
+
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['activate', 'deactivate'])],
+            'public_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'public_ids.*' => ['required', 'string'],
+        ]);
+
+        $allowedBranchIds = $user->accessibleBranchIds();
+        $isActive = $data['action'] === 'activate';
+
+        $updated = DB::transaction(function () use ($data, $allowedBranchIds, $isActive, $user): int {
+            $targets = Employee::query()
+                ->whereIn('public_id', $data['public_ids'])
+                ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+                ->get();
+
+            foreach ($targets as $emp) {
+                $emp->update(['is_active' => $isActive]);
+            }
+
+            AuditLogger::record('employee.bulk_'.$data['action'], null, null, [
+                'count' => $targets->count(),
+                'public_ids' => $targets->pluck('public_id')->values()->all(),
+            ], null, $user);
+
+            return $targets->count();
+        });
+
+        $label = $isActive ? 'diaktifkan' : 'dinonaktifkan';
+
+        return back()->with('success', "{$updated} data karyawan berhasil {$label}.");
+    }
+
+    public function orgChart(Request $request): Response
+    {
+        $user = $request->user();
+        $allowedBranchIds = $user->accessibleBranchIds();
+
+        $branchId = $request->query('branch_id');
+        $departmentId = $request->query('department_id');
+
+        $employees = Employee::query()
+            ->with(['branch:id,code,name', 'department:id,code,name', 'jobPosition:id,name,level_rank,level_name'])
+            ->where('is_active', true)
+            ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+            ->when($branchId && is_numeric($branchId), fn ($q) => $q->where('branch_id', (int) $branchId))
+            ->when($departmentId && is_numeric($departmentId), fn ($q) => $q->where('department_id', (int) $departmentId))
+            ->orderBy('nip')
+            ->get()
+            ->map(fn (Employee $emp) => [
+                'id' => $emp->id,
+                'public_id' => $emp->public_id,
+                'nip' => $emp->nip,
+                'full_name' => $emp->full_name,
+                'work_email' => $emp->work_email,
+                'manager_id' => $emp->manager_id,
+                'work_mode' => $emp->work_mode,
+                'employment_status' => $emp->employment_status,
+                'branch' => $emp->branch ? ['id' => $emp->branch->id, 'code' => $emp->branch->code, 'name' => $emp->branch->name] : null,
+                'department' => $emp->department ? ['id' => $emp->department->id, 'code' => $emp->department->code, 'name' => $emp->department->name] : null,
+                'job_position' => $emp->jobPosition ? [
+                    'name' => $emp->jobPosition->name,
+                    'level_rank' => $emp->jobPosition->level_rank,
+                    'level_name' => $emp->jobPosition->level_name,
+                ] : null,
+            ])
+            ->values();
+
+        return Inertia::render('karyawan/org-chart', [
+            'nodes' => $employees,
+            'filters' => [
+                'branch_id' => $branchId ? (string) $branchId : '',
+                'department_id' => $departmentId ? (string) $departmentId : '',
+            ],
+            'options' => [
+                'branches' => Branch::query()
+                    ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('id', $allowedBranchIds))
+                    ->where('is_active', true)
+                    ->orderByDesc('is_head_office')
+                    ->orderBy('name')
+                    ->get(['id', 'code', 'name']),
+                'departments' => Department::query()
+                    ->where('is_active', true)
+                    ->orderBy('name')
+                    ->get(['id', 'code', 'name']),
+            ],
+        ]);
+    }
+
+    /**
+     * @param  list<int>|null  $allowedBranchIds
+     * @return \Illuminate\Database\Eloquent\Builder<Employee>
+     */
+    private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter)
+    {
+        return Employee::query()
+            ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name'])
+            ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+            ->when($search !== '', function ($q) use ($search): void {
+                $like = '%'.mb_strtolower($search).'%';
+                $q->where(function ($sub) use ($like): void {
+                    $sub->whereRaw('LOWER(full_name) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(work_email) LIKE ?', [$like])
+                        ->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ?", [$like]);
+                });
+            })
+            ->when($branchFilter && is_numeric($branchFilter), fn ($q) => $q->where('branch_id', (int) $branchFilter))
+            ->when($deptFilter && is_numeric($deptFilter), fn ($q) => $q->where('department_id', (int) $deptFilter))
+            ->when($statusFilter && in_array($statusFilter, ['pkwtt', 'pkwt', 'probation', 'intern'], true), fn ($q) => $q->where('employment_status', $statusFilter));
     }
 
     public function create(Request $request): Response

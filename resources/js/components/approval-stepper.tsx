@@ -1,0 +1,133 @@
+import { Ban, Check, Clock, X } from 'lucide-react';
+
+type StepState = 'done' | 'current' | 'rejected' | 'cancelled' | 'upcoming';
+
+type Step = {
+    label: string;
+    detail?: string | null;
+    state: StepState;
+};
+
+export function ApprovalStepper({
+    status,
+    managerName,
+    hrName,
+}: {
+    status: string;
+    managerName?: string | null;
+    hrName?: string | null;
+}) {
+    const steps: Step[] = (() => {
+        if (status === 'cancelled') {
+            return [
+                { label: 'Diajukan', state: 'done' },
+                { label: 'Dibatalkan', state: 'cancelled' },
+            ];
+        }
+
+        const s1: Step = { label: 'Diajukan', state: 'done' };
+        let s2: Step = {
+            label: 'Atasan',
+            detail: managerName ?? null,
+            state: 'upcoming',
+        };
+        let s3: Step = {
+            label: 'HR',
+            detail: hrName ?? null,
+            state: 'upcoming',
+        };
+        let s4: Step = { label: 'Disetujui', state: 'upcoming' };
+
+        switch (status) {
+            case 'pending_manager':
+                s2 = { ...s2, state: 'current' };
+                break;
+            case 'pending_hr':
+                s2 = { ...s2, state: 'done' };
+                s3 = { ...s3, state: 'current' };
+                break;
+            case 'approved':
+                s2 = { ...s2, state: 'done' };
+                s3 = { ...s3, state: 'done' };
+                s4 = { ...s4, state: 'done' };
+                break;
+            case 'rejected':
+                if (hrName) {
+                    s2 = { ...s2, state: 'done' };
+                    s3 = { ...s3, state: 'rejected', label: 'Ditolak HR' };
+                } else {
+                    s2 = { ...s2, state: 'rejected', label: 'Ditolak Atasan' };
+                }
+                s4 = { label: 'Selesai', state: 'rejected' };
+                break;
+        }
+
+        return [s1, s2, s3, s4];
+    })();
+
+    const dotClasses: Record<StepState, string> = {
+        done: 'bg-emerald-500 text-white dark:bg-emerald-400 dark:text-slate-950',
+        current:
+            'bg-amber-500 text-white ring-4 ring-amber-500/20 dark:bg-amber-400 dark:text-slate-950',
+        rejected: 'bg-rose-500 text-white dark:bg-rose-400 dark:text-slate-950',
+        cancelled: 'bg-muted-foreground/50 text-white',
+        upcoming: 'bg-muted text-muted-foreground border border-border',
+    };
+
+    const lineClasses = (state: StepState) =>
+        state === 'done'
+            ? 'bg-emerald-500/70 dark:bg-emerald-400/70'
+            : state === 'rejected'
+              ? 'bg-rose-400/60'
+              : 'bg-border';
+
+    return (
+        <ol
+            className="flex flex-wrap items-center gap-y-2 pt-1.5"
+            aria-label="Alur persetujuan"
+        >
+            {steps.map((step, idx) => (
+                <li key={`${step.label}-${idx}`} className="flex items-center">
+                    <div className="flex items-center gap-1.5">
+                        <span
+                            className={`flex size-5 shrink-0 items-center justify-center rounded-full ${dotClasses[step.state]}`}
+                        >
+                            {step.state === 'done' && (
+                                <Check className="size-3" strokeWidth={2.5} />
+                            )}
+                            {step.state === 'current' && (
+                                <Clock className="size-3" />
+                            )}
+                            {step.state === 'rejected' && (
+                                <X className="size-3" strokeWidth={2.5} />
+                            )}
+                            {step.state === 'cancelled' && (
+                                <Ban className="size-2.5" />
+                            )}
+                        </span>
+                        <span
+                            className={`text-[11px] leading-tight whitespace-nowrap ${
+                                step.state === 'current'
+                                    ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                    : step.state === 'done'
+                                      ? 'font-medium text-foreground'
+                                      : step.state === 'rejected'
+                                        ? 'font-medium text-rose-600 dark:text-rose-300'
+                                        : 'text-muted-foreground'
+                            }`}
+                            title={step.detail ?? undefined}
+                        >
+                            {step.label}
+                        </span>
+                    </div>
+                    {idx < steps.length - 1 && (
+                        <span
+                            className={`mx-2 h-0.5 w-4 rounded-full sm:w-6 ${lineClasses(step.state)}`}
+                            aria-hidden="true"
+                        />
+                    )}
+                </li>
+            ))}
+        </ol>
+    );
+}

@@ -6,6 +6,7 @@ use App\Http\Controllers\Hris\AuditLogController;
 use App\Http\Controllers\Hris\BranchController;
 use App\Http\Controllers\Hris\DashboardController;
 use App\Http\Controllers\Hris\EmployeeController;
+use App\Http\Controllers\Hris\GlobalSearchController;
 use App\Http\Controllers\Hris\OrganizationController;
 use Illuminate\Support\Facades\Route;
 
@@ -17,10 +18,14 @@ Route::get('/', fn () => auth()->check()
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('beranda', DashboardController::class)->name('dashboard');
     Route::redirect('dashboard', '/beranda');
+    Route::get('cari', GlobalSearchController::class)->name('cari');
 
     // Modul Tahap 1: Karyawan
     Route::prefix('karyawan')->name('karyawan.')->group(function () {
         Route::get('/', [EmployeeController::class, 'index'])->name('index');
+        Route::get('/bagan', [EmployeeController::class, 'orgChart'])->name('org-chart');
+        Route::get('/export', [EmployeeController::class, 'export'])->name('export');
+        Route::post('/bulk', [EmployeeController::class, 'bulkAction'])->name('bulk');
         Route::get('/tambah', [EmployeeController::class, 'create'])->name('create');
         Route::post('/', [EmployeeController::class, 'store'])->name('store');
         Route::get('/{employee}', [EmployeeController::class, 'show'])->name('show');

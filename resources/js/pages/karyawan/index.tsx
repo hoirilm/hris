@@ -1,9 +1,34 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Plus, Search } from 'lucide-react';
-import { useState } from 'react';
+import {
+    ArrowDown,
+    ArrowUp,
+    ArrowUpDown,
+    Columns3,
+    Download,
+    Network,
+    Plus,
+    Search,
+    UserCheck,
+    UserX,
+    Users,
+    X,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { EmptyState } from '@/components/empty-state';
+import { TableSkeleton } from '@/components/table-skeleton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    DropdownMenu,
+    DropdownMenuCheckboxItem,
+    DropdownMenuContent,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -12,7 +37,11 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { employmentStatusLabel, formatDateId, workModeLabel } from '@/lib/format';
+import {
+    employmentStatusLabel,
+    formatDateId,
+    workModeLabel,
+} from '@/lib/format';
 
 type EmployeeRow = {
     public_id: string;
@@ -43,6 +72,8 @@ type Props = {
         branch_id: string;
         department_id: string;
         status: string;
+        sort: string;
+        dir: 'asc' | 'desc';
     };
     options: {
         branches: Array<{ id: number; code: string; name: string }>;
@@ -50,18 +81,138 @@ type Props = {
     };
 };
 
+type ColumnKey =
+    | 'branch'
+    | 'department'
+    | 'status'
+    | 'work_mode'
+    | 'pin'
+    | 'join_date';
+
+const columnMeta: Array<{ key: ColumnKey; label: string }> = [
+    { key: 'branch', label: 'Cabang' },
+    { key: 'department', label: 'Departemen / Jabatan' },
+    { key: 'status', label: 'Status' },
+    { key: 'work_mode', label: 'Mode Kerja' },
+    { key: 'pin', label: 'PIN Mesin' },
+    { key: 'join_date', label: 'Bergabung' },
+];
+
 export default function KaryawanIndex({ employees, filters, options }: Props) {
     const { auth } = usePage().props;
+    const canManage = Boolean(auth.user.permissions?.manage_employees);
+
     const [q, setQ] = useState(filters.q);
+    const [loading, setLoading] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkAction, setBulkAction] = useState<
+        'activate' | 'deactivate' | null
+    >(null);
+    const [bulkBusy, setBulkBusy] = useState(false);
+    const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>({
+        branch: true,
+        department: true,
+        status: true,
+        work_mode: true,
+        pin: true,
+        join_date: true,
+    });
+
+    useEffect(() => {
+        const removeStart = router.on('start', () => setLoading(true));
+        const removeFinish = router.on('finish', () => setLoading(false));
+        return () => {
+            removeStart();
+            removeFinish();
+        };
+    }, []);
+
+    useEffect(() => {
+        setSelectedIds([]);
+    }, [
+        employees.current_page,
+        filters.q,
+        filters.branch_id,
+        filters.department_id,
+        filters.status,
+    ]);
 
     const applyFilter = (next: Partial<typeof filters>) => {
         const merged = { ...filters, q, ...next };
         router.get(
             '/karyawan',
-            Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== '')),
+            Object.fromEntries(
+                Object.entries(merged).filter(([, v]) => v !== ''),
+            ),
             { preserveState: true, replace: true },
         );
     };
+
+    const toggleSort = (col: string) => {
+        const nextDir: 'asc' | 'desc' =
+            filters.sort === col && filters.dir === 'asc' ? 'desc' : 'asc';
+        applyFilter({ sort: col, dir: nextDir });
+    };
+
+    const sortIcon = (col: string) => {
+        if (filters.sort !== col) {
+            return <ArrowUpDown className="size-3.5 opacity-45" />;
+        }
+        return filters.dir === 'asc' ? (
+            <ArrowUp className="size-3.5 text-primary" />
+        ) : (
+            <ArrowDown className="size-3.5 text-primary" />
+        );
+    };
+
+    const exportHref = useMemo(() => {
+        const params = new URLSearchParams();
+        if (q) params.set('q', q);
+        if (filters.branch_id) params.set('branch_id', filters.branch_id);
+        if (filters.department_id)
+            params.set('department_id', filters.department_id);
+        if (filters.status) params.set('status', filters.status);
+        const qs = params.toString();
+        return qs ? `/karyawan/export?${qs}` : '/karyawan/export';
+    }, [q, filters.branch_id, filters.department_id, filters.status]);
+
+    const pageIds = employees.data.map((e) => e.public_id);
+    const allPageSelected =
+        pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+
+    const toggleAll = (checked: boolean) => {
+        setSelectedIds(checked ? pageIds : []);
+    };
+
+    const toggleRow = (id: string, checked: boolean) => {
+        setSelectedIds((prev) =>
+            checked
+                ? Array.from(new Set([...prev, id]))
+                : prev.filter((x) => x !== id),
+        );
+    };
+
+    const confirmBulk = () => {
+        if (!bulkAction || selectedIds.length === 0) return;
+        setBulkBusy(true);
+        router.post(
+            '/karyawan/bulk',
+            { action: bulkAction, public_ids: selectedIds },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds([]),
+                onFinish: () => {
+                    setBulkBusy(false);
+                    setBulkAction(null);
+                },
+            },
+        );
+    };
+
+    const visibleColCount =
+        1 +
+        (canManage ? 1 : 0) +
+        Object.values(visibleCols).filter(Boolean).length;
 
     return (
         <>
@@ -69,23 +220,41 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
             <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h1 className="text-2xl font-semibold tracking-tight">Karyawan</h1>
+                        <h1 className="text-2xl font-semibold tracking-tight">
+                            Karyawan
+                        </h1>
                         <p className="text-sm text-muted-foreground">
-                            Direktori aktif, penempatan cabang, dan PIN mesin fingerprint ({employees.total} data).
+                            Direktori aktif, penempatan cabang, dan PIN mesin
+                            fingerprint ({employees.total} data).
                         </p>
                     </div>
-                    {auth.user.permissions?.manage_employees && (
-                        <Button asChild size="sm">
-                            <Link href="/karyawan/tambah">
-                                <Plus className="mr-1.5 size-4" />
-                                Tambah Karyawan
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/karyawan/bagan">
+                                <Network className="size-4" />
+                                Bagan Organisasi
                             </Link>
                         </Button>
-                    )}
+                        <Button asChild size="sm" variant="outline">
+                            <a href={exportHref}>
+                                <Download className="size-4" />
+                                Export CSV
+                            </a>
+                        </Button>
+                        {canManage && (
+                            <Button asChild size="sm">
+                                <Link href="/karyawan/tambah">
+                                    <Plus className="size-4" />
+                                    Tambah Karyawan
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
                 </div>
 
+                {/* Filters + Column Toggle */}
                 <Card>
-                    <CardContent className="flex flex-col gap-3 p-4 md:flex-row md:items-center">
+                    <CardContent className="flex flex-col gap-3 md:flex-row md:items-center">
                         <form
                             className="relative flex-1"
                             onSubmit={(e) => {
@@ -98,19 +267,24 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                 value={q}
                                 onChange={(e) => setQ(e.target.value)}
                                 placeholder="Cari nama, NIP, email, atau PIN fingerprint..."
+                                aria-label="Cari karyawan"
                                 className="pl-9"
                             />
                         </form>
 
                         <Select
                             value={filters.branch_id || 'all'}
-                            onValueChange={(v) => applyFilter({ branch_id: v === 'all' ? '' : v })}
+                            onValueChange={(v) =>
+                                applyFilter({ branch_id: v === 'all' ? '' : v })
+                            }
                         >
-                            <SelectTrigger className="w-full md:w-[190px]">
+                            <SelectTrigger className="w-full md:w-[175px]">
                                 <SelectValue placeholder="Semua Cabang" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">Semua Cabang</SelectItem>
+                                <SelectItem value="all">
+                                    Semua Cabang
+                                </SelectItem>
                                 {options.branches.map((b) => (
                                     <SelectItem key={b.id} value={String(b.id)}>
                                         {b.name}
@@ -121,13 +295,19 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
 
                         <Select
                             value={filters.department_id || 'all'}
-                            onValueChange={(v) => applyFilter({ department_id: v === 'all' ? '' : v })}
+                            onValueChange={(v) =>
+                                applyFilter({
+                                    department_id: v === 'all' ? '' : v,
+                                })
+                            }
                         >
-                            <SelectTrigger className="w-full md:w-[190px]">
+                            <SelectTrigger className="w-full md:w-[175px]">
                                 <SelectValue placeholder="Semua Departemen" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">Semua Departemen</SelectItem>
+                                <SelectItem value="all">
+                                    Semua Departemen
+                                </SelectItem>
                                 {options.departments.map((d) => (
                                     <SelectItem key={d.id} value={String(d.id)}>
                                         {d.name}
@@ -138,96 +318,360 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
 
                         <Select
                             value={filters.status || 'all'}
-                            onValueChange={(v) => applyFilter({ status: v === 'all' ? '' : v })}
+                            onValueChange={(v) =>
+                                applyFilter({ status: v === 'all' ? '' : v })
+                            }
                         >
-                            <SelectTrigger className="w-full md:w-[160px]">
+                            <SelectTrigger className="w-full md:w-[155px]">
                                 <SelectValue placeholder="Semua Status" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">Semua Status</SelectItem>
-                                <SelectItem value="pkwtt">Tetap (PKWTT)</SelectItem>
-                                <SelectItem value="pkwt">Kontrak (PKWT)</SelectItem>
-                                <SelectItem value="probation">Probation</SelectItem>
+                                <SelectItem value="all">
+                                    Semua Status
+                                </SelectItem>
+                                <SelectItem value="pkwtt">
+                                    Tetap (PKWTT)
+                                </SelectItem>
+                                <SelectItem value="pkwt">
+                                    Kontrak (PKWT)
+                                </SelectItem>
+                                <SelectItem value="probation">
+                                    Probation
+                                </SelectItem>
                                 <SelectItem value="intern">Magang</SelectItem>
                             </SelectContent>
                         </Select>
+
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-9 shrink-0"
+                                >
+                                    <Columns3 className="size-4" />
+                                    Kolom
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                                <DropdownMenuLabel>
+                                    Tampilkan Kolom
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                {columnMeta.map((col) => (
+                                    <DropdownMenuCheckboxItem
+                                        key={col.key}
+                                        checked={visibleCols[col.key]}
+                                        onCheckedChange={(checked) =>
+                                            setVisibleCols((prev) => ({
+                                                ...prev,
+                                                [col.key]: Boolean(checked),
+                                            }))
+                                        }
+                                    >
+                                        {col.label}
+                                    </DropdownMenuCheckboxItem>
+                                ))}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </CardContent>
                 </Card>
 
-                <Card className="overflow-hidden">
+                {/* Bulk Selection Action Bar */}
+                {canManage && selectedIds.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/8 px-4 py-2.5 text-sm">
+                        <div className="flex items-center gap-2 font-medium">
+                            <Badge variant="default">
+                                {selectedIds.length} dipilih
+                            </Badge>
+                            <span className="text-muted-foreground">
+                                Aksi massal untuk karyawan terpilih
+                            </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="bg-card"
+                                onClick={() => setBulkAction('activate')}
+                            >
+                                <UserCheck className="size-3.5 text-emerald-600" />
+                                Aktifkan
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="bg-card text-destructive hover:text-destructive"
+                                onClick={() => setBulkAction('deactivate')}
+                            >
+                                <UserX className="size-3.5" />
+                                Nonaktifkan
+                            </Button>
+                            <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                aria-label="Bersihkan pilihan"
+                                onClick={() => setSelectedIds([])}
+                            >
+                                <X className="size-4" />
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                {/* Data Table */}
+                <Card className="overflow-hidden py-0">
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                             <thead className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">
                                 <tr>
-                                    <th className="px-4 py-3">Karyawan</th>
-                                    <th className="px-4 py-3">Cabang</th>
-                                    <th className="px-4 py-3">Departemen / Jabatan</th>
-                                    <th className="px-4 py-3">Status</th>
-                                    <th className="px-4 py-3">Mode</th>
-                                    <th className="px-4 py-3">PIN Mesin</th>
-                                    <th className="px-4 py-3">Bergabung</th>
+                                    {canManage && (
+                                        <th className="w-10 px-4 py-3">
+                                            <Checkbox
+                                                checked={allPageSelected}
+                                                onCheckedChange={(v) =>
+                                                    toggleAll(Boolean(v))
+                                                }
+                                                aria-label="Pilih semua baris di halaman ini"
+                                            />
+                                        </th>
+                                    )}
+                                    <th className="px-4 py-3">
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                toggleSort('full_name')
+                                            }
+                                            className="inline-flex items-center gap-1 hover:text-foreground"
+                                        >
+                                            Karyawan {sortIcon('full_name')}
+                                        </button>
+                                    </th>
+                                    {visibleCols.branch && (
+                                        <th className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    toggleSort('branch_id')
+                                                }
+                                                className="inline-flex items-center gap-1 hover:text-foreground"
+                                            >
+                                                Cabang {sortIcon('branch_id')}
+                                            </button>
+                                        </th>
+                                    )}
+                                    {visibleCols.department && (
+                                        <th className="px-4 py-3">
+                                            Departemen / Jabatan
+                                        </th>
+                                    )}
+                                    {visibleCols.status && (
+                                        <th className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    toggleSort(
+                                                        'employment_status',
+                                                    )
+                                                }
+                                                className="inline-flex items-center gap-1 hover:text-foreground"
+                                            >
+                                                Status{' '}
+                                                {sortIcon('employment_status')}
+                                            </button>
+                                        </th>
+                                    )}
+                                    {visibleCols.work_mode && (
+                                        <th className="px-4 py-3">Mode</th>
+                                    )}
+                                    {visibleCols.pin && (
+                                        <th className="px-4 py-3">PIN Mesin</th>
+                                    )}
+                                    {visibleCols.join_date && (
+                                        <th className="px-4 py-3">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    toggleSort('join_date')
+                                                }
+                                                className="inline-flex items-center gap-1 hover:text-foreground"
+                                            >
+                                                Bergabung{' '}
+                                                {sortIcon('join_date')}
+                                            </button>
+                                        </th>
+                                    )}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y">
-                                {employees.data.length === 0 ? (
+                            <tbody className="divide-y divide-border/70">
+                                {loading ? (
+                                    <TableSkeleton
+                                        rows={6}
+                                        columns={visibleColCount}
+                                    />
+                                ) : employees.data.length === 0 ? (
                                     <tr>
-                                        <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
-                                            Tidak ada karyawan yang cocok dengan filter saat ini.
+                                        <td colSpan={visibleColCount}>
+                                            <EmptyState
+                                                icon={Users}
+                                                title="Karyawan tidak ditemukan"
+                                                description="Tidak ada data karyawan yang cocok dengan pencarian atau filter saat ini."
+                                                action={
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                            setQ('');
+                                                            router.get(
+                                                                '/karyawan',
+                                                            );
+                                                        }}
+                                                    >
+                                                        Reset Filter
+                                                    </Button>
+                                                }
+                                            />
                                         </td>
                                     </tr>
                                 ) : (
-                                    employees.data.map((emp) => (
-                                        <tr
-                                            key={emp.public_id}
-                                            className="transition-colors hover:bg-muted/30"
-                                        >
-                                            <td className="px-4 py-3">
-                                                <Link
-                                                    href={`/karyawan/${emp.public_id}`}
-                                                    className="font-medium hover:underline"
-                                                >
-                                                    {emp.full_name}
-                                                </Link>
-                                                <div className="text-xs text-muted-foreground">
-                                                    {emp.nip} · {emp.work_email}
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                {emp.branch ? (
-                                                    <div className="flex items-center gap-1.5">
-                                                        <Badge variant="outline" className="text-[11px]">
-                                                            {emp.branch.code}
-                                                        </Badge>
-                                                        <span className="truncate">{emp.branch.name}</span>
-                                                    </div>
-                                                ) : (
-                                                    '-'
+                                    employees.data.map((emp) => {
+                                        const checked = selectedIds.includes(
+                                            emp.public_id,
+                                        );
+                                        return (
+                                            <tr
+                                                key={emp.public_id}
+                                                className={`transition-colors hover:bg-muted/35 ${
+                                                    checked
+                                                        ? 'bg-primary/5'
+                                                        : ''
+                                                }`}
+                                            >
+                                                {canManage && (
+                                                    <td className="px-4 py-3">
+                                                        <Checkbox
+                                                            checked={checked}
+                                                            onCheckedChange={(
+                                                                v,
+                                                            ) =>
+                                                                toggleRow(
+                                                                    emp.public_id,
+                                                                    Boolean(v),
+                                                                )
+                                                            }
+                                                            aria-label={`Pilih ${emp.full_name}`}
+                                                        />
+                                                    </td>
                                                 )}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <div>{emp.job_position ?? '-'}</div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    {emp.department ?? '-'}
-                                                </div>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <Badge variant={emp.employment_status === 'pkwtt' ? 'default' : 'secondary'}>
-                                                    {employmentStatusLabel[emp.employment_status] ?? emp.employment_status}
-                                                </Badge>
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <Badge variant="outline">
-                                                    {workModeLabel[emp.work_mode] ?? emp.work_mode}
-                                                </Badge>
-                                            </td>
-                                            <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                                                {emp.fingerprint_pin ?? '-'}
-                                            </td>
-                                            <td className="px-4 py-3 text-muted-foreground tabular-nums">
-                                                {formatDateId(emp.join_date)}
-                                            </td>
-                                        </tr>
-                                    ))
+                                                <td className="px-4 py-3">
+                                                    <div className="flex items-center gap-2">
+                                                        <Link
+                                                            href={`/karyawan/${emp.public_id}`}
+                                                            className="font-medium hover:text-primary hover:underline"
+                                                        >
+                                                            {emp.full_name}
+                                                        </Link>
+                                                        {!emp.is_active && (
+                                                            <Badge variant="outline">
+                                                                Nonaktif
+                                                            </Badge>
+                                                        )}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {emp.nip} ·{' '}
+                                                        {emp.work_email}
+                                                    </div>
+                                                </td>
+                                                {visibleCols.branch && (
+                                                    <td className="px-4 py-3">
+                                                        {emp.branch ? (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="text-[11px]"
+                                                                >
+                                                                    {
+                                                                        emp
+                                                                            .branch
+                                                                            .code
+                                                                    }
+                                                                </Badge>
+                                                                <span className="truncate">
+                                                                    {
+                                                                        emp
+                                                                            .branch
+                                                                            .name
+                                                                    }
+                                                                </span>
+                                                            </div>
+                                                        ) : (
+                                                            '-'
+                                                        )}
+                                                    </td>
+                                                )}
+                                                {visibleCols.department && (
+                                                    <td className="px-4 py-3">
+                                                        <div>
+                                                            {emp.job_position ??
+                                                                '-'}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground">
+                                                            {emp.department ??
+                                                                '-'}
+                                                        </div>
+                                                    </td>
+                                                )}
+                                                {visibleCols.status && (
+                                                    <td className="px-4 py-3">
+                                                        <Badge
+                                                            variant={
+                                                                emp.employment_status ===
+                                                                'pkwtt'
+                                                                    ? 'success'
+                                                                    : emp.employment_status ===
+                                                                        'probation'
+                                                                      ? 'warning'
+                                                                      : 'info'
+                                                            }
+                                                        >
+                                                            {employmentStatusLabel[
+                                                                emp
+                                                                    .employment_status
+                                                            ] ??
+                                                                emp.employment_status}
+                                                        </Badge>
+                                                    </td>
+                                                )}
+                                                {visibleCols.work_mode && (
+                                                    <td className="px-4 py-3">
+                                                        <Badge variant="outline">
+                                                            {workModeLabel[
+                                                                emp.work_mode
+                                                            ] ?? emp.work_mode}
+                                                        </Badge>
+                                                    </td>
+                                                )}
+                                                {visibleCols.pin && (
+                                                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                                                        {emp.fingerprint_pin ??
+                                                            '-'}
+                                                    </td>
+                                                )}
+                                                {visibleCols.join_date && (
+                                                    <td className="px-4 py-3 text-muted-foreground tabular-nums">
+                                                        {formatDateId(
+                                                            emp.join_date,
+                                                        )}
+                                                    </td>
+                                                )}
+                                            </tr>
+                                        );
+                                    })
                                 )}
                             </tbody>
                         </table>
@@ -242,13 +686,45 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                 variant={link.active ? 'default' : 'outline'}
                                 size="sm"
                                 disabled={!link.url}
-                                onClick={() => link.url && router.visit(link.url, { preserveState: true })}
+                                onClick={() =>
+                                    link.url &&
+                                    router.visit(link.url, {
+                                        preserveState: true,
+                                    })
+                                }
                             >
-                                <span dangerouslySetInnerHTML={{ __html: link.label }} />
+                                <span
+                                    dangerouslySetInnerHTML={{
+                                        __html: link.label,
+                                    }}
+                                />
                             </Button>
                         ))}
                     </div>
                 )}
+
+                <ConfirmDialog
+                    open={bulkAction !== null}
+                    onOpenChange={(open) => !open && setBulkAction(null)}
+                    title={
+                        bulkAction === 'activate'
+                            ? `Aktifkan ${selectedIds.length} Karyawan?`
+                            : `Nonaktifkan ${selectedIds.length} Karyawan?`
+                    }
+                    description={
+                        bulkAction === 'activate'
+                            ? 'Karyawan terpilih akan ditandai aktif kembali.'
+                            : 'Karyawan terpilih akan ditandai nonaktif dan perubahan dicatat di audit log.'
+                    }
+                    confirmLabel={
+                        bulkAction === 'activate'
+                            ? 'Ya, Aktifkan'
+                            : 'Ya, Nonaktifkan'
+                    }
+                    destructive={bulkAction === 'deactivate'}
+                    loading={bulkBusy}
+                    onConfirm={confirmBulk}
+                />
             </div>
         </>
     );
