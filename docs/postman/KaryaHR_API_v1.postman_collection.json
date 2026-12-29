@@ -1,0 +1,422 @@
+{
+    "info": {
+        "_postman_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+        "name": "KaryaHR API v1 (ESS & MSS)",
+        "description": "Koleksi Postman v2.1 untuk seluruh endpoint API v1 KaryaHR (Laravel Sanctum). Jalankan **1. Auth -> Login** terlebih dahulu agar variabel `{{token}}` terisi otomatis.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "auth": {
+        "type": "bearer",
+        "bearer": [
+            {
+                "key": "token",
+                "value": "{{token}}",
+                "type": "string"
+            }
+        ]
+    },
+    "event": [
+        {
+            "listen": "prerequest",
+            "script": {
+                "type": "text/javascript",
+                "exec": [
+                    "pm.request.headers.upsert({ key: 'Accept', value: 'application/json' });"
+                ]
+            }
+        }
+    ],
+    "item": [
+        {
+            "name": "1. Auth",
+            "item": [
+                {
+                    "name": "Login (Auto-save Token)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.token) {",
+                                    "        pm.environment.set('token', res.token);",
+                                    "        console.log('Sanctum token tersimpan ke environment.');",
+                                    "    }",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "auth": { "type": "noauth" },
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"email\": \"{{email}}\",\n    \"password\": \"{{password}}\",\n    \"device_name\": \"Postman Local\"\n}"
+                        },
+                        "url": "{{base_url}}/auth/login"
+                    }
+                },
+                {
+                    "name": "Me (Profile & Branch GPS)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/auth/me"
+                    }
+                },
+                {
+                    "name": "Logout (Current Device)",
+                    "request": {
+                        "method": "POST",
+                        "url": "{{base_url}}/auth/logout"
+                    }
+                },
+                {
+                    "name": "Logout All Devices",
+                    "request": {
+                        "method": "POST",
+                        "url": "{{base_url}}/auth/logout-all"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "2. Attendance (ESS)",
+            "item": [
+                {
+                    "name": "Today Status & Schedule",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/attendance/today"
+                    }
+                },
+                {
+                    "name": "Monthly History",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/attendance/history?month={{month}}"
+                    }
+                },
+                {
+                    "name": "Clock-In (WFO/WFA + Selfie)",
+                    "request": {
+                        "method": "POST",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                { "key": "work_mode", "value": "wfo", "type": "text" },
+                                { "key": "lat", "value": "-6.224912", "type": "text" },
+                                { "key": "lng", "value": "106.808721", "type": "text" },
+                                { "key": "is_mock_location", "value": "0", "type": "text" },
+                                { "key": "notes", "value": "Test clock-in dari Postman", "type": "text" },
+                                { "key": "selfie", "type": "file", "src": "", "disabled": true }
+                            ]
+                        },
+                        "url": "{{base_url}}/attendance/clock-in"
+                    }
+                },
+                {
+                    "name": "Clock-Out",
+                    "request": {
+                        "method": "POST",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                { "key": "lat", "value": "-6.224912", "type": "text" },
+                                { "key": "lng", "value": "106.808721", "type": "text" },
+                                { "key": "is_mock_location", "value": "0", "type": "text" },
+                                { "key": "notes", "value": "Pulang kerja", "type": "text" },
+                                { "key": "selfie", "type": "file", "src": "", "disabled": true }
+                            ]
+                        },
+                        "url": "{{base_url}}/attendance/clock-out"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "3. Leaves (ESS)",
+            "item": [
+                {
+                    "name": "List Balance, Types & Requests",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/leaves"
+                    }
+                },
+                {
+                    "name": "Submit Leave Request",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 201) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.data && res.data.id) pm.environment.set('leave_id', String(res.data.id));",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                { "key": "leave_type_id", "value": "1", "type": "text" },
+                                { "key": "start_date", "value": "2026-12-30", "type": "text" },
+                                { "key": "end_date", "value": "2026-12-30", "type": "text" },
+                                { "key": "reason", "value": "Keperluan keluarga", "type": "text" },
+                                { "key": "delegate_employee_id", "value": "", "type": "text", "disabled": true },
+                                { "key": "attachment", "type": "file", "src": "", "disabled": true }
+                            ]
+                        },
+                        "url": "{{base_url}}/leaves"
+                    }
+                },
+                {
+                    "name": "Cancel Leave Request",
+                    "request": {
+                        "method": "POST",
+                        "url": "{{base_url}}/leaves/{{leave_id}}/cancel"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "4. Overtimes (ESS)",
+            "item": [
+                {
+                    "name": "List My Overtimes",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/overtimes"
+                    }
+                },
+                {
+                    "name": "Submit Overtime Request",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 201) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.data && res.data.id) pm.environment.set('overtime_id', String(res.data.id));",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"work_date\": \"2026-12-29\",\n    \"start_time\": \"18:00\",\n    \"end_time\": \"20:00\",\n    \"reason\": \"Closing laporan bulanan\"\n}"
+                        },
+                        "url": "{{base_url}}/overtimes"
+                    }
+                },
+                {
+                    "name": "Cancel Overtime Request",
+                    "request": {
+                        "method": "POST",
+                        "url": "{{base_url}}/overtimes/{{overtime_id}}/cancel"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "5. Approvals (MSS)",
+            "item": [
+                {
+                    "name": "Pending Queue (Leaves, Overtimes, Reimbursements)",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/approvals"
+                    }
+                },
+                {
+                    "name": "Decide Leave",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"decision\": \"approve\",\n    \"decision_note\": \"Disetujui via mobile\"\n}"
+                        },
+                        "url": "{{base_url}}/approvals/leaves/{{leave_id}}"
+                    }
+                },
+                {
+                    "name": "Decide Overtime",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"decision\": \"approve\",\n    \"decision_note\": \"OK\"\n}"
+                        },
+                        "url": "{{base_url}}/approvals/overtimes/{{overtime_id}}"
+                    }
+                },
+                {
+                    "name": "Decide Reimbursement",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"decision\": \"approve\",\n    \"payout_method\": \"separate\",\n    \"decision_note\": \"Nota valid\"\n}"
+                        },
+                        "url": "{{base_url}}/approvals/reimbursements/{{reimbursement_public_id}}"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "6. Reimbursements (ESS)",
+            "item": [
+                {
+                    "name": "List Categories, Usage & My Claims",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/reimbursements"
+                    }
+                },
+                {
+                    "name": "Submit Reimbursement Claim",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 201) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.data && res.data.public_id) pm.environment.set('reimbursement_public_id', res.data.public_id);",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                { "key": "category_id", "value": "1", "type": "text" },
+                                { "key": "transaction_date", "value": "2026-12-29", "type": "text" },
+                                { "key": "merchant", "value": "Apotek Kimia Farma", "type": "text" },
+                                { "key": "amount", "value": "125000", "type": "text" },
+                                { "key": "description", "value": "Obat & vitamin", "type": "text" },
+                                { "key": "payout_method", "value": "separate", "type": "text" },
+                                { "key": "receipt", "type": "file", "src": "" }
+                            ]
+                        },
+                        "url": "{{base_url}}/reimbursements"
+                    }
+                },
+                {
+                    "name": "Cancel Reimbursement Claim",
+                    "request": {
+                        "method": "POST",
+                        "url": "{{base_url}}/reimbursements/{{reimbursement_public_id}}/cancel"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "7. Payslips & Loans (ESS)",
+            "item": [
+                {
+                    "name": "List My Payslips",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.payslips && res.payslips.length > 0) pm.environment.set('payslip_public_id', res.payslips[0].public_id);",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/payslips"
+                    }
+                },
+                {
+                    "name": "Show Payslip Detail",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/payslips/{{payslip_public_id}}"
+                    }
+                },
+                {
+                    "name": "List My Loans / Kasbon",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/loans"
+                    }
+                },
+                {
+                    "name": "Request Kasbon / Loan",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 201) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.data && res.data.id) pm.environment.set('loan_id', String(res.data.id));",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"loan_type\": \"kasbon\",\n    \"principal_amount\": 1000000,\n    \"tenor_months\": 2,\n    \"start_period\": \"2027-01\",\n    \"reason\": \"Kebutuhan mendesak\"\n}"
+                        },
+                        "url": "{{base_url}}/loans"
+                    }
+                },
+                {
+                    "name": "Cancel Kasbon Request",
+                    "request": {
+                        "method": "POST",
+                        "url": "{{base_url}}/loans/{{loan_id}}/cancel"
+                    }
+                }
+            ]
+        }
+    ]
+}
