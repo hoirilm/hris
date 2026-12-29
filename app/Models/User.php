@@ -161,6 +161,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->hasRole(['super_admin', 'hr_admin']);
     }
 
+    public function canManageReimbursements(): bool
+    {
+        return $this->hasRole(['super_admin', 'payroll_finance']);
+    }
+
     public function canApproveTeam(): bool
     {
         if ($this->canManageAttendance() || $this->hasRole(Role::MANAGER)) {

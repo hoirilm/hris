@@ -23,6 +23,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:6,1')
         ->name('user-password.update');
 
+    Route::post('settings/security/sessions/revoke-others', [SecurityController::class, 'revokeOtherSessions'])
+        ->middleware('throttle:6,1')
+        ->name('security.sessions.revoke-others');
+
+    Route::delete('settings/security/sessions/{sessionId}', [SecurityController::class, 'revokeSession'])
+        ->middleware('throttle:12,1')
+        ->name('security.sessions.revoke');
+
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
 });
 

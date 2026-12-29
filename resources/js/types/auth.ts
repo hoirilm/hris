@@ -18,6 +18,7 @@ export type UserPermissions = {
     manage_attendance: boolean;
     approve_team: boolean;
     manage_holidays: boolean;
+    manage_reimbursements: boolean;
 };
 
 export type User = {
@@ -27,6 +28,7 @@ export type User = {
     avatar?: string;
     email_verified_at: string | null;
     two_factor_enabled?: boolean;
+    needs_2fa_warning?: boolean;
     roles?: RoleSummary[];
     branch_scopes?: BranchScopeSummary[];
     employee_public_id?: string | null;

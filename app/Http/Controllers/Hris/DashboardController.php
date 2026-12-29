@@ -10,6 +10,7 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
+use App\Models\Reimbursement;
 use App\Models\StatutoryRate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -120,6 +121,14 @@ class DashboardController extends Controller
                 $otQ->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
             }
             $pendingApprovals = $leaveQ->count() + $otQ->count();
+        }
+        if ($user->canManageReimbursements()) {
+            $pendingApprovals += Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance'])->count();
+        } elseif ($user->employee !== null && $user->employee->subordinates()->exists()) {
+            $pendingApprovals += Reimbursement::query()
+                ->where('status', 'pending_manager')
+                ->whereIn('employee_id', $user->subordinateEmployeeIds())
+                ->count();
         }
 
         return Inertia::render('dashboard', [

@@ -8,6 +8,8 @@ use App\Http\Controllers\Hris\DashboardController;
 use App\Http\Controllers\Hris\EmployeeController;
 use App\Http\Controllers\Hris\GlobalSearchController;
 use App\Http\Controllers\Hris\OrganizationController;
+use App\Http\Controllers\Hris\PayrollController;
+use App\Http\Controllers\Hris\ReimbursementController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check()
@@ -18,13 +20,13 @@ Route::get('/', fn () => auth()->check()
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('beranda', DashboardController::class)->name('dashboard');
     Route::redirect('dashboard', '/beranda');
-    Route::get('cari', GlobalSearchController::class)->name('cari');
+    Route::get('cari', GlobalSearchController::class)->middleware('throttle:30,1')->name('cari');
 
     // Modul Tahap 1: Karyawan
     Route::prefix('karyawan')->name('karyawan.')->group(function () {
         Route::get('/', [EmployeeController::class, 'index'])->name('index');
         Route::get('/bagan', [EmployeeController::class, 'orgChart'])->name('org-chart');
-        Route::get('/export', [EmployeeController::class, 'export'])->name('export');
+        Route::get('/export', [EmployeeController::class, 'export'])->middleware('throttle:10,1')->name('export');
         Route::post('/bulk', [EmployeeController::class, 'bulkAction'])->name('bulk');
         Route::get('/tambah', [EmployeeController::class, 'create'])->name('create');
         Route::post('/', [EmployeeController::class, 'store'])->name('store');
@@ -32,12 +34,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/{employee}/ubah', [EmployeeController::class, 'edit'])->name('edit');
         Route::put('/{employee}', [EmployeeController::class, 'update'])->name('update');
         Route::delete('/{employee}', [EmployeeController::class, 'destroy'])->name('destroy');
+        Route::post('/{employee}/ungkap-pii', [EmployeeController::class, 'revealPii'])->middleware('throttle:10,1')->name('pii.reveal');
         Route::post('/{employee}/kompensasi', [EmployeeController::class, 'storeCompensation'])->name('compensation.store');
         Route::post('/{employee}/dokumen', [EmployeeController::class, 'storeDocument'])->name('document.store');
     });
 
-    // Unduh file privat terotorisasi
+    // Unduh file privat terotorisasi (dan endpoint signed URL sementara 15 menit)
     Route::get('lampiran/{attachment}', [AttachmentController::class, 'show'])->name('lampiran.show');
+    Route::get('lampiran-signed/{attachment}', [AttachmentController::class, 'show'])
+        ->middleware('signed')
+        ->name('lampiran.signed');
 
     // Modul Tahap 1: Pengaturan Perusahaan, Cabang & Audit
     Route::prefix('pengaturan')->name('pengaturan.')->group(function () {
@@ -68,28 +74,44 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/lembur/{overtimeRequest}/keputusan', [AttendanceController::class, 'decideOvertime'])->name('overtime.decide');
         Route::post('/lembur/{overtimeRequest}/batal', [AttendanceController::class, 'cancelOvertime'])->name('overtime.cancel');
 
-        Route::post('/fingerprint/preview', [AttendanceController::class, 'previewFingerprint'])->name('fingerprint.preview');
-        Route::post('/fingerprint/import', [AttendanceController::class, 'importFingerprint'])->name('fingerprint.import');
+        Route::post('/fingerprint/preview', [AttendanceController::class, 'previewFingerprint'])->middleware('throttle:15,1')->name('fingerprint.preview');
+        Route::post('/fingerprint/import', [AttendanceController::class, 'importFingerprint'])->middleware('throttle:15,1')->name('fingerprint.import');
         Route::get('/fingerprint/{import}', [AttendanceController::class, 'showImportLogs'])->name('fingerprint.show');
 
         Route::post('/hari-libur', [AttendanceController::class, 'storeHoliday'])->name('holiday.store');
         Route::delete('/hari-libur/{holiday}', [AttendanceController::class, 'destroyHoliday'])->name('holiday.destroy');
     });
 
-    // Placeholder rapi untuk Tahap 2B & 3 (skema DB sudah siap)
-    Route::inertia('reimbursement', 'roadmap/module', [
-        'title' => 'Reimbursement',
-        'phase' => 'Tahap 2',
-        'summary' => 'Pengajuan klaim operasional dengan unggah bukti struk privat, plafon otomatis, persetujuan atasan & finance, dan opsi cair via payroll.',
-        'tablesReady' => ['reimbursement_categories', 'reimbursements'],
-    ])->name('reimbursement.index');
+    // Modul Tahap 2B: Reimbursement
+    Route::prefix('reimbursement')->name('reimbursement.')->group(function () {
+        Route::get('/', [ReimbursementController::class, 'index'])->name('index');
+        Route::get('/export', [ReimbursementController::class, 'export'])->middleware('throttle:10,1')->name('export');
+        Route::post('/', [ReimbursementController::class, 'store'])->name('store');
+        Route::post('/kategori', [ReimbursementController::class, 'storeCategory'])->name('category.store');
+        Route::put('/kategori/{category}', [ReimbursementController::class, 'updateCategory'])->name('category.update');
+        Route::post('/{reimbursement}/keputusan', [ReimbursementController::class, 'decide'])->name('decide');
+        Route::post('/{reimbursement}/bayar', [ReimbursementController::class, 'pay'])->name('pay');
+        Route::post('/{reimbursement}/batal', [ReimbursementController::class, 'cancel'])->name('cancel');
+    });
 
-    Route::inertia('payroll', 'roadmap/module', [
-        'title' => 'Payroll',
-        'phase' => 'Tahap 3',
-        'summary' => 'Hitung gaji otomatis termasuk uang makan/transport harian, potongan telat & alpa, cicilan kasbon, bonus/THR, BPJS 2026, PPh 21 TER + rekonsiliasi Desember.',
-        'tablesReady' => ['payroll_settings', 'statutory_rates', 'employee_loans', 'loan_installments', 'payroll_runs', 'payroll_items', 'payroll_item_lines'],
-    ])->name('payroll.index');
+    // Modul Tahap 3: Payroll, Kasbon, BPJS & PPh 21 TER / Pasal 17
+    Route::prefix('payroll')->name('payroll.')->group(function () {
+        Route::get('/', [PayrollController::class, 'index'])->name('index');
+        Route::post('/run', [PayrollController::class, 'storeRun'])->name('run.store');
+        Route::post('/run/{payrollRun}/hitung', [PayrollController::class, 'calculateRun'])->name('run.calculate');
+        Route::post('/run/{payrollRun}/finalisasi', [PayrollController::class, 'finalizeRun'])->name('run.finalize');
+        Route::post('/run/{payrollRun}/bayar', [PayrollController::class, 'payRun'])->name('run.pay');
+        Route::post('/run/{payrollRun}/buka-kembali', [PayrollController::class, 'reopenRun'])->name('run.reopen');
+        Route::get('/run/{payrollRun}/export-bank', [PayrollController::class, 'exportBank'])->middleware('throttle:10,1')->name('run.export-bank');
+        Route::get('/slip/{payrollItem}', [PayrollController::class, 'showSlip'])->name('slip.show');
+
+        Route::post('/kasbon', [PayrollController::class, 'storeLoan'])->name('loan.store');
+        Route::post('/kasbon/{loan}/setujui', [PayrollController::class, 'approveLoan'])->name('loan.approve');
+        Route::post('/kasbon/{loan}/tolak', [PayrollController::class, 'rejectLoan'])->name('loan.reject');
+        Route::post('/kasbon/{loan}/batal', [PayrollController::class, 'cancelLoan'])->name('loan.cancel');
+
+        Route::put('/pengaturan', [PayrollController::class, 'updateSettings'])->name('settings.update');
+    });
 });
 
 require __DIR__.'/settings.php';

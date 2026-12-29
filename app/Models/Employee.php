@@ -159,4 +159,22 @@ class Employee extends Model
     {
         return $this->hasMany(OvertimeRequest::class)->latest();
     }
+
+    /** @return HasMany<Reimbursement, $this> */
+    public function reimbursements(): HasMany
+    {
+        return $this->hasMany(Reimbursement::class)->latest();
+    }
+
+    /** @return HasMany<EmployeeLoan, $this> */
+    public function loans(): HasMany
+    {
+        return $this->hasMany(EmployeeLoan::class)->latest();
+    }
+
+    /** @return HasMany<PayrollItem, $this> */
+    public function payrollItems(): HasMany
+    {
+        return $this->hasMany(PayrollItem::class)->latest();
+    }
 }

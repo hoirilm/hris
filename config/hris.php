@@ -25,4 +25,13 @@ return [
     |--------------------------------------------------------------------------
     */
     'default_timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Security Hardening Controls
+    |--------------------------------------------------------------------------
+    */
+    'enforce_privileged_2fa' => (bool) env('HRIS_ENFORCE_PRIVILEGED_2FA', false),
+    'signed_url_ttl_minutes' => (int) env('HRIS_SIGNED_URL_TTL_MINUTES', 15),
+    'backup_retention_days' => (int) env('HRIS_BACKUP_RETENTION_DAYS', 14),
 ];

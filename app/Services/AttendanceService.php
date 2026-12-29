@@ -80,13 +80,15 @@ class AttendanceService
 
         $realPath = $file->getRealPath();
         $sha256 = $realPath !== false ? hash_file('sha256', $realPath) : null;
+        $safeOriginal = mb_substr((string) preg_replace('/[^\p{L}\p{N}._\- ]/u', '_', basename($file->getClientOriginalName())), 0, 200);
+        $detectedMime = (string) ($file->getMimeType() ?: $file->getClientMimeType());
 
         return Attachment::query()->create([
             'public_id' => (string) Str::uuid(),
             'disk' => $disk,
             'storage_path' => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'mime_type' => (string) $file->getClientMimeType(),
+            'original_name' => $safeOriginal !== '' ? $safeOriginal : 'attachment',
+            'mime_type' => $detectedMime,
             'size_bytes' => (int) $file->getSize(),
             'sha256' => $sha256 !== false ? $sha256 : null,
             'uploaded_by' => $uploader?->id,

@@ -1,0 +1,220 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
+use App\Models\Branch;
+use App\Models\Company;
+use App\Models\Employee;
+use App\Models\EmployeeCompensation;
+use App\Models\EmployeeLoan;
+use App\Models\LoanInstallment;
+use App\Models\PayrollItem;
+use App\Models\PayrollRun;
+use App\Models\Reimbursement;
+use App\Models\ReimbursementCategory;
+use App\Models\Role;
+use App\Models\User;
+use Database\Seeders\RoleSeeder;
+use Database\Seeders\StatutoryRateSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class PayrollModuleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected Company $company;
+
+    protected Branch $jkt;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed([RoleSeeder::class, StatutoryRateSeeder::class]);
+
+        $this->company = Company::query()->create(['name' => 'PT Gaji Nusantara']);
+        $this->jkt = Branch::query()->create([
+            'company_id' => $this->company->id,
+            'code' => 'JKT',
+            'name' => 'Jakarta',
+            'timezone' => 'Asia/Jakarta',
+            'geofence_radius_m' => 150,
+            'is_head_office' => true,
+        ]);
+    }
+
+    private function makeEmpUser(string $roleSlug, string $nip, int $baseSalary, int $fixedAllowance = 0, string $ptkp = 'TK/0'): array
+    {
+        $user = User::factory()->create(['is_active' => true]);
+        $role = Role::query()->where('slug', $roleSlug)->firstOrFail();
+        $user->roles()->attach($role->id);
+
+        $emp = Employee::query()->create([
+            'company_id' => $this->company->id,
+            'branch_id' => $this->jkt->id,
+            'user_id' => $user->id,
+            'nip' => $nip,
+            'full_name' => "Pegawai {$nip}",
+            'work_email' => strtolower($nip).'@gaji.test',
+            'employment_status' => 'pkwtt',
+            'work_mode' => 'wfo',
+            'join_date' => '2025-01-01',
+            'ptkp_status' => $ptkp,
+            'bank_name' => 'BCA',
+            'bank_account_holder' => "Pegawai {$nip}",
+            'bank_account_encrypted' => '5270999888',
+            'bpjs_kes_active' => true,
+            'bpjs_tk_active' => true,
+        ]);
+
+        EmployeeCompensation::query()->create([
+            'employee_id' => $emp->id,
+            'effective_from' => '2026-01-01',
+            'base_salary' => $baseSalary,
+            'fixed_allowance' => $fixedAllowance,
+            'daily_meal_allowance' => 35000,
+            'daily_transport_allow' => 25000,
+        ]);
+
+        return [$user, $emp];
+    }
+
+    public function test_regular_payroll_applies_bpjs_2026_caps_ter_kasbon_and_finalize(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-01', 15000000, 0, 'K/0');
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-01', 15000000, 0, 'TK/0');
+        [$otherUser] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-02', 6000000, 0, 'TK/0');
+
+        // 2 present days, 10 late minutes
+        AttendanceRecord::query()->create([
+            'employee_id' => $emp->id,
+            'branch_id' => $this->jkt->id,
+            'work_date' => '2026-04-01',
+            'work_mode' => 'wfo',
+            'status' => 'present',
+            'late_minutes' => 0,
+        ]);
+        AttendanceRecord::query()->create([
+            'employee_id' => $emp->id,
+            'branch_id' => $this->jkt->id,
+            'work_date' => '2026-04-02',
+            'work_mode' => 'wfo',
+            'status' => 'late',
+            'late_minutes' => 10,
+        ]);
+
+        // Approved kasbon starting 2026-04 (2 x 500k)
+        $this->actingAs($empUser)->post('/payroll/kasbon', [
+            'loan_type' => 'kasbon',
+            'principal_amount' => 1000000,
+            'tenor_months' => 2,
+            'start_period' => '2026-04',
+            'reason' => 'Biaya servis',
+        ])->assertRedirect();
+
+        $loan = EmployeeLoan::query()->where('employee_id', $emp->id)->firstOrFail();
+        $this->actingAs($admin)->post("/payroll/kasbon/{$loan->id}/setujui")->assertRedirect();
+        $this->assertSame(2, LoanInstallment::query()->where('loan_id', $loan->id)->count());
+
+        // Approved payroll-settled reimbursement
+        $cat = ReimbursementCategory::query()->create([
+            'company_id' => $this->company->id,
+            'code' => 'transport',
+            'name' => 'Transport',
+            'requires_receipt' => false,
+            'is_active' => true,
+        ]);
+        $claim = Reimbursement::query()->create([
+            'employee_id' => $emp->id,
+            'category_id' => $cat->id,
+            'transaction_date' => '2026-04-05',
+            'merchant' => 'Bluebird',
+            'amount' => 100000,
+            'description' => 'Dinas',
+            'status' => 'approved',
+            'payout_method' => 'payroll',
+        ]);
+
+        // Create & calculate 2026-04 regular payroll
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-04',
+            'run_type' => 'regular',
+            'label' => 'Gaji April 2026',
+            'pay_date' => '2026-04-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-04')->firstOrFail();
+        $item = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+
+        // BPJS Kes capped at 12jt => employee 120k, company 480k
+        $this->assertSame(120000, $item->bpjs_kes_employee);
+        $this->assertSame(480000, $item->bpjs_kes_company);
+        // BPJS JP capped at 11.086.300 (1 Mar 2026!) => employee 110.863
+        $this->assertSame(110863, $item->bpjs_jp_employee);
+        // JHT uncapped => 2% of 15jt = 300k
+        $this->assertSame(300000, $item->bpjs_jht_employee);
+        // Earnings = 15jt + 2*(35k+25k) + 100k reimburse = 15.220.000
+        $this->assertSame(15220000, $item->total_earnings);
+        // PPh 21 TER A positive
+        $this->assertSame('A', $item->ter_category);
+        $this->assertGreaterThan(0, $item->pph21_amount);
+
+        // Finalize locks run, pays installment, reduces loan balance & pays reimbursement
+        $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/finalisasi")->assertRedirect();
+        $this->assertSame('finalized', $run->refresh()->status);
+        $this->assertSame(500000, $loan->refresh()->remaining_amount);
+        $this->assertSame('paid', $claim->refresh()->status);
+
+        // Owner sees slip; unrelated employee blocked
+        $this->actingAs($empUser)->get(route('payroll.slip.show', $item->public_id))->assertOk();
+        $this->actingAs($otherUser)->get(route('payroll.slip.show', $item->public_id))->assertForbidden();
+
+        // Bank CSV export succeeds and audit log NEVER contains plaintext account number
+        $csv = $this->actingAs($admin)->get(route('payroll.run.export-bank', $run->public_id));
+        $csv->assertOk();
+        $this->assertStringContainsString('5270999888', $csv->streamedContent());
+        $log = AuditLog::query()->where('action', 'payroll.bank_exported')->latest('id')->first();
+        $this->assertNotNull($log);
+        $this->assertStringNotContainsString('5270999888', json_encode($log->toArray()));
+
+        // Reopen by super_admin restores loan balance
+        $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/buka-kembali", [
+            'reason' => 'Uji koreksi absensi',
+        ])->assertRedirect();
+        $this->assertSame('draft', $run->refresh()->status);
+        $this->assertSame(1000000, $loan->refresh()->remaining_amount);
+    }
+
+    public function test_thr_run_and_december_article_17_reconciliation(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-T', 10000000, 2000000, 'K/1');
+
+        // THR for employee joined 2025-01-01 (>12 months) => full 12jt
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-03',
+            'run_type' => 'thr',
+            'label' => 'THR 2026',
+            'pay_date' => '2026-03-15',
+        ])->assertRedirect();
+
+        $thrRun = PayrollRun::query()->where('run_type', 'thr')->firstOrFail();
+        $thrItem = PayrollItem::query()->where('payroll_run_id', $thrRun->id)->firstOrFail();
+        $this->assertSame(12000000, $thrItem->total_earnings);
+
+        // December regular run triggers Pasal 17 reconciliation
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-12',
+            'run_type' => 'regular',
+            'label' => 'Gaji Des 2026',
+            'pay_date' => '2026-12-25',
+            'is_tax_reconcile' => true,
+        ])->assertRedirect();
+
+        $decRun = PayrollRun::query()->where('period_key', '2026-12')->firstOrFail();
+        $this->assertTrue($decRun->is_tax_reconcile);
+        $decItem = PayrollItem::query()->where('payroll_run_id', $decRun->id)->firstOrFail();
+        $this->assertNull($decItem->ter_category);
+    }
+}

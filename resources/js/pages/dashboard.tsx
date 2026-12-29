@@ -168,6 +168,31 @@ export default function Dashboard({
         <>
             <Head title="Beranda" />
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                {/* 2FA Recommendation Banner for Privileged Roles */}
+                {auth.user.needs_2fa_warning && (
+                    <div className="flex flex-col gap-3 rounded-2xl border border-amber-300/80 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-amber-400/35 dark:bg-amber-400/12 dark:text-amber-200">
+                        <div className="flex items-start gap-2.5">
+                            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                            <div>
+                                <span className="font-semibold">
+                                    Amankan akun istimewa Anda:
+                                </span>{' '}
+                                Autentikasi 2 Faktor (2FA) belum aktif. Aktifkan
+                                2FA/Passkey untuk melindungi data kepegawaian &
+                                payroll.
+                            </div>
+                        </div>
+                        <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="shrink-0 border-amber-300 bg-card/90 text-amber-900 hover:bg-amber-100 dark:border-amber-400/40 dark:text-amber-100"
+                        >
+                            <Link href="/settings/security">Aktifkan 2FA</Link>
+                        </Button>
+                    </div>
+                )}
+
                 {/* Warm Hero Welcome Banner */}
                 <section className="relative overflow-hidden rounded-2xl border border-teal-200/70 bg-gradient-to-br from-teal-50 via-card to-sky-50/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] md:p-6 dark:border-teal-500/25 dark:from-[#21333b] dark:via-card dark:to-[#223042]">
                     <div className="pointer-events-none absolute -top-14 -right-14 size-48 rounded-full bg-teal-400/15 blur-2xl dark:bg-teal-400/12" />

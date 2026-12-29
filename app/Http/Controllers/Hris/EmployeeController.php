@@ -15,10 +15,12 @@ use App\Models\EmployeeDocument;
 use App\Models\JobPosition;
 use App\Services\AuditLogger;
 use App\Services\SensitiveData;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -224,7 +226,7 @@ class EmployeeController extends Controller
 
     /**
      * @param  list<int>|null  $allowedBranchIds
-     * @return \Illuminate\Database\Eloquent\Builder<Employee>
+     * @return Builder<Employee>
      */
     private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter)
     {
@@ -397,7 +399,13 @@ class EmployeeController extends Controller
                     'expires_at' => $d->expires_at?->toDateString(),
                     'file_name' => $d->attachment?->original_name,
                     'size_bytes' => $d->attachment?->size_bytes,
-                    'download_url' => $d->attachment ? route('lampiran.show', $d->attachment->public_id) : null,
+                    'download_url' => $d->attachment
+                        ? URL::temporarySignedRoute(
+                            'lampiran.signed',
+                            now()->addMinutes((int) config('hris.signed_url_ttl_minutes', 15)),
+                            ['attachment' => $d->attachment->public_id],
+                        )
+                        : null,
                 ])->all()
                 : [],
             'abilities' => [
@@ -568,14 +576,16 @@ class EmployeeController extends Controller
         $file = $data['file'];
         $disk = (string) config('hris.attachments_disk', 'private');
         $path = $file->store('employees/'.$employee->public_id, $disk);
+        $safeOriginal = mb_substr((string) preg_replace('/[^\p{L}\p{N}._\- ]/u', '_', basename($file->getClientOriginalName())), 0, 200);
+        $detectedMime = (string) ($file->getMimeType() ?: $file->getClientMimeType());
 
-        DB::transaction(function () use ($employee, $data, $file, $disk, $path, $user): void {
+        DB::transaction(function () use ($employee, $data, $file, $disk, $path, $safeOriginal, $detectedMime, $user): void {
             $attachment = Attachment::query()->create([
                 'public_id' => (string) Str::uuid(),
                 'disk' => $disk,
                 'storage_path' => $path,
-                'original_name' => $file->getClientOriginalName(),
-                'mime_type' => (string) $file->getClientMimeType(),
+                'original_name' => $safeOriginal !== '' ? $safeOriginal : 'document',
+                'mime_type' => $detectedMime,
                 'size_bytes' => (int) $file->getSize(),
                 'sha256' => hash_file('sha256', (string) $file->getRealPath()) ?: null,
                 'uploaded_by' => $user->id,
@@ -598,6 +608,50 @@ class EmployeeController extends Controller
         });
 
         return back()->with('success', 'Dokumen tersimpan aman di penyimpanan privat.');
+    }
+
+    public function revealPii(Request $request, Employee $employee): JsonResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        $isSelf = $user->employee?->id === $employee->id;
+        $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
+        $canFinance = $user->canViewCompensation();
+
+        abort_unless($isSelf || $canManage || $canFinance, 403, 'Anda tidak diizinkan membuka data sensitif karyawan ini.');
+
+        $data = $request->validate([
+            'field' => ['required', Rule::in(['nik', 'npwp', 'bank_account_number'])],
+            'password' => ['required', 'current_password'],
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $value = match ($data['field']) {
+            'nik' => $employee->nik_encrypted,
+            'npwp' => $employee->npwp_encrypted,
+            'bank_account_number' => $employee->bank_account_encrypted,
+        };
+
+        // Log WHO revealed WHICH field and WHY — never store the plaintext value itself!
+        AuditLogger::record(
+            'employee.pii_revealed',
+            $employee,
+            null,
+            [
+                'employee_nip' => $employee->nip,
+                'field' => $data['field'],
+            ],
+            $data['reason'] ?? 'Verifikasi data oleh pengguna terotorisasi',
+            $user,
+        );
+
+        return response()
+            ->json([
+                'field' => $data['field'],
+                'value' => $value,
+                'auto_hide_seconds' => 20,
+            ])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function destroy(Request $request, Employee $employee): RedirectResponse

@@ -8,6 +8,7 @@ use App\Models\AttendanceImport;
 use App\Models\AttendanceRecord;
 use App\Models\EmployeeDocument;
 use App\Models\LeaveRequest;
+use App\Models\Reimbursement;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -41,6 +42,14 @@ class AttachmentController extends Controller
             $isDelegate = $user->employee !== null && (int) $leave->delegate_employee_id === (int) $user->employee->id;
             $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
             $allowed = $isSelf || $isDelegate || $isManager || ($user->canManageAttendance() && ($branchIds === null || in_array((int) $emp->branch_id, $branchIds, true)));
+        } elseif (($claim = Reimbursement::query()
+            ->with('employee:id,branch_id,user_id,manager_id')
+            ->where('receipt_id', $attachment->id)
+            ->first()) && $claim->employee) {
+            $emp = $claim->employee;
+            $isSelf = $user->employee?->id === $emp->id;
+            $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
+            $allowed = $isSelf || $isManager || $user->canManageReimbursements();
         } elseif ($import = AttendanceImport::query()->where('attachment_id', $attachment->id)->first()) {
             $allowed = $user->canManageAttendance() && ($branchIds === null || in_array((int) $import->branch_id, $branchIds, true));
         } elseif ($user->hasRole(['super_admin', 'hr_admin', 'payroll_finance'])) {

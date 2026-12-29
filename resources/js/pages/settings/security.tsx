@@ -1,26 +1,59 @@
-import { Form, Head } from '@inertiajs/react';
-import { useRef } from 'react';
+import { Form, Head, router, useForm } from '@inertiajs/react';
+import { Monitor, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
 import SecurityController from '@/actions/App/Http/Controllers/Settings/SecurityController';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Spinner } from '@/components/ui/spinner';
 import { edit } from '@/routes/security';
 import type { Props as ManagePasskeysProps } from '@/components/manage-passkeys';
 import ManagePasskeys from '@/components/manage-passkeys';
 import type { Props as ManageTwoFactorProps } from '@/components/manage-two-factor';
 import ManageTwoFactor from '@/components/manage-two-factor';
 
+type SessionItem = {
+    id: string;
+    ip_address: string | null;
+    device: string;
+    is_current: boolean;
+    last_active: string;
+};
+
 // oxfmt-ignore
 type Props = {
     passwordRules: string;
+    sessions: SessionItem[];
 } & ManagePasskeysProps &
     ManageTwoFactorProps;
 
 export default function Security(props: Props) {
     const passwordInput = useRef<HTMLInputElement>(null);
     const currentPasswordInput = useRef<HTMLInputElement>(null);
+    const [revokeOpen, setRevokeOpen] = useState(false);
+    const revokeForm = useForm({ password: '' });
+
+    const submitRevokeOthers = (e: React.FormEvent) => {
+        e.preventDefault();
+        revokeForm.post('/settings/security/sessions/revoke-others', {
+            preserveScroll: true,
+            onSuccess: () => {
+                setRevokeOpen(false);
+                revokeForm.reset();
+            },
+        });
+    };
 
     return (
         <>
@@ -134,6 +167,124 @@ export default function Security(props: Props) {
                 canManagePasskeys={props.canManagePasskeys}
                 passkeys={props.passkeys}
             />
+
+            {props.sessions?.length > 0 && (
+                <div className="space-y-4 border-t pt-6">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <Heading
+                            variant="small"
+                            title="Sesi Perangkat Aktif"
+                            description="Kelola perangkat yang sedang login dan lakukan logout jarak jauh jika mencurigakan."
+                        />
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setRevokeOpen(true)}
+                        >
+                            Keluar dari Perangkat Lain
+                        </Button>
+                    </div>
+
+                    <div className="divide-y rounded-xl border bg-card">
+                        {props.sessions.map((s) => (
+                            <div
+                                key={s.id}
+                                className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+                            >
+                                <div className="flex items-center gap-3">
+                                    <Monitor className="size-4 text-muted-foreground" />
+                                    <div>
+                                        <div className="flex items-center gap-2 font-medium">
+                                            {s.device}
+                                            {s.is_current && (
+                                                <Badge variant="success">
+                                                    Perangkat ini
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <div className="text-xs text-muted-foreground">
+                                            IP {s.ip_address ?? '-'} · Aktif{' '}
+                                            {s.last_active}
+                                        </div>
+                                    </div>
+                                </div>
+                                {!s.is_current && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`Akhiri sesi ${s.device}`}
+                                        onClick={() =>
+                                            router.delete(
+                                                `/settings/security/sessions/${s.id}`,
+                                                { preserveScroll: true },
+                                            )
+                                        }
+                                    >
+                                        <Trash2 className="size-4 text-destructive" />
+                                    </Button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+
+                    <Dialog open={revokeOpen} onOpenChange={setRevokeOpen}>
+                        <DialogContent className="max-w-md">
+                            <DialogHeader>
+                                <DialogTitle>
+                                    Keluar dari Semua Perangkat Lain?
+                                </DialogTitle>
+                                <DialogDescription>
+                                    Konfirmasi kata sandi Anda untuk mengakhiri
+                                    seluruh sesi lain selain perangkat ini.
+                                </DialogDescription>
+                            </DialogHeader>
+                            <form
+                                onSubmit={submitRevokeOthers}
+                                className="space-y-3"
+                            >
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="revoke-password">
+                                        Kata Sandi Saat Ini
+                                    </Label>
+                                    <PasswordInput
+                                        id="revoke-password"
+                                        value={revokeForm.data.password}
+                                        onChange={(e) =>
+                                            revokeForm.setData(
+                                                'password',
+                                                e.target.value,
+                                            )
+                                        }
+                                        required
+                                    />
+                                    <InputError
+                                        message={revokeForm.errors.password}
+                                    />
+                                </div>
+                                <DialogFooter>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => setRevokeOpen(false)}
+                                    >
+                                        Batal
+                                    </Button>
+                                    <Button
+                                        type="submit"
+                                        variant="destructive"
+                                        disabled={revokeForm.processing}
+                                    >
+                                        {revokeForm.processing && <Spinner />}
+                                        Keluar dari Lainnya
+                                    </Button>
+                                </DialogFooter>
+                            </form>
+                        </DialogContent>
+                    </Dialog>
+                </div>
+            )}
         </>
     );
 }
