@@ -194,12 +194,14 @@ class AttendanceController extends Controller
             'clock_in_at' => $record->clock_in_at?->copy()->setTimezone($tz)->toIso8601String(),
             'clock_in_source' => $record->clock_in_source,
             'clock_in_distance_m' => $record->clock_in_distance_m,
+            'clock_in_selfie_id' => $record->clockInSelfie?->public_id,
             'clock_in_selfie_url' => $record->clockInSelfie !== null
                 ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $record->clockInSelfie->public_id, 'inline' => 1])
                 : null,
             'clock_out_at' => $record->clock_out_at?->copy()->setTimezone($tz)->toIso8601String(),
             'clock_out_source' => $record->clock_out_source,
             'clock_out_distance_m' => $record->clock_out_distance_m,
+            'clock_out_selfie_id' => $record->clockOutSelfie?->public_id,
             'clock_out_selfie_url' => $record->clockOutSelfie !== null
                 ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $record->clockOutSelfie->public_id, 'inline' => 1])
                 : null,

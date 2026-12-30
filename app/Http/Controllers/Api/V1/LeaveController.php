@@ -61,7 +61,7 @@ class LeaveController extends Controller
             ->get(['id', 'nip', 'full_name']);
 
         $requests = LeaveRequest::query()
-            ->with(['leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,original_name', 'managerApprover:id,name', 'hrApprover:id,name'])
+            ->with(['leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,mime_type,original_name', 'managerApprover:id,name', 'hrApprover:id,name'])
             ->where('employee_id', $employee->id)
             ->orderByDesc('id')
             ->limit(50)
@@ -74,6 +74,9 @@ class LeaveController extends Controller
                 'days_count' => (float) $lr->days_count,
                 'reason' => $lr->reason,
                 'delegate_name' => $lr->delegateEmployee?->full_name,
+                'attachment_id' => $lr->attachment?->public_id,
+                'attachment_mime' => $lr->attachment?->mime_type,
+                'attachment_name' => $lr->attachment?->original_name,
                 'attachment_url' => $lr->attachment !== null
                     ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $lr->attachment->public_id])
                     : null,
