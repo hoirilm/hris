@@ -396,4 +396,102 @@ class PayrollModuleTest extends TestCase
             fn ($page) => $page->where('activeTab', 'slip')->where('report', null)
         );
     }
+
+    public function test_paid_payroll_reopen_and_recalculate_cycle_is_idempotent(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-IDP', 10000000);
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-IDP', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-IDP', 8000000);
+
+        // Active 1x kasbon (500.000) due 2026-08
+        $loan = EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 500000,
+            'tenor_months' => 1,
+            'installment_amount' => 500000,
+            'remaining_amount' => 500000,
+            'start_period' => '2026-08',
+            'reason' => 'Uji idempotensi',
+            'status' => 'active',
+        ]);
+        $inst = LoanInstallment::query()->create([
+            'loan_id' => $loan->id,
+            'sequence_no' => 1,
+            'period_key' => '2026-08',
+            'amount' => 500000,
+            'status' => 'scheduled',
+        ]);
+
+        // Approved payroll-settled reimbursement (250.000)
+        $cat = ReimbursementCategory::query()->create([
+            'company_id' => $this->company->id,
+            'code' => 'ops-idp',
+            'name' => 'Operasional',
+            'requires_receipt' => false,
+            'is_active' => true,
+        ]);
+        $claim = Reimbursement::query()->create([
+            'employee_id' => $emp->id,
+            'category_id' => $cat->id,
+            'transaction_date' => '2026-08-05',
+            'merchant' => 'Grab',
+            'amount' => 250000,
+            'description' => 'Klien',
+            'status' => 'approved',
+            'payout_method' => 'payroll',
+        ]);
+
+        // Create run -> must stay in 'draft' until explicitly submitted
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-08',
+            'run_type' => 'regular',
+            'label' => 'Gaji Agustus 2026',
+            'pay_date' => '2026-08-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-08')->firstOrFail();
+        $this->assertSame('draft', $run->status);
+
+        $baselineItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+        $baselineThp = $baselineItem->take_home_pay;
+        $baselineEarnings = $baselineItem->total_earnings;
+        $baselineDeductions = $baselineItem->total_deductions;
+
+        // Repeat full cycle 3 times: submit -> finalize -> paid -> reopen -> recalculate
+        for ($cycle = 1; $cycle <= 3; $cycle++) {
+            $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+            $this->assertSame('review', $run->refresh()->status);
+            $this->assertSame($finance->id, $run->submitted_by);
+
+            $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/finalisasi")->assertRedirect();
+            $this->assertSame('finalized', $run->refresh()->status);
+            $this->assertSame(0, $loan->refresh()->remaining_amount);
+            $this->assertSame('paid_off', $loan->status);
+            $this->assertSame('paid', $inst->refresh()->status);
+            $this->assertSame('paid', $claim->refresh()->status);
+
+            $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/bayar")->assertRedirect();
+            $this->assertSame('paid', $run->refresh()->status);
+
+            // Reopen paid run
+            $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/buka-kembali", [
+                'reason' => "Uji reopen siklus #{$cycle}",
+            ])->assertRedirect();
+            $this->assertSame('draft', $run->refresh()->status);
+            $this->assertSame(500000, $loan->refresh()->remaining_amount);
+            $this->assertSame('active', $loan->status);
+            $this->assertSame('approved', $claim->refresh()->status);
+            $this->assertNull($claim->paid_at);
+
+            // Recalculate -> must stay 'draft' and yield IDENTICAL figures every single cycle!
+            $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/hitung")->assertRedirect();
+            $this->assertSame('draft', $run->refresh()->status);
+
+            $recalcItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+            $this->assertSame($baselineEarnings, $recalcItem->total_earnings, "Earnings drift on cycle {$cycle}");
+            $this->assertSame($baselineDeductions, $recalcItem->total_deductions, "Deductions drift on cycle {$cycle}");
+            $this->assertSame($baselineThp, $recalcItem->take_home_pay, "THP drift on cycle {$cycle}");
+        }
+    }
 }

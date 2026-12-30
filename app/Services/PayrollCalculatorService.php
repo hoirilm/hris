@@ -501,8 +501,6 @@ class PayrollCalculatorService
                 }
             }
 
-            $run->update(['status' => 'review']);
-
             AuditLogger::record('payroll.generated', $run, null, [
                 'period_key' => $run->period_key,
                 'run_type' => $run->run_type,
@@ -681,6 +679,20 @@ class PayrollCalculatorService
                         ]);
                     }
                 }
+            }
+
+            // Revert payroll-settled reimbursements linked to this run back to 'approved'
+            // so recalculating or re-finalizing never loses them.
+            $reimbIds = PayrollItemLine::query()
+                ->whereIn('payroll_item_id', $itemIds)
+                ->whereNotNull('reimbursement_id')
+                ->pluck('reimbursement_id');
+
+            if ($reimbIds->isNotEmpty()) {
+                Reimbursement::query()
+                    ->whereIn('id', $reimbIds)
+                    ->where('status', 'paid')
+                    ->update(['status' => 'approved', 'paid_at' => null]);
             }
 
             $run->update([
