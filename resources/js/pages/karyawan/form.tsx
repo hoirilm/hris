@@ -312,7 +312,7 @@ export default function KaryawanForm({ employee, options }: Props) {
 
                 {/* Clickable Stepper Progress */}
                 <ol
-                    className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+                    className={`grid gap-2 sm:grid-cols-2 ${steps.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}
                     aria-label="Tahapan formulir karyawan"
                 >
                     {steps.map((step, i) => {
@@ -1062,12 +1062,20 @@ export default function KaryawanForm({ employee, options }: Props) {
                             </Button>
                         )}
                         {stepIdx < steps.length - 1 ? (
-                            <Button type="button" onClick={goNext}>
+                            <Button
+                                key="wizard-next"
+                                type="button"
+                                onClick={goNext}
+                            >
                                 Lanjut
                                 <ArrowRight className="size-4" />
                             </Button>
                         ) : (
-                            <Button type="submit" disabled={form.processing}>
+                            <Button
+                                key="wizard-submit"
+                                type="submit"
+                                disabled={form.processing}
+                            >
                                 {form.processing && <Spinner />}
                                 {isEdit
                                     ? 'Simpan Perubahan'

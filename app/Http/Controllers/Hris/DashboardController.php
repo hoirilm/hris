@@ -15,6 +15,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\OvertimeRequest;
 use App\Models\PayrollItem;
+use App\Models\PayrollRun;
 use App\Models\Reimbursement;
 use App\Models\StatutoryRate;
 use App\Services\LeaveService;
@@ -37,7 +38,9 @@ class DashboardController extends Controller
 
         $defaultTz = (string) config('hris.default_timezone', 'Asia/Jakarta');
         $today = Carbon::now($defaultTz)->toDateString();
-        $isManagement = $user->canManageEmployees() || $user->canViewCompensation() || $user->canViewAuditLogs();
+        $canHr = $user->canManageEmployees();
+        $canFinance = $user->canViewCompensation();
+        $canAudit = $user->canViewAuditLogs();
         $allowedBranchIds = $user->accessibleBranchIds();
 
         // --- Personal ESS summary (for any user linked to an employee profile) ---
@@ -276,9 +279,9 @@ class DashboardController extends Controller
             ];
         }
 
-        // --- HR / Finance / Super Admin analytics (strictly NOT queried or sent to regular employees) ---
-        $adminAnalytics = null;
-        if ($isManagement) {
+        // --- HR / Branch Admin analytics (strictly NOT queried or sent to Finance / Manager / Employee) ---
+        $hrAnalytics = null;
+        if ($canHr) {
             $empQuery = Employee::query()->where('is_active', true);
             $branchQuery = Branch::query()->where('is_active', true);
 
@@ -317,6 +320,59 @@ class DashboardController extends Controller
                 ->groupBy('employment_status')
                 ->pluck('total', 'employment_status');
 
+            $hrAnalytics = [
+                'stats' => [
+                    'total_employees' => $totalEmployees,
+                    'total_branches' => $totalBranches,
+                    'expiring_contracts' => $expiringContracts,
+                    'missing_pin' => $missingPin,
+                ],
+                'byBranch' => $byBranch,
+                'byDepartment' => $byDepartment,
+                'byStatus' => $byStatus,
+            ];
+        }
+
+        // --- Payroll & Finance analytics (strictly NOT queried or sent to HR / Branch Admin / Manager / Employee) ---
+        $financeAnalytics = null;
+        if ($canFinance) {
+            $companyId = (int) ($employee?->company_id ?? Company::query()->value('id'));
+            $latestRun = PayrollRun::query()
+                ->where('company_id', $companyId)
+                ->withCount('items')
+                ->withSum('items', 'take_home_pay')
+                ->orderByDesc('period_key')
+                ->orderByDesc('id')
+                ->first();
+
+            $reimbPending = Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance']);
+            $reimbApproved = Reimbursement::query()->where('status', 'approved');
+            $loansPending = EmployeeLoan::query()->where('status', 'pending');
+            $loansActive = EmployeeLoan::query()->where('status', 'active');
+
+            $financeAnalytics = [
+                'latest_run' => $latestRun !== null ? [
+                    'public_id' => $latestRun->public_id,
+                    'period_key' => $latestRun->period_key,
+                    'label' => $latestRun->label,
+                    'status' => $latestRun->status,
+                    'pay_date' => $latestRun->pay_date->toDateString(),
+                    'items_count' => (int) ($latestRun->items_count ?? 0),
+                    'total_thp' => (int) ($latestRun->items_sum_take_home_pay ?? 0),
+                ] : null,
+                'reimbursement_pending_count' => (clone $reimbPending)->count(),
+                'reimbursement_pending_amount' => (int) (clone $reimbPending)->sum('amount'),
+                'reimbursement_approved_count' => (clone $reimbApproved)->count(),
+                'reimbursement_approved_amount' => (int) (clone $reimbApproved)->sum('amount'),
+                'loans_pending_count' => (clone $loansPending)->count(),
+                'loans_active_count' => (clone $loansActive)->count(),
+                'loans_remaining_total' => (int) (clone $loansActive)->sum('remaining_amount'),
+            ];
+        }
+
+        // --- Statutory caps (relevant for HR & Finance) ---
+        $statutoryCaps = null;
+        if ($canHr || $canFinance) {
             $bpjsJp = StatutoryRate::query()
                 ->where('rate_type', 'bpjs_jp_cap')
                 ->where('effective_from', '<=', $today)
@@ -329,40 +385,32 @@ class DashboardController extends Controller
                 ->orderByDesc('effective_from')
                 ->first();
 
-            $recentLogs = $user->canViewAuditLogs()
-                ? AuditLog::query()->with('actor:id,name')->latest('id')->limit(6)->get()->map(fn (AuditLog $log) => [
-                    'id' => $log->id,
-                    'action' => $log->action,
-                    'entity_type' => $log->entity_type,
-                    'actor_name' => $log->actor?->name ?? 'Sistem',
-                    'created_at' => $log->created_at?->toISOString(),
-                ])->all()
-                : [];
-
-            $adminAnalytics = [
-                'stats' => [
-                    'total_employees' => $totalEmployees,
-                    'total_branches' => $totalBranches,
-                    'expiring_contracts' => $expiringContracts,
-                    'missing_pin' => $missingPin,
-                ],
-                'byBranch' => $byBranch,
-                'byDepartment' => $byDepartment,
-                'byStatus' => $byStatus,
-                'statutoryCaps' => [
-                    'bpjs_kes_cap' => $bpjsKes?->payload['wage_cap'] ?? null,
-                    'bpjs_jp_cap' => $bpjsJp?->payload['wage_cap'] ?? null,
-                    'bpjs_jp_ref' => $bpjsJp?->reference_doc,
-                ],
-                'recentLogs' => $recentLogs,
+            $statutoryCaps = [
+                'bpjs_kes_cap' => $bpjsKes?->payload['wage_cap'] ?? null,
+                'bpjs_jp_cap' => $bpjsJp?->payload['wage_cap'] ?? null,
+                'bpjs_jp_ref' => $bpjsJp?->reference_doc,
             ];
         }
+
+        // --- Audit logs (strictly Super Admin) ---
+        $recentLogs = $canAudit
+            ? AuditLog::query()->with('actor:id,name')->latest('id')->limit(6)->get()->map(fn (AuditLog $log) => [
+                'id' => $log->id,
+                'action' => $log->action,
+                'entity_type' => $log->entity_type,
+                'actor_name' => $log->actor?->name ?? 'Sistem',
+                'created_at' => $log->created_at?->toISOString(),
+            ])->all()
+            : null;
 
         return Inertia::render('dashboard', [
             'myToday' => $myToday,
             'ess' => $ess,
             'managerSummary' => $managerSummary,
-            'adminAnalytics' => $adminAnalytics,
+            'hrAnalytics' => $hrAnalytics,
+            'financeAnalytics' => $financeAnalytics,
+            'statutoryCaps' => $statutoryCaps,
+            'recentLogs' => $recentLogs,
         ]);
     }
 }

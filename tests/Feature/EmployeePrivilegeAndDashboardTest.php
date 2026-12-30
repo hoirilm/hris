@@ -135,25 +135,55 @@ class EmployeePrivilegeAndDashboardTest extends TestCase
 
         [$empUser] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-ESS', '2001');
         [$hrUser] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-ADM', '2002');
+        [$finUser] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-ADM', '2003');
+        [$superUser] = $this->makeEmpUser(Role::SUPER_ADMIN, 'SUP-ADM', '2004');
 
-        // Regular employee gets ESS data and ZERO admin analytics
+        // Regular employee gets ESS data and ZERO HR / Finance / Audit analytics
         $this->actingAs($empUser)->get('/beranda')->assertOk()->assertInertia(
             fn (Assert $page) => $page
-                ->where('adminAnalytics', null)
+                ->where('hrAnalytics', null)
+                ->where('financeAnalytics', null)
+                ->where('statutoryCaps', null)
+                ->where('recentLogs', null)
                 ->where('managerSummary', null)
                 ->has('ess.annual_leave_remaining')
                 ->has('ess.upcoming_holidays', 1)
         );
 
-        // HR Admin (who is also an employee) gets BOTH personal ESS data AND HR analytics
+        // HR Admin gets ESS + HR analytics + statutory caps (NO Finance / Audit)
         $this->actingAs($hrUser)->get('/beranda')->assertOk()->assertInertia(
             fn (Assert $page) => $page
                 ->has('ess.annual_leave_remaining')
-                ->has('ess.upcoming_holidays', 1)
-                ->has('adminAnalytics.stats.total_employees')
-                ->has('adminAnalytics.byBranch')
-                ->has('adminAnalytics.byDepartment')
+                ->has('hrAnalytics.stats.total_employees')
+                ->has('hrAnalytics.byBranch')
+                ->has('hrAnalytics.byDepartment')
+                ->where('financeAnalytics', null)
+                ->has('statutoryCaps')
+                ->where('recentLogs', null)
                 ->has('managerSummary')
+        );
+
+        // Finance gets ESS + Finance analytics + statutory caps (NO HR / Audit)
+        $this->actingAs($finUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->has('ess.annual_leave_remaining')
+                ->where('hrAnalytics', null)
+                ->has('financeAnalytics.reimbursement_pending_count')
+                ->has('financeAnalytics.reimbursement_approved_count')
+                ->has('financeAnalytics.loans_pending_count')
+                ->has('statutoryCaps')
+                ->where('recentLogs', null)
+                ->has('managerSummary')
+        );
+
+        // Super Admin gets ALL blocks including audit logs
+        $this->actingAs($superUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->has('ess.annual_leave_remaining')
+                ->has('hrAnalytics.stats.total_employees')
+                ->has('financeAnalytics.loans_pending_count')
+                ->has('statutoryCaps')
+                ->has('recentLogs')
         );
     }
 }
