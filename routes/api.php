@@ -22,6 +22,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::post('/auth/logout-all', [AuthController::class, 'logoutAll'])->name('auth.logout-all');
         Route::post('/auth/password', [AuthController::class, 'updatePassword'])->middleware('throttle:10,1')->name('auth.password');
+        Route::post('/auth/avatar', [AuthController::class, 'updateAvatar'])->middleware('throttle:20,1')->name('auth.avatar');
+        Route::delete('/auth/avatar', [AuthController::class, 'removeAvatar'])->middleware('throttle:20,1')->name('auth.avatar.delete');
 
         // Kehadiran (WFO GPS + anti-mock flag / WFA + selfie)
         Route::prefix('attendance')->name('attendance.')->group(function () {

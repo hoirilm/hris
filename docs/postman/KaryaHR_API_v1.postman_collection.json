@@ -70,6 +70,21 @@
                     }
                 },
                 {
+                    "name": "Update Password",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            { "key": "Content-Type", "value": "application/json" }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"current_password\": \"{{password}}\",\n    \"password\": \"{{new_password}}\",\n    \"password_confirmation\": \"{{new_password}}\",\n    \"revoke_other_sessions\": true\n}"
+                        },
+                        "url": "{{base_url}}/auth/password",
+                        "description": "Ganti kata sandi akun aktif (minimal 8 karakter). Set `revoke_other_sessions: true` untuk mencabut token Sanctum di perangkat lain."
+                    }
+                },
+                {
                     "name": "Logout (Current Device)",
                     "request": {
                         "method": "POST",
@@ -242,6 +257,23 @@
             "item": [
                 {
                     "name": "Pending Queue (Leaves, Overtimes, Reimbursements)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const res = pm.response.json();",
+                                    "    const firstLeave = (res.leaves || []).find((x) => x.attachment_id);",
+                                    "    const firstReimb = (res.reimbursements || []).find((x) => x.receipt_id);",
+                                    "    if (firstLeave) pm.environment.set('attachment_public_id', firstLeave.attachment_id);",
+                                    "    else if (firstReimb) pm.environment.set('attachment_public_id', firstReimb.receipt_id);",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
                     "request": {
                         "method": "GET",
                         "url": "{{base_url}}/approvals"
@@ -414,6 +446,19 @@
                     "request": {
                         "method": "POST",
                         "url": "{{base_url}}/loans/{{loan_id}}/cancel"
+                    }
+                }
+            ]
+        },
+        {
+            "name": "8. Attachments (Private)",
+            "item": [
+                {
+                    "name": "Download / Preview Private Attachment",
+                    "request": {
+                        "method": "GET",
+                        "url": "{{base_url}}/attachments/{{attachment_public_id}}?inline=1",
+                        "description": "Ambil file lampiran privat (struk, selfie, dokumen cuti/lembur) memakai Bearer token Sanctum. Hapus `?inline=1` untuk paksa unduh sebagai attachment."
                     }
                 }
             ]

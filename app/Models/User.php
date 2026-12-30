@@ -7,6 +7,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -25,6 +26,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $password
  * @property bool $is_active
  * @property Carbon|null $last_login_at
+ * @property int|null $avatar_attachment_id
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -32,7 +34,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'password', 'is_active', 'last_login_at'])]
+#[Fillable(['name', 'email', 'password', 'is_active', 'last_login_at', 'avatar_attachment_id'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -48,6 +50,25 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'last_login_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return BelongsTo<Attachment, $this>
+     */
+    public function avatar(): BelongsTo
+    {
+        return $this->belongsTo(Attachment::class, 'avatar_attachment_id');
+    }
+
+    public function avatarUrl(): ?string
+    {
+        $avatar = $this->relationLoaded('avatar')
+            ? $this->avatar
+            : $this->avatar()->select(['id', 'public_id'])->first();
+
+        return $avatar !== null
+            ? route('lampiran.show', ['attachment' => $avatar->public_id, 'inline' => 1])
+            : null;
     }
 
     /**

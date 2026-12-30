@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Attachment;
 use App\Models\User;
+use App\Services\AttendanceService;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -135,18 +138,83 @@ class AuthController extends Controller
         ]);
     }
 
+    public function updateAvatar(Request $request, AttendanceService $attendanceService): JsonResponse
+    {
+        $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'avatar.required' => 'Pilih foto profil terlebih dahulu.',
+            'avatar.image' => 'File harus berupa gambar.',
+            'avatar.mimes' => 'Format foto harus JPG, PNG, atau WEBP.',
+            'avatar.max' => 'Ukuran foto maksimal 2 MB.',
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $oldAvatar = $user->avatar_attachment_id !== null
+            ? Attachment::query()->find($user->avatar_attachment_id)
+            : null;
+
+        $attachment = $attendanceService->storePrivateAttachment(
+            $request->file('avatar'),
+            'avatars/'.$user->id,
+            'avatar',
+            $user,
+        );
+
+        $user->update(['avatar_attachment_id' => $attachment->id]);
+        $user->unsetRelation('avatar');
+
+        if ($oldAvatar !== null) {
+            Storage::disk($oldAvatar->disk)->delete($oldAvatar->storage_path);
+            $oldAvatar->delete();
+        }
+
+        AuditLogger::record('api.avatar_updated', $user, null, [
+            'attachment_id' => $attachment->public_id,
+        ], actor: $user, request: $request);
+
+        return response()->json([
+            'message' => 'Foto profil berhasil diperbarui.',
+            'user' => $this->serializeUser($user->refresh()),
+        ]);
+    }
+
+    public function removeAvatar(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $oldAvatar = $user->avatar_attachment_id !== null
+            ? Attachment::query()->find($user->avatar_attachment_id)
+            : null;
+
+        if ($oldAvatar !== null) {
+            $user->update(['avatar_attachment_id' => null]);
+            $user->unsetRelation('avatar');
+            Storage::disk($oldAvatar->disk)->delete($oldAvatar->storage_path);
+            $oldAvatar->delete();
+            AuditLogger::record('api.avatar_removed', $user, null, null, actor: $user, request: $request);
+        }
+
+        return response()->json([
+            'message' => 'Foto profil berhasil dihapus.',
+            'user' => $this->serializeUser($user->refresh()),
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
     private function serializeUser(User $user): array
     {
-        $user->loadMissing(['roles:id,slug,name', 'employee.branch:id,code,name,timezone,latitude,longitude,geofence_radius_m,require_selfie_wfo,require_selfie_wfa', 'employee.department:id,name', 'employee.jobPosition:id,name']);
+        $user->loadMissing(['avatar:id,public_id', 'roles:id,slug,name', 'employee.branch:id,code,name,timezone,latitude,longitude,geofence_radius_m,require_selfie_wfo,require_selfie_wfa', 'employee.department:id,name', 'employee.jobPosition:id,name']);
         $emp = $user->employee;
 
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'avatar_attachment_id' => $user->avatar?->public_id,
             'roles' => $user->roles->map(fn ($r) => ['slug' => $r->slug, 'name' => $r->name])->values()->all(),
             'permissions' => [
                 'approve_team' => $user->canApproveTeam(),

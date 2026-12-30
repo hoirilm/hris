@@ -10,6 +10,7 @@ use App\Models\EmployeeDocument;
 use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
 use App\Models\Reimbursement;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -59,6 +60,11 @@ class AttachmentController extends Controller
             $isSelf = $user->employee?->id === $emp->id;
             $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
             $allowed = $isSelf || $isManager || $user->canManageReimbursements();
+        } elseif ($avatarOwner = User::query()->with('employee:id,branch_id,manager_id')->where('avatar_attachment_id', $attachment->id)->first()) {
+            $emp = $avatarOwner->employee;
+            $isSelf = (int) $user->id === (int) $avatarOwner->id;
+            $isManager = $emp !== null && $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
+            $allowed = $isSelf || $isManager || $user->hasRole(['super_admin', 'hr_admin', 'branch_admin', 'payroll_finance']);
         } elseif ($import = AttendanceImport::query()->where('attachment_id', $attachment->id)->first()) {
             $allowed = $user->canManageAttendance() && ($branchIds === null || in_array((int) $import->branch_id, $branchIds, true));
         } elseif ($user->hasRole(['super_admin', 'hr_admin', 'payroll_finance'])) {

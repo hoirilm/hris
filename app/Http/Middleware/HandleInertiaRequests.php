@@ -26,7 +26,7 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
-        $user?->loadMissing(['roles:id,slug,name', 'branchScopes:id,code,name', 'employee:id,public_id,user_id,branch_id,full_name,nip']);
+        $user?->loadMissing(['avatar:id,public_id', 'roles:id,slug,name', 'branchScopes:id,code,name', 'employee:id,public_id,user_id,branch_id,full_name,nip']);
 
         return [
             ...parent::share($request),
@@ -37,6 +37,7 @@ class HandleInertiaRequests extends Middleware
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
+                    'avatar' => $user->avatarUrl(),
                     'email_verified_at' => $user->email_verified_at?->toISOString(),
                     'two_factor_enabled' => $user->hasEnabledTwoFactorAuthentication(),
                     'needs_2fa_warning' => $user->hasRole(['super_admin', 'hr_admin', 'payroll_finance']) && ! $user->hasEnabledTwoFactorAuthentication(),
