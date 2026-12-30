@@ -29,6 +29,13 @@ export type RunSummary = {
     total_pph21: number;
 };
 
+export type AutoLine = {
+    id: number;
+    line_type: 'earning' | 'deduction' | 'benefit';
+    label: string;
+    amount: number;
+};
+
 export type ManualLine = {
     id: number;
     line_type: 'earning' | 'deduction';
@@ -54,6 +61,7 @@ export type RunItemRow = {
     total_deductions: number;
     take_home_pay: number;
     total_company_cost: number;
+    auto_lines: AutoLine[];
     manual_lines: ManualLine[];
 };
 
@@ -144,6 +152,7 @@ export type StatutorySummaryRow = {
     company_rate: number | null;
     employee_rate: number | null;
     brackets_count: number | null;
+    brackets?: Array<Record<string, number | null>> | null;
     complete: boolean;
 };
 

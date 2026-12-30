@@ -3,17 +3,22 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Company;
 use App\Models\EmployeeLoan;
 use App\Models\PayrollItem;
 use App\Models\User;
 use App\Services\LoanService;
+use App\Services\PayrollCalculatorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class PayrollController extends Controller
 {
-    public function __construct(private readonly LoanService $loanService) {}
+    public function __construct(
+        private readonly LoanService $loanService,
+        private readonly PayrollCalculatorService $calculator,
+    ) {}
 
     public function payslips(Request $request): JsonResponse
     {
@@ -163,6 +168,37 @@ class PayrollController extends Controller
         return response()->json([
             'message' => 'Pengajuan kasbon dibatalkan.',
             'status' => $updated->status,
+        ]);
+    }
+
+    public function bupot1721A1(Request $request, int $year): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $employee = $user->employee()->with(['branch', 'department', 'jobPosition'])->first();
+        if ($employee === null) {
+            return response()->json(['message' => 'Akun belum terhubung dengan profil karyawan.'], 403);
+        }
+
+        abort_if($year < 2020 || $year > 2100, 404);
+
+        $company = Company::query()->first(['name', 'legal_name', 'npwp', 'address']);
+        $bupot = $this->calculator->buildBupot1721A1($employee, $year);
+
+        return response()->json([
+            'company' => $company,
+            'employee' => [
+                'public_id' => $employee->public_id,
+                'nip' => $employee->nip,
+                'full_name' => $employee->full_name,
+                'npwp_masked' => $employee->npwp_encrypted ? '•••'.substr($employee->npwp_encrypted, -4) : null,
+                'nik_masked' => $employee->nik_encrypted ? '•••'.substr($employee->nik_encrypted, -4) : null,
+                'branch' => $employee->branch?->name,
+                'department' => $employee->department?->name,
+                'job_position' => $employee->jobPosition?->name,
+                'tax_method' => $employee->tax_method ?? 'gross',
+            ],
+            'bupot' => $bupot,
         ]);
     }
 }

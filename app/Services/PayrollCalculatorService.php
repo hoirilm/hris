@@ -480,37 +480,44 @@ class PayrollCalculatorService
 
                 if ($run->run_type === 'regular') {
                     if ($employee->bpjs_kes_active && $bpjsKesRate !== null) {
+                        $kesCoRate = (float) ($bpjsKesRate->payload['company_rate'] ?? 0.04);
+                        $kesEmpRate = (float) ($bpjsKesRate->payload['employee_rate'] ?? 0.01);
                         $cap = $bpjsKesRate->payload['wage_cap'] ?? null;
                         $basis = $cap !== null ? min($bpjsBasis, (int) $cap) : $bpjsBasis;
-                        $bpjsKesCo = (int) round($basis * (float) ($bpjsKesRate->payload['company_rate'] ?? 0.04));
-                        $bpjsKesEmp = (int) round($basis * (float) ($bpjsKesRate->payload['employee_rate'] ?? 0.01));
-                        $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_kes_company', 'label' => 'BPJS Kesehatan (Perusahaan 4%)', 'amount' => $bpjsKesCo, 'is_taxable' => true, 'meta' => ['basis' => $basis]];
-                        $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_kes_employee', 'label' => 'BPJS Kesehatan (Karyawan 1%)', 'amount' => $bpjsKesEmp, 'is_taxable' => false, 'meta' => ['basis' => $basis]];
+                        $bpjsKesCo = (int) round($basis * $kesCoRate);
+                        $bpjsKesEmp = (int) round($basis * $kesEmpRate);
+                        $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_kes_company', 'label' => 'BPJS Kesehatan (Perusahaan '.$this->formatPctLabel($kesCoRate).')', 'amount' => $bpjsKesCo, 'is_taxable' => true, 'meta' => ['basis' => $basis]];
+                        $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_kes_employee', 'label' => 'BPJS Kesehatan (Karyawan '.$this->formatPctLabel($kesEmpRate).')', 'amount' => $bpjsKesEmp, 'is_taxable' => false, 'meta' => ['basis' => $basis]];
                     }
 
                     if ($employee->bpjs_tk_active) {
                         if (($employee->bpjs_tk_jht_active ?? true) && $bpjsJhtRate !== null) {
-                            $bpjsJhtCo = (int) round($bpjsBasis * (float) ($bpjsJhtRate->payload['company_rate'] ?? 0.037));
-                            $bpjsJhtEmp = (int) round($bpjsBasis * (float) ($bpjsJhtRate->payload['employee_rate'] ?? 0.02));
-                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jht_company', 'label' => 'BPJS JHT (Perusahaan 3,7%)', 'amount' => $bpjsJhtCo, 'is_taxable' => false, 'meta' => null];
-                            $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_jht_employee', 'label' => 'BPJS JHT (Karyawan 2%)', 'amount' => $bpjsJhtEmp, 'is_taxable' => false, 'meta' => null];
+                            $jhtCoRate = (float) ($bpjsJhtRate->payload['company_rate'] ?? 0.037);
+                            $jhtEmpRate = (float) ($bpjsJhtRate->payload['employee_rate'] ?? 0.02);
+                            $bpjsJhtCo = (int) round($bpjsBasis * $jhtCoRate);
+                            $bpjsJhtEmp = (int) round($bpjsBasis * $jhtEmpRate);
+                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jht_company', 'label' => 'BPJS JHT (Perusahaan '.$this->formatPctLabel($jhtCoRate).')', 'amount' => $bpjsJhtCo, 'is_taxable' => false, 'meta' => null];
+                            $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_jht_employee', 'label' => 'BPJS JHT (Karyawan '.$this->formatPctLabel($jhtEmpRate).')', 'amount' => $bpjsJhtEmp, 'is_taxable' => false, 'meta' => null];
                         }
                         if (($employee->bpjs_tk_jp_active ?? true) && $bpjsJpRate !== null) {
+                            $jpCoRate = (float) ($bpjsJpRate->payload['company_rate'] ?? 0.02);
+                            $jpEmpRate = (float) ($bpjsJpRate->payload['employee_rate'] ?? 0.01);
                             $jpCap = $bpjsJpRate->payload['wage_cap'] ?? null;
                             $jpBasis = $jpCap !== null ? min($bpjsBasis, (int) $jpCap) : $bpjsBasis;
-                            $bpjsJpCo = (int) round($jpBasis * (float) ($bpjsJpRate->payload['company_rate'] ?? 0.02));
-                            $bpjsJpEmp = (int) round($jpBasis * (float) ($bpjsJpRate->payload['employee_rate'] ?? 0.01));
-                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jp_company', 'label' => 'BPJS JP (Perusahaan 2%)', 'amount' => $bpjsJpCo, 'is_taxable' => false, 'meta' => ['basis' => $jpBasis, 'cap' => $jpCap]];
-                            $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_jp_employee', 'label' => 'BPJS JP (Karyawan 1%)', 'amount' => $bpjsJpEmp, 'is_taxable' => false, 'meta' => ['basis' => $jpBasis, 'cap' => $jpCap]];
+                            $bpjsJpCo = (int) round($jpBasis * $jpCoRate);
+                            $bpjsJpEmp = (int) round($jpBasis * $jpEmpRate);
+                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jp_company', 'label' => 'BPJS JP (Perusahaan '.$this->formatPctLabel($jpCoRate).')', 'amount' => $bpjsJpCo, 'is_taxable' => false, 'meta' => ['basis' => $jpBasis, 'cap' => $jpCap]];
+                            $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_jp_employee', 'label' => 'BPJS JP (Karyawan '.$this->formatPctLabel($jpEmpRate).')', 'amount' => $bpjsJpEmp, 'is_taxable' => false, 'meta' => ['basis' => $jpBasis, 'cap' => $jpCap]];
                         }
                         if ($employee->bpjs_tk_jkk_active ?? true) {
                             $jkkRate = (float) $setting->jkk_rate;
                             $bpjsJkkCo = (int) round($bpjsBasis * $jkkRate);
-                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkk_company', 'label' => 'BPJS JKK ('.($jkkRate * 100).'%)', 'amount' => $bpjsJkkCo, 'is_taxable' => true, 'meta' => null];
+                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkk_company', 'label' => 'BPJS JKK ('.$this->formatPctLabel($jkkRate).')', 'amount' => $bpjsJkkCo, 'is_taxable' => true, 'meta' => null];
                         }
                         if ($employee->bpjs_tk_jkm_active ?? true) {
-                            $bpjsJkmCo = (int) round($bpjsBasis * (float) ($bpjsJkmRate?->payload['company_rate'] ?? 0.003));
-                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkm_company', 'label' => 'BPJS JKM (0,3%)', 'amount' => $bpjsJkmCo, 'is_taxable' => true, 'meta' => null];
+                            $jkmCoRate = (float) ($bpjsJkmRate?->payload['company_rate'] ?? 0.003);
+                            $bpjsJkmCo = (int) round($bpjsBasis * $jkmCoRate);
+                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkm_company', 'label' => 'BPJS JKM ('.$this->formatPctLabel($jkmCoRate).')', 'amount' => $bpjsJkmCo, 'is_taxable' => true, 'meta' => null];
                         }
                     }
                 }
@@ -840,7 +847,7 @@ class PayrollCalculatorService
             foreach ($items as $item) {
                 $email = $item->employee?->work_email;
                 if ($email) {
-                    Mail::to($email)->send(new PayslipReleasedMail($item));
+                    Mail::to($email)->queue(new PayslipReleasedMail($item));
                     $emailsSent++;
                 }
             }
@@ -958,6 +965,90 @@ class PayrollCalculatorService
             ], null, $actor);
 
             return $item->refresh();
+        });
+    }
+
+    /**
+     * Apply a bulk bonus line to every employee item in a draft bonus payroll run.
+     *
+     * @param  array{mode: 'fixed'|'pct_fixed_wage', amount?: int, percentage?: float, label: string, is_taxable: bool, replace_existing: bool}  $data
+     */
+    public function applyBulkBonus(PayrollRun $run, array $data, User $actor): int
+    {
+        abort_unless($actor->canViewCompensation(), 403);
+
+        if ($run->run_type !== 'bonus') {
+            throw ValidationException::withMessages(['run_type' => 'Isi bonus massal hanya tersedia untuk payroll tipe Bonus.']);
+        }
+
+        if ($run->status !== 'draft') {
+            throw ValidationException::withMessages(['status' => 'Isi bonus massal hanya dapat dilakukan saat payroll berstatus Draft.']);
+        }
+
+        $cutoffEnd = $run->cutoff_end_date?->toDateString()
+            ?? Carbon::createFromFormat('Y-m-d', $run->period_key.'-01')->endOfMonth()->toDateString();
+
+        return DB::transaction(function () use ($run, $data, $actor, $cutoffEnd): int {
+            $items = $run->items()->with('lines')->get();
+            $updated = 0;
+
+            foreach ($items as $item) {
+                if ($data['mode'] === 'pct_fixed_wage') {
+                    $comp = EmployeeCompensation::query()
+                        ->where('employee_id', $item->employee_id)
+                        ->whereDate('effective_from', '<=', $cutoffEnd)
+                        ->orderByDesc('effective_from')
+                        ->first();
+                    $fixedWage = $comp !== null ? ((int) $comp->base_salary + (int) $comp->fixed_allowance) : 0;
+                    $bonusAmount = (int) round($fixedWage * (((float) ($data['percentage'] ?? 0)) / 100));
+                } else {
+                    $bonusAmount = (int) ($data['amount'] ?? 0);
+                }
+
+                if ($bonusAmount <= 0) {
+                    continue;
+                }
+
+                // Remove Rp 0 placeholder always
+                $item->lines()->where('component_code', 'bonus')->where('amount', 0)->delete();
+
+                if ($data['replace_existing']) {
+                    $item->lines()
+                        ->where('component_code', 'bonus')
+                        ->where('meta->manual', true)
+                        ->delete();
+                }
+
+                $item->lines()->create([
+                    'line_type' => 'earning',
+                    'component_code' => 'bonus',
+                    'label' => trim($data['label']),
+                    'amount' => $bonusAmount,
+                    'is_taxable' => (bool) $data['is_taxable'],
+                    'meta' => [
+                        'manual' => true,
+                        'bulk_bonus' => true,
+                        'mode' => $data['mode'],
+                        'added_by' => $actor->id,
+                    ],
+                ]);
+
+                $this->recalculateSingleItem($item, $run);
+                $updated++;
+            }
+
+            AuditLogger::record('payroll.bulk_bonus_applied', $run, null, [
+                'period_key' => $run->period_key,
+                'mode' => $data['mode'],
+                'amount' => $data['mode'] === 'fixed' ? (int) ($data['amount'] ?? 0) : null,
+                'percentage' => $data['mode'] === 'pct_fixed_wage' ? (float) ($data['percentage'] ?? 0) : null,
+                'label' => trim($data['label']),
+                'replace_existing' => (bool) $data['replace_existing'],
+                'employees_updated' => $updated,
+                'total_thp' => (int) $run->items()->sum('take_home_pay'),
+            ], null, $actor);
+
+            return $updated;
         });
     }
 
@@ -1459,6 +1550,13 @@ class PayrollCalculatorService
             'pph21_withheld' => $pph21Withheld,
             'tax_difference' => $taxDiff,
         ];
+    }
+
+    private function formatPctLabel(float $decimalRate): string
+    {
+        $pct = rtrim(rtrim(number_format($decimalRate * 100, 2, ',', ''), '0'), ',');
+
+        return $pct.'%';
     }
 
     private function countWeekdays(Carbon $start, Carbon $end): int

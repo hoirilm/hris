@@ -25,6 +25,7 @@ use Database\Seeders\RoleSeeder;
 use Database\Seeders\StatutoryRateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class PayrollModuleTest extends TestCase
@@ -987,7 +988,7 @@ class PayrollModuleTest extends TestCase
         $this->actingAs($admin)->post("/payroll/run/{$corrRun->public_id}/bayar", [
             'send_emails' => true,
         ])->assertRedirect();
-        Mail::assertSent(PayslipReleasedMail::class);
+        Mail::assertQueued(PayslipReleasedMail::class);
 
         // Employee can open their own 1721-A1 page
         $this->actingAs($empUser)->get('/payroll/bupot-1721a1/2026')->assertOk();
@@ -996,5 +997,136 @@ class PayrollModuleTest extends TestCase
         // Reset branch override
         $this->actingAs($admin)->delete("/payroll/pengaturan/{$branchSetting->id}")->assertRedirect();
         $this->assertDatabaseMissing('payroll_settings', ['id' => $branchSetting->id]);
+    }
+
+    public function test_bulk_bonus_fixed_and_percentage_recalculates_tax(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-BB', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-BB', 6000000, 2000000);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-12',
+            'run_type' => 'bonus',
+            'label' => 'Bonus Akhir Tahun',
+            'pay_date' => '2026-12-20',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('run_type', 'bonus')->firstOrFail();
+
+        // Initially Rp 0
+        $empItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertSame(0, $empItem->total_earnings);
+
+        // Apply fixed bulk bonus Rp 2.000.000
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/bonus-massal", [
+            'mode' => 'fixed',
+            'amount' => 2000000,
+            'label' => 'Bonus Tahap 1',
+            'is_taxable' => true,
+            'replace_existing' => true,
+        ])->assertRedirect();
+
+        $empItem->refresh();
+        $this->assertSame(2000000, $empItem->total_earnings);
+
+        // Re-apply as 50% of fixed wage (6jt + 2jt = 8jt -> 4jt) replacing previous
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/bonus-massal", [
+            'mode' => 'pct_fixed_wage',
+            'percentage' => 50,
+            'label' => 'Bonus 50% Upah Tetap',
+            'is_taxable' => true,
+            'replace_existing' => true,
+        ])->assertRedirect();
+
+        $empItem->refresh();
+        $this->assertSame(4000000, $empItem->total_earnings);
+        $this->assertSame(1, $empItem->lines()->where('component_code', 'bonus')->count());
+
+        // Non-bonus regular run rejects bulk bonus
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-11',
+            'run_type' => 'regular',
+            'label' => 'Gaji Nov',
+            'pay_date' => '2026-11-25',
+        ])->assertRedirect();
+        $regRun = PayrollRun::query()->where('period_key', '2026-11')->where('run_type', 'regular')->firstOrFail();
+        $this->actingAs($finance)->post("/payroll/run/{$regRun->public_id}/bonus-massal", [
+            'mode' => 'fixed',
+            'amount' => 1000000,
+            'label' => 'Harus gagal',
+        ])->assertSessionHasErrors('run_type');
+    }
+
+    public function test_multiple_correction_runs_dynamic_bpjs_label_brackets_and_mobile_1721a1_api(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-M5', 10000000);
+        [$empUser] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-M5', 8000000);
+
+        // Multiple correction runs in the SAME period are allowed
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-08',
+            'run_type' => 'correction',
+            'label' => 'Koreksi #1',
+            'pay_date' => '2026-08-28',
+        ])->assertRedirect();
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-08',
+            'run_type' => 'correction',
+            'label' => 'Koreksi #2',
+            'pay_date' => '2026-08-30',
+        ])->assertRedirect();
+        $this->assertSame(
+            2,
+            PayrollRun::query()->where('period_key', '2026-08')->where('run_type', 'correction')->count(),
+        );
+
+        // Dynamic BPJS percentage label reflects edited StatutoryRate
+        $kesRate = StatutoryRate::query()->where('rate_type', 'bpjs_kes_cap')->firstOrFail();
+        $this->actingAs($admin)->put("/payroll/tarif/{$kesRate->id}", [
+            'effective_from' => $kesRate->effective_from->toDateString(),
+            'reference_doc' => 'Uji label dinamis',
+            'wage_cap' => 12000000,
+            'company_rate' => 0.045,
+            'employee_rate' => 0.015,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-09',
+            'run_type' => 'regular',
+            'label' => 'Gaji Sep Dinamis',
+            'pay_date' => '2026-09-25',
+        ])->assertRedirect();
+        $sepRun = PayrollRun::query()->where('period_key', '2026-09')->where('run_type', 'regular')->firstOrFail();
+        $this->assertDatabaseHas('payroll_item_lines', [
+            'label' => 'BPJS Kesehatan (Perusahaan 4,5%)',
+        ]);
+        $this->assertDatabaseHas('payroll_item_lines', [
+            'label' => 'BPJS Kesehatan (Karyawan 1,5%)',
+        ]);
+
+        // Super Admin can update TER brackets via validated JSON
+        $terA = StatutoryRate::query()->where('rate_type', 'pph21_ter_a')->firstOrFail();
+        $this->actingAs($admin)->put("/payroll/tarif/{$terA->id}", [
+            'effective_from' => $terA->effective_from->toDateString(),
+            'reference_doc' => 'TER Uji',
+            'brackets_json' => json_encode([
+                ['max' => 5400000, 'rate' => 0],
+                ['max' => null, 'rate' => 0.05],
+            ]),
+        ])->assertRedirect();
+        $this->assertCount(2, $terA->refresh()->payload['brackets']);
+
+        // Payroll page exposes auto_lines on selectedRunItems
+        $this->actingAs($admin)
+            ->get("/payroll?tab=proses&run={$sepRun->public_id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->has('selectedRunItems.0.auto_lines'));
+
+        // Mobile API v1 exposes owner-only 1721-A1 endpoint
+        Sanctum::actingAs($empUser);
+        $this->getJson('/api/v1/bupot-1721a1/2026')
+            ->assertOk()
+            ->assertJsonPath('bupot.year', 2026)
+            ->assertJsonPath('employee.nip', 'EMP-M5');
     }
 }

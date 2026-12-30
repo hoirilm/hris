@@ -107,6 +107,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [PayrollController::class, 'index'])->name('index');
         Route::post('/run', [PayrollController::class, 'storeRun'])->name('run.store');
         Route::post('/run/{payrollRun}/hitung', [PayrollController::class, 'calculateRun'])->name('run.calculate');
+        Route::post('/run/{payrollRun}/bonus-massal', [PayrollController::class, 'storeBulkBonus'])->name('run.bulk-bonus');
         Route::delete('/run/{payrollRun}', [PayrollController::class, 'destroyRun'])->name('run.destroy');
         Route::post('/run/{payrollRun}/ajukan-review', [PayrollController::class, 'submitReview'])->name('run.submit-review');
         Route::post('/run/{payrollRun}/tolak-review', [PayrollController::class, 'rejectReview'])->name('run.reject-review');

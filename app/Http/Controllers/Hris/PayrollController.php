@@ -200,6 +200,16 @@ class PayrollController extends Controller
                         'total_deductions' => $item->total_deductions,
                         'take_home_pay' => $item->take_home_pay,
                         'total_company_cost' => $item->total_company_cost,
+                        'auto_lines' => $item->lines
+                            ->filter(fn (PayrollItemLine $l) => ($l->meta['manual'] ?? false) !== true)
+                            ->map(fn (PayrollItemLine $l) => [
+                                'id' => $l->id,
+                                'line_type' => $l->line_type,
+                                'label' => $l->label,
+                                'amount' => $l->amount,
+                            ])
+                            ->values()
+                            ->all(),
                         'manual_lines' => $item->lines
                             ->filter(fn (PayrollItemLine $l) => ($l->meta['manual'] ?? false) === true)
                             ->map(fn (PayrollItemLine $l) => [
@@ -325,6 +335,7 @@ class PayrollController extends Controller
                     'company_rate' => isset($r->payload['company_rate']) ? (float) $r->payload['company_rate'] : null,
                     'employee_rate' => isset($r->payload['employee_rate']) ? (float) $r->payload['employee_rate'] : null,
                     'brackets_count' => isset($r->payload['brackets']) ? count($r->payload['brackets']) : null,
+                    'brackets' => ($isSuperAdmin && isset($r->payload['brackets'])) ? $r->payload['brackets'] : null,
                     'complete' => (bool) ($r->payload['complete'] ?? true),
                 ])
                 ->all();
@@ -386,14 +397,16 @@ class PayrollController extends Controller
         ]);
 
         $companyId = (int) Company::query()->value('id');
-        $exists = PayrollRun::query()
-            ->where('company_id', $companyId)
-            ->where('period_key', $data['period_key'])
-            ->where('run_type', $data['run_type'])
-            ->exists();
+        if ($data['run_type'] !== 'correction') {
+            $exists = PayrollRun::query()
+                ->where('company_id', $companyId)
+                ->where('period_key', $data['period_key'])
+                ->where('run_type', $data['run_type'])
+                ->exists();
 
-        if ($exists) {
-            return back()->with('error', 'Payroll run untuk periode & tipe tersebut sudah ada.');
+            if ($exists) {
+                return back()->with('error', 'Payroll run untuk periode & tipe tersebut sudah ada.');
+            }
         }
 
         $isDecember = str_ends_with($data['period_key'], '-12') && $data['run_type'] === 'regular';
@@ -465,6 +478,29 @@ class PayrollController extends Controller
         return redirect()
             ->route('payroll.index', ['tab' => 'proses'])
             ->with('success', "Draft payroll \"{$payrollRun->label}\" berhasil dihapus.");
+    }
+
+    public function storeBulkBonus(Request $request, PayrollRun $payrollRun): RedirectResponse
+    {
+        $data = $request->validate([
+            'mode' => ['required', Rule::in(['fixed', 'pct_fixed_wage'])],
+            'amount' => ['nullable', 'required_if:mode,fixed', 'integer', 'min:1', 'max:500000000'],
+            'percentage' => ['nullable', 'required_if:mode,pct_fixed_wage', 'numeric', 'min:1', 'max:1000'],
+            'label' => ['required', 'string', 'max:120'],
+            'is_taxable' => ['boolean'],
+            'replace_existing' => ['boolean'],
+        ]);
+
+        $count = $this->calculator->applyBulkBonus($payrollRun, [
+            'mode' => $data['mode'],
+            'amount' => isset($data['amount']) ? (int) $data['amount'] : 0,
+            'percentage' => isset($data['percentage']) ? (float) $data['percentage'] : 0.0,
+            'label' => $data['label'],
+            'is_taxable' => (bool) ($data['is_taxable'] ?? true),
+            'replace_existing' => (bool) ($data['replace_existing'] ?? true),
+        ], $request->user());
+
+        return back()->with('success', "Bonus massal berhasil diterapkan ke {$count} karyawan & PPh 21 diperbarui otomatis.");
     }
 
     public function storeAdjustment(Request $request, PayrollItem $payrollItem): RedirectResponse
@@ -847,6 +883,7 @@ class PayrollController extends Controller
             'wage_cap' => ['nullable', 'integer', 'min:0'],
             'company_rate' => ['nullable', 'numeric', 'min:0', 'max:0.5'],
             'employee_rate' => ['nullable', 'numeric', 'min:0', 'max:0.5'],
+            'brackets_json' => ['nullable', 'string', 'max:32000'],
         ]);
 
         $payload = $statutoryRate->payload ?? [];
@@ -858,6 +895,24 @@ class PayrollController extends Controller
         }
         if (array_key_exists('employee_rate', $data) && $data['employee_rate'] !== null) {
             $payload['employee_rate'] = (float) $data['employee_rate'];
+        }
+        if (! empty($data['brackets_json'])) {
+            $decoded = json_decode($data['brackets_json'], true);
+            if (! is_array($decoded) || $decoded === []) {
+                return back()->withErrors(['brackets_json' => 'Format JSON bracket harus berupa array non-kosong.']);
+            }
+            foreach ($decoded as $idx => $bracket) {
+                if (! is_array($bracket) || ! array_key_exists('rate', $bracket) || ! is_numeric($bracket['rate'])) {
+                    return back()->withErrors(['brackets_json' => 'Layer #'.($idx + 1).' wajib memiliki nilai numerik "rate".']);
+                }
+                if ((float) $bracket['rate'] < 0 || (float) $bracket['rate'] > 0.6) {
+                    return back()->withErrors(['brackets_json' => 'Layer #'.($idx + 1).' memiliki tarif di luar batas wajar (0–0.6).']);
+                }
+                if (array_key_exists('max', $bracket) && $bracket['max'] !== null && ! is_numeric($bracket['max'])) {
+                    return back()->withErrors(['brackets_json' => 'Layer #'.($idx + 1).' nilai "max" harus angka atau null.']);
+                }
+            }
+            $payload['brackets'] = array_values($decoded);
         }
 
         $old = [

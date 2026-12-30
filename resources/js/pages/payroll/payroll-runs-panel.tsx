@@ -17,6 +17,7 @@ import {
     RotateCcw,
     Send,
     SlidersHorizontal,
+    Sparkles,
     Trash2,
     Unlock,
 } from 'lucide-react';
@@ -121,6 +122,7 @@ export function PayrollRunsPanel({
     );
     const [showSwings, setShowSwings] = useState(false);
     const [adjustItemId, setAdjustItemId] = useState<string | null>(null);
+    const [bulkBonusOpen, setBulkBonusOpen] = useState(false);
 
     const reopenForm = useForm({ reason: '' });
     const rejectReviewForm = useForm({ reason: '' });
@@ -135,6 +137,14 @@ export function PayrollRunsPanel({
         label: '',
         amount: '',
         is_taxable: true,
+    });
+    const bulkBonusForm = useForm({
+        mode: 'fixed' as 'fixed' | 'pct_fixed_wage',
+        amount: '',
+        percentage: '100',
+        label: 'Bonus Kinerja',
+        is_taxable: true,
+        replace_existing: true,
     });
 
     const activeAdjustItem = useMemo(
@@ -265,6 +275,20 @@ export function PayrollRunsPanel({
         router.delete(`/payroll/item/${itemPublicId}/baris/${lineId}`, {
             preserveScroll: true,
         });
+    };
+
+    const submitBulkBonus = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedRun) return;
+        bulkBonusForm.post(
+            `/payroll/run/${selectedRun.public_id}/bonus-massal`,
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setBulkBonusOpen(false);
+                },
+            },
+        );
     };
 
     const hasErrorChecks = preflightChecks.some((c) => c.severity === 'error');
@@ -579,6 +603,19 @@ export function PayrollRunsPanel({
                                                 <Calculator className="size-4" />
                                                 Hitung Ulang
                                             </Button>
+                                            {selectedRun.run_type ===
+                                                'bonus' && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() =>
+                                                        setBulkBonusOpen(true)
+                                                    }
+                                                >
+                                                    <Sparkles className="size-4" />
+                                                    Isi Bonus Massal
+                                                </Button>
+                                            )}
                                             <Button
                                                 size="sm"
                                                 variant="outline"
@@ -1388,20 +1425,79 @@ export function PayrollRunsPanel({
                 open={activeAdjustItem !== null}
                 onOpenChange={(o) => !o && setAdjustItemId(null)}
             >
-                <DialogContent className="max-w-lg">
+                <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>
-                            Penyesuaian Manual — {activeAdjustItem?.full_name}
+                            {selectedRun?.run_type === 'bonus'
+                                ? 'Input Bonus'
+                                : selectedRun?.run_type === 'correction'
+                                  ? 'Koreksi Off-Cycle'
+                                  : 'Penyesuaian Tambahan'}{' '}
+                            — {activeAdjustItem?.full_name}
                         </DialogTitle>
                         <DialogDescription>
-                            Tambahkan bonus, insentif, atau potongan khusus. PPh
-                            21 & THP otomatis dihitung ulang dan tetap tersimpan
-                            saat &ldquo;Hitung Ulang&rdquo;.
+                            {selectedRun?.run_type === 'thr'
+                                ? 'THR otomatis dihitung sistem (lihat ringkasan di bawah). Form ini untuk menambah tunjangan/potongan di luar THR otomatis.'
+                                : selectedRun?.run_type === 'bonus'
+                                  ? 'Tambahkan bonus atau potongan untuk karyawan ini. PPh 21 & THP otomatis dihitung ulang.'
+                                  : 'Tambahkan pendapatan atau potongan manual. PPh 21 & THP otomatis dihitung ulang dan tetap tersimpan saat "Hitung Ulang".'}
                         </DialogDescription>
                     </DialogHeader>
 
                     {activeAdjustItem && (
                         <div className="space-y-4">
+                            {activeAdjustItem.auto_lines.length > 0 && (
+                                <div className="space-y-1.5 rounded-xl border bg-muted/20 p-3 text-xs">
+                                    <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                                        Komponen Otomatis Saat Ini (Read-Only)
+                                    </div>
+                                    <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+                                        {activeAdjustItem.auto_lines.map(
+                                            (line) => (
+                                                <div
+                                                    key={line.id}
+                                                    className="flex items-center justify-between gap-2 tabular-nums"
+                                                >
+                                                    <span className="truncate text-muted-foreground">
+                                                        {line.label}
+                                                    </span>
+                                                    <span
+                                                        className={`shrink-0 font-medium ${
+                                                            line.line_type ===
+                                                            'deduction'
+                                                                ? 'text-rose-600 dark:text-rose-400'
+                                                                : line.line_type ===
+                                                                    'benefit'
+                                                                  ? 'text-muted-foreground'
+                                                                  : ''
+                                                        }`}
+                                                    >
+                                                        {line.line_type ===
+                                                        'deduction'
+                                                            ? '-'
+                                                            : line.line_type ===
+                                                                'earning'
+                                                              ? '+'
+                                                              : ''}
+                                                        {formatRupiah(
+                                                            line.amount,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                            ),
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between border-t pt-1.5 font-semibold tabular-nums">
+                                        <span>Take Home Pay Saat Ini</span>
+                                        <span>
+                                            {formatRupiah(
+                                                activeAdjustItem.take_home_pay,
+                                            )}
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+
                             {activeAdjustItem.manual_lines.length > 0 && (
                                 <div className="divide-y divide-border/70 rounded-xl border text-xs">
                                     {activeAdjustItem.manual_lines.map(
@@ -1506,7 +1602,11 @@ export function PayrollRunsPanel({
                                             onValueChange={(v) =>
                                                 adjustForm.setData('amount', v)
                                             }
-                                            placeholder="500.000"
+                                            placeholder={
+                                                selectedRun?.run_type === 'thr'
+                                                    ? '250.000'
+                                                    : '500.000'
+                                            }
                                             required
                                         />
                                         <InputError
@@ -1527,7 +1627,14 @@ export function PayrollRunsPanel({
                                                 e.target.value,
                                             )
                                         }
-                                        placeholder="Contoh: Bonus Kinerja Q4 / Rapel Uang Makan"
+                                        placeholder={
+                                            selectedRun?.run_type === 'thr'
+                                                ? 'Contoh: Bingkisan Lebaran / Tambahan THR'
+                                                : selectedRun?.run_type ===
+                                                    'correction'
+                                                  ? 'Contoh: Rapel Gaji / Koreksi Lembur'
+                                                  : 'Contoh: Bonus Kinerja Q4 / Rapel Uang Makan'
+                                        }
                                         required
                                     />
                                     <InputError
@@ -1646,6 +1753,158 @@ export function PayrollRunsPanel({
                             <Button type="submit" disabled={payForm.processing}>
                                 {payForm.processing && <Spinner />}
                                 Konfirmasi Dibayar
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Dialog: Isi Bonus Massal */}
+            <Dialog open={bulkBonusOpen} onOpenChange={setBulkBonusOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Isi Bonus Massal</DialogTitle>
+                        <DialogDescription>
+                            Terapkan bonus ke seluruh{' '}
+                            <strong>{selectedRunItems.length} karyawan</strong>{' '}
+                            sekaligus. PPh 21 &amp; THP otomatis dihitung ulang.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={submitBulkBonus} className="space-y-3">
+                        <div className="grid gap-1.5">
+                            <Label>Metode Perhitungan</Label>
+                            <Select
+                                value={bulkBonusForm.data.mode}
+                                onValueChange={(v) =>
+                                    bulkBonusForm.setData(
+                                        'mode',
+                                        v as 'fixed' | 'pct_fixed_wage',
+                                    )
+                                }
+                            >
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="fixed">
+                                        Nominal Tetap per Karyawan (Rp)
+                                    </SelectItem>
+                                    <SelectItem value="pct_fixed_wage">
+                                        Persentase Upah Tetap (% Gaji + Tunj.
+                                        Tetap)
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        {bulkBonusForm.data.mode === 'fixed' ? (
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="bulk-bonus-amount">
+                                    Nominal Bonus (Rp) *
+                                </Label>
+                                <RupiahInput
+                                    id="bulk-bonus-amount"
+                                    value={bulkBonusForm.data.amount}
+                                    onValueChange={(v) =>
+                                        bulkBonusForm.setData('amount', v)
+                                    }
+                                    placeholder="2.000.000"
+                                    required
+                                />
+                                <InputError
+                                    message={bulkBonusForm.errors.amount}
+                                />
+                            </div>
+                        ) : (
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="bulk-bonus-pct">
+                                    Persentase Upah Tetap (%) *
+                                </Label>
+                                <Input
+                                    id="bulk-bonus-pct"
+                                    type="number"
+                                    min={1}
+                                    max={1000}
+                                    step="0.5"
+                                    value={bulkBonusForm.data.percentage}
+                                    onChange={(e) =>
+                                        bulkBonusForm.setData(
+                                            'percentage',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="100"
+                                    required
+                                />
+                                <p className="text-[11px] text-muted-foreground">
+                                    Contoh: <code>100</code> = 1× gaji pokok +
+                                    tunjangan tetap, <code>50</code> = 0,5×.
+                                </p>
+                                <InputError
+                                    message={bulkBonusForm.errors.percentage}
+                                />
+                            </div>
+                        )}
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="bulk-bonus-label">
+                                Keterangan Slip *
+                            </Label>
+                            <Input
+                                id="bulk-bonus-label"
+                                value={bulkBonusForm.data.label}
+                                onChange={(e) =>
+                                    bulkBonusForm.setData(
+                                        'label',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="Bonus Akhir Tahun 2026"
+                                required
+                            />
+                            <InputError message={bulkBonusForm.errors.label} />
+                        </div>
+                        <div className="space-y-2 pt-1 text-xs">
+                            <label className="flex items-center gap-2">
+                                <Checkbox
+                                    checked={bulkBonusForm.data.is_taxable}
+                                    onCheckedChange={(v) =>
+                                        bulkBonusForm.setData(
+                                            'is_taxable',
+                                            Boolean(v),
+                                        )
+                                    }
+                                />
+                                Masukkan ke perhitungan Bruto PPh 21
+                            </label>
+                            <label className="flex items-center gap-2">
+                                <Checkbox
+                                    checked={
+                                        bulkBonusForm.data.replace_existing
+                                    }
+                                    onCheckedChange={(v) =>
+                                        bulkBonusForm.setData(
+                                            'replace_existing',
+                                            Boolean(v),
+                                        )
+                                    }
+                                />
+                                Ganti baris bonus manual yang sudah ada
+                                sebelumnya
+                            </label>
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setBulkBonusOpen(false)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={bulkBonusForm.processing}
+                            >
+                                {bulkBonusForm.processing && <Spinner />}
+                                Terapkan ke Semua
                             </Button>
                         </DialogFooter>
                     </form>

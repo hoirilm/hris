@@ -65,9 +65,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         // Lampiran privat terotorisasi (Bearer token, tanpa cache persisten di mobile)
         Route::get('/attachments/{attachment}', [AttachmentController::class, 'show'])->name('attachments.show');
 
-        // Slip Gaji & Kasbon Pribadi
+        // Slip Gaji, Bukti Potong 1721-A1 & Kasbon Pribadi
         Route::get('/payslips', [PayrollController::class, 'payslips'])->name('payslips.index');
         Route::get('/payslips/{payrollItem}', [PayrollController::class, 'showPayslip'])->name('payslips.show');
+        Route::get('/bupot-1721a1/{year}', [PayrollController::class, 'bupot1721A1'])->whereNumber('year')->name('bupot.show');
         Route::get('/loans', [PayrollController::class, 'loans'])->name('loans.index');
         Route::post('/loans', [PayrollController::class, 'storeLoan'])->name('loans.store');
         Route::post('/loans/{loan}/cancel', [PayrollController::class, 'cancelLoan'])->name('loans.cancel');

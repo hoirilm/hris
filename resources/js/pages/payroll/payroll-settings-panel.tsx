@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { Pencil, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import InputError from '@/components/input-error';
 import { RupiahInput } from '@/components/rupiah-input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -110,6 +111,7 @@ export function PayrollSettingsPanel({
         wage_cap: '',
         company_rate: '',
         employee_rate: '',
+        brackets_json: '',
     });
 
     const openEditRate = (rate: StatutorySummaryRow) => {
@@ -123,6 +125,9 @@ export function PayrollSettingsPanel({
                 rate.company_rate !== null ? String(rate.company_rate) : '',
             employee_rate:
                 rate.employee_rate !== null ? String(rate.employee_rate) : '',
+            brackets_json: rate.brackets
+                ? JSON.stringify(rate.brackets, null, 2)
+                : '',
         });
     };
 
@@ -695,6 +700,35 @@ export function PayrollSettingsPanel({
                                         />
                                     </div>
                                 )}
+                            </div>
+                        )}
+                        {editingRate?.brackets && (
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="rate-brackets-json">
+                                    Layer Bracket (JSON)
+                                </Label>
+                                <textarea
+                                    id="rate-brackets-json"
+                                    rows={7}
+                                    value={rateForm.data.brackets_json}
+                                    onChange={(e) =>
+                                        rateForm.setData(
+                                            'brackets_json',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="w-full rounded-lg border border-input bg-background px-3 py-2 font-mono text-[11px] leading-relaxed ring-offset-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    spellCheck={false}
+                                />
+                                <p className="text-[11px] text-muted-foreground">
+                                    Array objek dengan <code>rate</code>{' '}
+                                    (desimal 0–0.6), <code>max</code> (angka
+                                    atau <code>null</code>), dan{' '}
+                                    <code>min</code> untuk Pasal 17.
+                                </p>
+                                <InputError
+                                    message={rateForm.errors.brackets_json}
+                                />
                             </div>
                         )}
                         <DialogFooter>
