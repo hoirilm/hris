@@ -230,6 +230,7 @@ class DashboardController extends Controller
         $managerSummary = null;
         if ($user->canApproveTeam() || $user->canManageReimbursements()) {
             $pendingApprovals = 0;
+            $excludeEmployeeId = ! $user->hasRole('super_admin') ? $employee?->id : null;
 
             if ($user->canApproveTeam()) {
                 $leaveQ = LeaveRequest::query()->whereIn('status', ['pending_manager', 'pending_hr']);
@@ -249,11 +250,19 @@ class DashboardController extends Controller
                         $otQ->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
                     }
                 }
+                if ($excludeEmployeeId !== null) {
+                    $leaveQ->where('employee_id', '!=', $excludeEmployeeId);
+                    $otQ->where('employee_id', '!=', $excludeEmployeeId);
+                }
                 $pendingApprovals += $leaveQ->count() + $otQ->count();
             }
 
             if ($user->canManageReimbursements()) {
-                $pendingApprovals += Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance'])->count();
+                $reimbQ = Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance']);
+                if ($excludeEmployeeId !== null) {
+                    $reimbQ->where('employee_id', '!=', $excludeEmployeeId);
+                }
+                $pendingApprovals += $reimbQ->count();
             } elseif ($employee !== null && $employee->subordinates()->exists()) {
                 $pendingApprovals += Reimbursement::query()
                     ->where('status', 'pending_manager')

@@ -178,6 +178,11 @@ class AttendanceController extends Controller
                 $pendingOvertimeQuery->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
             }
 
+            if (! $user->hasRole('super_admin') && $employee !== null) {
+                $pendingLeaveQuery->where('employee_id', '!=', $employee->id);
+                $pendingOvertimeQuery->where('employee_id', '!=', $employee->id);
+            }
+
             $pendingLeaves = $pendingLeaveQuery->get()->map(fn (LeaveRequest $lr) => $this->serializeLeaveRequest($lr, true))->all();
             $pendingOvertimeModels = $pendingOvertimeQuery->get();
 

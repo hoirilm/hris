@@ -17,10 +17,11 @@ class OvertimeController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $employee = $user->employee()->first();
+        $employee = $user->employee()->with('manager:id,full_name')->first();
         if ($employee === null) {
             return response()->json(['message' => 'Akun belum terhubung dengan profil karyawan.'], 403);
         }
+        $expectedManagerName = $employee->manager?->full_name;
 
         $items = OvertimeRequest::query()
             ->with(['managerApprover:id,name', 'hrApprover:id,name'])
@@ -37,6 +38,7 @@ class OvertimeController extends Controller
                 'reason' => $ot->reason,
                 'status' => $ot->status,
                 'manager_approver_name' => $ot->managerApprover?->name,
+                'expected_manager_name' => $expectedManagerName,
                 'hr_approver_name' => $ot->hrApprover?->name,
                 'decision_note' => $ot->decision_note,
             ])

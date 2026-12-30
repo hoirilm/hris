@@ -36,6 +36,7 @@ class ApprovalController extends Controller
         $canManageReimburse = $user->canManageReimbursements();
         $subIds = $user->subordinateEmployeeIds();
         $allowedBranchIds = $user->accessibleBranchIds();
+        $excludeEmployeeId = ! $user->hasRole('super_admin') ? $user->employee?->id : null;
         $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
         $defaultTz = (string) config('hris.default_timezone', 'Asia/Jakarta');
 
@@ -44,8 +45,9 @@ class ApprovalController extends Controller
         if ($canManageAttendance || count($subIds) > 0) {
             $lq = LeaveRequest::query()
                 ->with([
-                    'employee:id,nip,full_name,branch_id',
+                    'employee:id,nip,full_name,branch_id,manager_id',
                     'employee.branch:id,code,name,timezone',
+                    'employee.manager:id,full_name',
                     'leaveType:id,name,requires_attachment',
                     'attachment:id,public_id,mime_type,original_name',
                     'managerApprover:id,name',
@@ -55,8 +57,9 @@ class ApprovalController extends Controller
 
             $oq = OvertimeRequest::query()
                 ->with([
-                    'employee:id,company_id,nip,full_name,branch_id,work_schedule_id',
+                    'employee:id,company_id,nip,full_name,branch_id,work_schedule_id,manager_id',
                     'employee.branch:id,code,name,timezone',
+                    'employee.manager:id,full_name',
                     'employee.workSchedule',
                     'managerApprover:id,name',
                 ])
@@ -73,6 +76,11 @@ class ApprovalController extends Controller
                 $oq->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
             }
 
+            if ($excludeEmployeeId !== null) {
+                $lq->where('employee_id', '!=', $excludeEmployeeId);
+                $oq->where('employee_id', '!=', $excludeEmployeeId);
+            }
+
             $leaves = $lq->get()->map(fn (LeaveRequest $lr) => [
                 'id' => $lr->id,
                 'employee_name' => $lr->employee?->full_name,
@@ -84,6 +92,7 @@ class ApprovalController extends Controller
                 'days_count' => (float) $lr->days_count,
                 'reason' => $lr->reason,
                 'manager_approver_name' => $lr->managerApprover?->name,
+                'expected_manager_name' => $lr->employee?->manager?->full_name,
                 'attachment_id' => $lr->attachment?->public_id,
                 'attachment_mime' => $lr->attachment?->mime_type,
                 'attachment_name' => $lr->attachment?->original_name,
@@ -125,6 +134,7 @@ class ApprovalController extends Controller
                     'duration_minutes' => $ot->duration_minutes,
                     'reason' => $ot->reason,
                     'manager_approver_name' => $ot->managerApprover?->name,
+                    'expected_manager_name' => $emp?->manager?->full_name,
                     'status' => $ot->status,
                     'schedule' => $schedule !== null ? [
                         'name' => $schedule->name,
@@ -147,8 +157,9 @@ class ApprovalController extends Controller
         if ($canManageReimburse || count($subIds) > 0) {
             $rq = Reimbursement::query()
                 ->with([
-                    'employee:id,nip,full_name,branch_id',
+                    'employee:id,nip,full_name,branch_id,manager_id',
                     'employee.branch:id,code',
+                    'employee.manager:id,full_name',
                     'category:id,code,name,monthly_limit,annual_limit,requires_receipt,is_taxable',
                     'receipt:id,public_id,mime_type,original_name',
                     'managerApprover:id,name',
@@ -158,6 +169,10 @@ class ApprovalController extends Controller
 
             if (! $canManageReimburse) {
                 $rq->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
+            }
+
+            if ($excludeEmployeeId !== null) {
+                $rq->where('employee_id', '!=', $excludeEmployeeId);
             }
 
             $reimbursements = $rq->get()->map(function (Reimbursement $c) use ($ttl): array {
@@ -191,6 +206,7 @@ class ApprovalController extends Controller
                     'description' => $c->description,
                     'payout_method' => $c->payout_method,
                     'manager_approver_name' => $c->managerApprover?->name,
+                    'expected_manager_name' => $c->employee?->manager?->full_name,
                     'receipt_id' => $c->receipt?->public_id,
                     'receipt_mime' => $c->receipt?->mime_type,
                     'receipt_name' => $c->receipt?->original_name,

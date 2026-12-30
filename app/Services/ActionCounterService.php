@@ -61,6 +61,11 @@ class ActionCounterService
                 }
             }
 
+            if (! $user->hasRole('super_admin') && $user->employee !== null) {
+                $leaveQuery->where('employee_id', '!=', $user->employee->id);
+                $overtimeQuery->where('employee_id', '!=', $user->employee->id);
+            }
+
             $count += $leaveQuery->count() + $overtimeQuery->count();
         }
 
@@ -96,6 +101,10 @@ class ActionCounterService
                 } else {
                     $q->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
                 }
+            }
+
+            if (! $user->hasRole('super_admin') && $employee !== null) {
+                $q->where('employee_id', '!=', $employee->id);
             }
 
             $count += $q->count();

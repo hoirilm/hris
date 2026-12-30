@@ -22,10 +22,11 @@ class LeaveController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $employee = $user->employee()->first();
+        $employee = $user->employee()->with('manager:id,full_name')->first();
         if ($employee === null) {
             return response()->json(['message' => 'Akun belum terhubung dengan profil karyawan.'], 403);
         }
+        $expectedManagerName = $employee->manager?->full_name;
 
         $companyId = (int) Company::query()->value('id');
         $year = (int) Carbon::now()->year;
@@ -78,6 +79,7 @@ class LeaveController extends Controller
                     : null,
                 'status' => $lr->status,
                 'manager_approver_name' => $lr->managerApprover?->name,
+                'expected_manager_name' => $expectedManagerName,
                 'hr_approver_name' => $lr->hrApprover?->name,
                 'decision_note' => $lr->decision_note,
             ])

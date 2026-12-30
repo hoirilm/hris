@@ -22,10 +22,11 @@ class ReimbursementController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $employee = $user->employee()->first();
+        $employee = $user->employee()->with('manager:id,full_name')->first();
         if ($employee === null) {
             return response()->json(['message' => 'Akun belum terhubung dengan profil karyawan.'], 403);
         }
+        $expectedManagerName = $employee->manager?->full_name;
 
         $companyId = (int) Company::query()->value('id');
         $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
@@ -67,6 +68,7 @@ class ReimbursementController extends Controller
                     ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $c->receipt->public_id])
                     : null,
                 'manager_approver_name' => $c->managerApprover?->name,
+                'expected_manager_name' => $expectedManagerName,
                 'finance_approver_name' => $c->financeApprover?->name,
                 'decision_note' => $c->decision_note,
                 'paid_at' => $c->paid_at?->toISOString(),

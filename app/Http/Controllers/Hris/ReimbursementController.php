@@ -92,6 +92,10 @@ class ReimbursementController extends Controller
                 $q->where('status', 'pending_manager')->whereIn('employee_id', $subIds);
             }
 
+            if (! $user->hasRole('super_admin') && $employee !== null) {
+                $q->where('employee_id', '!=', $employee->id);
+            }
+
             $pendingModels = $q->get();
             $dupMap = $this->detectDuplicates($pendingModels);
             $usageCache = [];

@@ -256,4 +256,70 @@ class ApiV1EssTest extends TestCase
         $this->withToken($otherToken)->getJson("/api/v1/payslips/{$item->public_id}")
             ->assertForbidden();
     }
+
+    public function test_approval_queue_excludes_own_requests_for_non_super_admin(): void
+    {
+        Storage::fake('private');
+        [$hrUser] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-SELF');
+        [$finUser] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-SELF');
+        [$superUser] = $this->makeEmpUser(Role::SUPER_ADMIN, 'SA-BOSS');
+
+        $hrToken = $hrUser->createToken('HR', ['ess'])->plainTextToken;
+        $finToken = $finUser->createToken('FIN', ['ess'])->plainTextToken;
+        $superToken = $superUser->createToken('SA', ['ess'])->plainTextToken;
+
+        // HR Admin submits own leave & overtime
+        $this->withToken($hrToken)->postJson('/api/v1/leaves', [
+            'leave_type_id' => $this->annualLeave->id,
+            'start_date' => '2026-12-30',
+            'end_date' => '2026-12-30',
+            'reason' => 'Cuti HR sendiri',
+        ])->assertCreated();
+
+        $this->withToken($hrToken)->postJson('/api/v1/overtimes', [
+            'work_date' => '2026-12-29',
+            'start_time' => '18:00',
+            'end_time' => '20:00',
+            'reason' => 'Lembur HR sendiri',
+        ])->assertCreated();
+
+        // Finance submits own reimbursement
+        $this->app['auth']->forgetGuards();
+        $this->withToken($finToken)->post('/api/v1/reimbursements', [
+            'category_id' => $this->medical->id,
+            'transaction_date' => '2026-12-29',
+            'merchant' => 'Apotek Finance',
+            'amount' => 100000,
+            'description' => 'Klaim sendiri',
+            'receipt' => UploadedFile::fake()->image('nota.jpg', 200, 200),
+        ])->assertCreated();
+
+        // HR Admin should NOT see their own leave or overtime in approval queue
+        $this->app['auth']->forgetGuards();
+        $this->withToken($hrToken)->getJson('/api/v1/approvals')
+            ->assertOk()
+            ->assertJsonCount(0, 'leaves')
+            ->assertJsonCount(0, 'overtimes');
+
+        // Finance should NOT see their own reimbursement in approval queue
+        $this->app['auth']->forgetGuards();
+        $this->withToken($finToken)->getJson('/api/v1/approvals')
+            ->assertOk()
+            ->assertJsonCount(0, 'reimbursements');
+
+        // Super Admin still sees all three items
+        $this->app['auth']->forgetGuards();
+        $this->withToken($superToken)->getJson('/api/v1/approvals')
+            ->assertOk()
+            ->assertJsonCount(1, 'leaves')
+            ->assertJsonCount(1, 'overtimes')
+            ->assertJsonCount(1, 'reimbursements');
+
+        // Sidebar navBadges (ActionCounterService) also exclude self requests
+        $counters = app(\App\Services\ActionCounterService::class);
+        $this->assertSame(0, $counters->forUser($hrUser->fresh())['kehadiran']);
+        $this->assertSame(0, $counters->forUser($finUser->fresh())['reimbursement']);
+        $this->assertSame(2, $counters->forUser($superUser->fresh())['kehadiran']);
+        $this->assertSame(1, $counters->forUser($superUser->fresh())['reimbursement']);
+    }
 }
