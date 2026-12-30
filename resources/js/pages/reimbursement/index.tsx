@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
+import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -197,29 +198,45 @@ export default function ReimbursementIndex(props: Props) {
         (c) => String(c.id) === claimForm.data.category_id,
     );
 
-    const tabs = [
-        { id: 'klaim', label: 'Klaim Saya', icon: Receipt },
-        ...(props.canApprove
-            ? [
-                  {
-                      id: 'persetujuan',
-                      label: 'Persetujuan',
-                      icon: CheckSquare,
-                      badge: props.pendingQueue.length,
-                  },
-              ]
-            : []),
-        ...(props.isFinance
-            ? [
-                  {
-                      id: 'pencairan',
-                      label: 'Pencairan & Laporan',
-                      icon: Banknote,
-                      badge: props.financeStats.awaiting_payout,
-                  },
-                  { id: 'kategori', label: 'Kategori & Plafon', icon: Tag },
-              ]
-            : []),
+    const tabGroups: TabGroup[] = [
+        {
+            id: 'personal',
+            label: 'Saya',
+            tone: 'personal',
+            items: [{ id: 'klaim', label: 'Klaim Saya', icon: Receipt }],
+        },
+        {
+            id: 'management',
+            label: props.isFinance ? 'Tim & Finance' : 'Tim',
+            tone: 'management',
+            items: [
+                ...(props.canApprove
+                    ? [
+                          {
+                              id: 'persetujuan',
+                              label: 'Persetujuan',
+                              icon: CheckSquare,
+                              badge: props.pendingQueue.length,
+                          },
+                      ]
+                    : []),
+                ...(props.isFinance
+                    ? [
+                          {
+                              id: 'pencairan',
+                              label: 'Pencairan & Laporan',
+                              icon: Banknote,
+                              badge: props.financeStats.awaiting_payout,
+                          },
+                          {
+                              id: 'kategori',
+                              label: 'Kategori & Plafon',
+                              icon: Tag,
+                          },
+                      ]
+                    : []),
+            ],
+        },
     ];
 
     const switchTab = (tabId: string) => {
@@ -367,44 +384,12 @@ export default function ReimbursementIndex(props: Props) {
                     </p>
                 </div>
 
-                <div
-                    className="inline-flex w-full gap-1 overflow-x-auto rounded-2xl border border-border/80 bg-card p-1.5 shadow-xs sm:w-fit"
-                    role="tablist"
-                    aria-label="Menu Reimbursement"
-                >
-                    {tabs.map((tab) => {
-                        const Icon = tab.icon;
-                        const active = props.activeTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => switchTab(tab.id)}
-                                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
-                                    active
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-                                }`}
-                            >
-                                <Icon className="size-4" />
-                                {tab.label}
-                                {typeof tab.badge === 'number' &&
-                                    tab.badge > 0 && (
-                                        <Badge
-                                            variant={
-                                                active ? 'secondary' : 'warning'
-                                            }
-                                            className="h-5 min-w-5 px-1.5 text-[11px]"
-                                        >
-                                            {tab.badge}
-                                        </Badge>
-                                    )}
-                            </button>
-                        );
-                    })}
-                </div>
+                <GroupedTabBar
+                    groups={tabGroups}
+                    activeTab={props.activeTab}
+                    onSelect={switchTab}
+                    ariaLabel="Menu Reimbursement"
+                />
 
                 {/* TAB 1: Klaim Saya */}
                 {props.activeTab === 'klaim' &&

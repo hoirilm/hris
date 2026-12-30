@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
+import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -229,25 +230,39 @@ export default function PayrollIndex(props: Props) {
         ),
     });
 
-    const tabs = [
-        ...(props.canFinance
-            ? [{ id: 'proses', label: 'Proses Payroll', icon: Calculator }]
-            : []),
-        { id: 'slip', label: 'Slip Gaji Saya', icon: ReceiptText },
-        { id: 'kasbon', label: 'Kasbon Saya', icon: Wallet },
-        ...(props.canFinance
-            ? [
-                  {
-                      id: 'kelola_kasbon',
-                      label: 'Kelola Kasbon',
-                      icon: Banknote,
-                      badge: props.allLoans.filter(
-                          (l) => l.status === 'pending',
-                      ).length,
-                  },
-                  { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
-              ]
-            : []),
+    const tabGroups: TabGroup[] = [
+        {
+            id: 'personal',
+            label: 'Saya',
+            tone: 'personal',
+            items: [
+                { id: 'slip', label: 'Slip Gaji Saya', icon: ReceiptText },
+                { id: 'kasbon', label: 'Kasbon Saya', icon: Wallet },
+            ],
+        },
+        {
+            id: 'management',
+            label: 'Finance',
+            tone: 'management',
+            items: props.canFinance
+                ? [
+                      {
+                          id: 'proses',
+                          label: 'Proses Payroll',
+                          icon: Calculator,
+                      },
+                      {
+                          id: 'kelola_kasbon',
+                          label: 'Kelola Kasbon',
+                          icon: Banknote,
+                          badge: props.allLoans.filter(
+                              (l) => l.status === 'pending',
+                          ).length,
+                      },
+                      { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+                  ]
+                : [],
+        },
     ];
 
     const switchTab = (tabId: string) => {
@@ -319,44 +334,12 @@ export default function PayrollIndex(props: Props) {
                     )}
                 </div>
 
-                <div
-                    className="inline-flex w-full gap-1 overflow-x-auto rounded-2xl border border-border/80 bg-card p-1.5 shadow-xs sm:w-fit"
-                    role="tablist"
-                    aria-label="Menu Payroll"
-                >
-                    {tabs.map((tab) => {
-                        const Icon = tab.icon;
-                        const active = props.activeTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => switchTab(tab.id)}
-                                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
-                                    active
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-                                }`}
-                            >
-                                <Icon className="size-4" />
-                                {tab.label}
-                                {typeof tab.badge === 'number' &&
-                                    tab.badge > 0 && (
-                                        <Badge
-                                            variant={
-                                                active ? 'secondary' : 'warning'
-                                            }
-                                            className="h-5 min-w-5 px-1.5 text-[11px]"
-                                        >
-                                            {tab.badge}
-                                        </Badge>
-                                    )}
-                            </button>
-                        );
-                    })}
-                </div>
+                <GroupedTabBar
+                    groups={tabGroups}
+                    activeTab={props.activeTab}
+                    onSelect={switchTab}
+                    ariaLabel="Menu Payroll"
+                />
 
                 {/* TAB: Proses Payroll (Finance) */}
                 {props.activeTab === 'proses' && props.canFinance && (

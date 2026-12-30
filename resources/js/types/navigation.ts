@@ -6,9 +6,14 @@ export type BreadcrumbItem = {
     href: NonNullable<InertiaLinkProps['href']>;
 };
 
+export type NavBadgeKey = 'kehadiran' | 'reimbursement' | 'payroll';
+
+export type NavBadges = Record<NavBadgeKey, number>;
+
 export type NavItem = {
     title: string;
     href: NonNullable<InertiaLinkProps['href']>;
     icon?: LucideIcon | null;
     isActive?: boolean;
+    badgeKey?: NavBadgeKey;
 };

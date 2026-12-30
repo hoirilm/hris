@@ -20,10 +20,10 @@ export function AppSidebarHeader({
     };
 
     return (
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-4 backdrop-blur-md transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-6">
+        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-4 backdrop-blur-md transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12 md:px-6 print:hidden">
             <div className="flex min-w-0 items-center gap-2">
                 <SidebarTrigger
-                    className="-ml-1"
+                    className="-ml-1 hidden md:inline-flex"
                     aria-label="Buka atau tutup sidebar"
                 />
                 <Breadcrumbs breadcrumbs={breadcrumbs} />

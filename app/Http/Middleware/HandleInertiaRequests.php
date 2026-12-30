@@ -3,11 +3,16 @@
 namespace App\Http\Middleware;
 
 use App\Models\Company;
+use App\Services\ActionCounterService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
 {
+    public function __construct(
+        private readonly ActionCounterService $actionCounters,
+    ) {}
+
     protected $rootView = 'app';
 
     public function version(Request $request): ?string
@@ -54,6 +59,11 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+            ],
+            'navBadges' => fn () => $user ? $this->actionCounters->forUser($user) : [
+                'kehadiran' => 0,
+                'reimbursement' => 0,
+                'payroll' => 0,
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

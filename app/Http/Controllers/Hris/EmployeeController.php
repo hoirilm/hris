@@ -33,35 +33,39 @@ class EmployeeController extends Controller
     {
         $user = $request->user();
         $allowedBranchIds = $user->accessibleBranchIds();
+        $canManage = $user->canManageEmployees();
 
         $search = trim((string) $request->query('q', ''));
         $branchFilter = $request->query('branch_id');
-        $statusFilter = $request->query('status');
+        $statusFilter = $canManage ? $request->query('status') : null;
         $deptFilter = $request->query('department_id');
         $sort = (string) $request->query('sort', 'nip');
         $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
 
-        $allowedSorts = ['nip', 'full_name', 'employment_status', 'join_date', 'branch_id'];
+        $allowedSorts = $canManage
+            ? ['nip', 'full_name', 'employment_status', 'join_date', 'branch_id']
+            : ['nip', 'full_name', 'branch_id'];
         if (! in_array($sort, $allowedSorts, true)) {
             $sort = 'nip';
         }
 
-        $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter)
+        $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, $canManage)
+            ->when(! $canManage, fn ($q) => $q->where('is_active', true))
             ->orderBy($sort, $dir);
 
         $employees = $query->paginate(15)->withQueryString()->through(fn (Employee $emp) => [
             'public_id' => $emp->public_id,
             'nip' => $emp->nip,
-            'fingerprint_pin' => $emp->fingerprint_pin,
+            'fingerprint_pin' => $canManage ? $emp->fingerprint_pin : null,
             'full_name' => $emp->full_name,
             'work_email' => $emp->work_email,
-            'phone' => $emp->phone,
+            'phone' => $canManage ? $emp->phone : null,
             'branch' => $emp->branch ? ['id' => $emp->branch->id, 'code' => $emp->branch->code, 'name' => $emp->branch->name] : null,
             'department' => $emp->department?->name,
             'job_position' => $emp->jobPosition?->name,
-            'employment_status' => $emp->employment_status,
+            'employment_status' => $canManage ? $emp->employment_status : null,
             'work_mode' => $emp->work_mode,
-            'join_date' => $emp->join_date?->toDateString(),
+            'join_date' => $canManage ? $emp->join_date?->toDateString() : null,
             'is_active' => $emp->is_active,
         ]);
 
@@ -82,6 +86,7 @@ class EmployeeController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $user = $request->user();
+        abort_unless($user->canManageEmployees(), 403, 'Anda tidak memiliki akses untuk mengekspor data karyawan.');
         $allowedBranchIds = $user->accessibleBranchIds();
 
         $search = trim((string) $request->query('q', ''));
@@ -89,7 +94,7 @@ class EmployeeController extends Controller
         $statusFilter = $request->query('status');
         $deptFilter = $request->query('department_id');
 
-        $rows = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter)
+        $rows = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, true)
             ->orderBy('nip')
             ->get();
 
@@ -228,18 +233,20 @@ class EmployeeController extends Controller
      * @param  list<int>|null  $allowedBranchIds
      * @return Builder<Employee>
      */
-    private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter)
+    private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter, bool $includePin = true)
     {
         return Employee::query()
             ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name'])
             ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
-            ->when($search !== '', function ($q) use ($search): void {
+            ->when($search !== '', function ($q) use ($search, $includePin): void {
                 $like = '%'.mb_strtolower($search).'%';
-                $q->where(function ($sub) use ($like): void {
+                $q->where(function ($sub) use ($like, $includePin): void {
                     $sub->whereRaw('LOWER(full_name) LIKE ?', [$like])
                         ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(work_email) LIKE ?', [$like])
-                        ->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ?", [$like]);
+                        ->orWhereRaw('LOWER(work_email) LIKE ?', [$like]);
+                    if ($includePin) {
+                        $sub->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ?", [$like]);
+                    }
                 });
             })
             ->when($branchFilter && is_numeric($branchFilter), fn ($q) => $q->where('branch_id', (int) $branchFilter))
@@ -345,34 +352,35 @@ class EmployeeController extends Controller
         $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
         $canViewComp = $user->canViewCompensation() || $isSelf;
         $canEditComp = $user->canViewCompensation();
+        $canViewPrivate = $canManage || $isSelf || $canEditComp;
 
         return Inertia::render('karyawan/show', [
             'employee' => [
                 'public_id' => $employee->public_id,
                 'nip' => $employee->nip,
-                'fingerprint_pin' => $employee->fingerprint_pin,
+                'fingerprint_pin' => $canViewPrivate ? $employee->fingerprint_pin : null,
                 'full_name' => $employee->full_name,
                 'work_email' => $employee->work_email,
-                'phone' => $employee->phone,
-                'gender' => $employee->gender,
-                'birth_date' => $employee->birth_date?->toDateString(),
-                'marital_status' => $employee->marital_status,
-                'address' => $employee->address,
-                'nik_masked' => ($canManage || $isSelf || $canEditComp) ? SensitiveData::mask($employee->nik_encrypted, 4, 4) : null,
-                'npwp_masked' => ($canManage || $isSelf || $canEditComp) ? SensitiveData::mask($employee->npwp_encrypted, 4, 3) : null,
-                'bank_name' => ($canManage || $isSelf || $canEditComp) ? $employee->bank_name : null,
-                'bank_account_holder' => ($canManage || $isSelf || $canEditComp) ? $employee->bank_account_holder : null,
-                'bank_account_masked' => ($canManage || $isSelf || $canEditComp) ? SensitiveData::mask($employee->bank_account_encrypted, 3, 4) : null,
-                'employment_status' => $employee->employment_status,
+                'phone' => $canViewPrivate ? $employee->phone : null,
+                'gender' => $canViewPrivate ? $employee->gender : null,
+                'birth_date' => $canViewPrivate ? $employee->birth_date?->toDateString() : null,
+                'marital_status' => $canViewPrivate ? $employee->marital_status : null,
+                'address' => $canViewPrivate ? $employee->address : null,
+                'nik_masked' => $canViewPrivate ? SensitiveData::mask($employee->nik_encrypted, 4, 4) : null,
+                'npwp_masked' => $canViewPrivate ? SensitiveData::mask($employee->npwp_encrypted, 4, 3) : null,
+                'bank_name' => $canViewPrivate ? $employee->bank_name : null,
+                'bank_account_holder' => $canViewPrivate ? $employee->bank_account_holder : null,
+                'bank_account_masked' => $canViewPrivate ? SensitiveData::mask($employee->bank_account_encrypted, 3, 4) : null,
+                'employment_status' => $canViewPrivate ? $employee->employment_status : null,
                 'work_mode' => $employee->work_mode,
-                'join_date' => $employee->join_date?->toDateString(),
-                'contract_end_date' => $employee->contract_end_date?->toDateString(),
-                'resign_date' => $employee->resign_date?->toDateString(),
-                'ptkp_status' => $employee->ptkp_status,
-                'bpjs_kes_active' => $employee->bpjs_kes_active,
-                'bpjs_kes_number' => ($canManage || $isSelf || $canEditComp) ? $employee->bpjs_kes_number : null,
-                'bpjs_tk_active' => $employee->bpjs_tk_active,
-                'bpjs_tk_number' => ($canManage || $isSelf || $canEditComp) ? $employee->bpjs_tk_number : null,
+                'join_date' => $canViewPrivate ? $employee->join_date?->toDateString() : null,
+                'contract_end_date' => $canViewPrivate ? $employee->contract_end_date?->toDateString() : null,
+                'resign_date' => $canViewPrivate ? $employee->resign_date?->toDateString() : null,
+                'ptkp_status' => $canViewPrivate ? $employee->ptkp_status : null,
+                'bpjs_kes_active' => $canViewPrivate ? $employee->bpjs_kes_active : null,
+                'bpjs_kes_number' => $canViewPrivate ? $employee->bpjs_kes_number : null,
+                'bpjs_tk_active' => $canViewPrivate ? $employee->bpjs_tk_active : null,
+                'bpjs_tk_number' => $canViewPrivate ? $employee->bpjs_tk_number : null,
                 'is_active' => $employee->is_active,
                 'branch' => $employee->branch,
                 'department' => $employee->department,
@@ -410,6 +418,7 @@ class EmployeeController extends Controller
                 : [],
             'abilities' => [
                 'edit' => $canManage,
+                'view_private' => $canViewPrivate,
                 'view_compensation' => $canViewComp,
                 'edit_compensation' => $canEditComp,
                 'upload_document' => $canManage,

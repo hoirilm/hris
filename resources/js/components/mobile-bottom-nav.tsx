@@ -1,17 +1,86 @@
-import { Link } from '@inertiajs/react';
-import { Clock, LayoutGrid, Receipt, Users, Wallet } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import {
+    ChevronRight,
+    Clock,
+    LayoutGrid,
+    LogOut,
+    MapPin,
+    Network,
+    Receipt,
+    Settings,
+    ShieldCheck,
+    UserCog,
+    Users,
+    Wallet,
+} from 'lucide-react';
+import { useState } from 'react';
+import {
+    Sheet,
+    SheetContent,
+    SheetDescription,
+    SheetHeader,
+    SheetTitle,
+} from '@/components/ui/sheet';
+import { UserInfo } from '@/components/user-info';
 import { useCurrentUrl } from '@/hooks/use-current-url';
+import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
+import { logout } from '@/routes';
+import { edit as editProfile } from '@/routes/profile';
+import type { NavBadgeKey } from '@/types';
 
-const items = [
+const items: Array<{
+    label: string;
+    href: string;
+    icon: typeof LayoutGrid;
+    badgeKey?: NavBadgeKey;
+}> = [
     { label: 'Beranda', href: '/beranda', icon: LayoutGrid },
-    { label: 'Kehadiran', href: '/kehadiran', icon: Clock },
+    {
+        label: 'Kehadiran',
+        href: '/kehadiran',
+        icon: Clock,
+        badgeKey: 'kehadiran',
+    },
+    { label: 'Payroll', href: '/payroll', icon: Wallet, badgeKey: 'payroll' },
+    {
+        label: 'Reimburse',
+        href: '/reimbursement',
+        icon: Receipt,
+        badgeKey: 'reimbursement',
+    },
     { label: 'Karyawan', href: '/karyawan', icon: Users },
-    { label: 'Reimburse', href: '/reimbursement', icon: Receipt },
-    { label: 'Payroll', href: '/payroll', icon: Wallet },
 ];
 
 export function MobileBottomNav() {
     const { isCurrentUrl } = useCurrentUrl();
+    const { auth, navBadges } = usePage().props;
+    const [sheetOpen, setSheetOpen] = useState(false);
+    const cleanup = useMobileNavigation();
+
+    const perms = auth?.user?.permissions;
+
+    const settingsLinks: Array<{
+        title: string;
+        href: string;
+        icon: typeof MapPin;
+    }> = [];
+    if (perms?.manage_settings) {
+        settingsLinks.push(
+            { title: 'Cabang & GPS', href: '/pengaturan/cabang', icon: MapPin },
+            {
+                title: 'Organisasi',
+                href: '/pengaturan/organisasi',
+                icon: Network,
+            },
+        );
+    }
+    if (perms?.view_audit_logs) {
+        settingsLinks.push({
+            title: 'Audit Log',
+            href: '/pengaturan/audit-log',
+            icon: ShieldCheck,
+        });
+    }
 
     const isActive = (href: string) => {
         if (href === '/beranda') {
@@ -24,38 +93,189 @@ export function MobileBottomNav() {
         );
     };
 
+    const settingsActive =
+        typeof window !== 'undefined' &&
+        (window.location.pathname.startsWith('/pengaturan') ||
+            window.location.pathname.startsWith('/settings'));
+
+    const handleLogout = () => {
+        setSheetOpen(false);
+        cleanup();
+        router.flushAll();
+    };
+
     return (
-        <nav
-            aria-label="Navigasi utama mobile"
-            className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden print:hidden"
-        >
-            <ul className="grid grid-cols-5">
-                {items.map((item) => {
-                    const Icon = item.icon;
-                    const active = isActive(item.href);
-                    return (
-                        <li key={item.href}>
-                            <Link
-                                href={item.href}
-                                className={`flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-medium transition-colors ${
-                                    active
-                                        ? 'text-primary'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                                <span
-                                    className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
-                                        active ? 'bg-primary/14' : ''
+        <>
+            <nav
+                aria-label="Navigasi utama mobile"
+                className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden print:hidden"
+            >
+                <ul className="grid grid-cols-6">
+                    {items.map((item) => {
+                        const Icon = item.icon;
+                        const active = isActive(item.href);
+                        const count = item.badgeKey
+                            ? (navBadges?.[item.badgeKey] ?? 0)
+                            : 0;
+                        return (
+                            <li key={item.href}>
+                                <Link
+                                    href={item.href}
+                                    aria-label={
+                                        count > 0
+                                            ? `${item.label}, ${count} perlu tindakan`
+                                            : undefined
+                                    }
+                                    className={`flex min-h-[58px] flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] font-medium transition-colors ${
+                                        active
+                                            ? 'text-primary'
+                                            : 'text-muted-foreground hover:text-foreground'
                                     }`}
                                 >
-                                    <Icon className="size-4.5" />
+                                    <span
+                                        className={`relative flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
+                                            active ? 'bg-primary/14' : ''
+                                        }`}
+                                    >
+                                        <Icon className="size-4.5" />
+                                        {count > 0 && (
+                                            <span
+                                                aria-hidden="true"
+                                                className="absolute -top-0.5 right-0 flex h-4 min-w-4 items-center justify-center rounded-full border border-card bg-amber-500 px-1 text-[9px] leading-none font-bold text-slate-950 tabular-nums dark:bg-amber-400"
+                                            >
+                                                {count > 99 ? '99+' : count}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span className="max-w-full truncate">
+                                        {item.label}
+                                    </span>
+                                </Link>
+                            </li>
+                        );
+                    })}
+
+                    <li>
+                        <button
+                            type="button"
+                            onClick={() => setSheetOpen(true)}
+                            aria-expanded={sheetOpen}
+                            aria-label="Buka menu pengaturan dan akun"
+                            className={`flex min-h-[58px] w-full flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] font-medium transition-colors ${
+                                settingsActive || sheetOpen
+                                    ? 'text-primary'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            <span
+                                className={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
+                                    settingsActive || sheetOpen
+                                        ? 'bg-primary/14'
+                                        : ''
+                                }`}
+                            >
+                                <Settings className="size-4.5" />
+                            </span>
+                            <span className="max-w-full truncate">
+                                Pengaturan
+                            </span>
+                        </button>
+                    </li>
+                </ul>
+            </nav>
+
+            <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+                <SheetContent
+                    side="bottom"
+                    className="rounded-t-2xl px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] md:hidden"
+                >
+                    <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/25" />
+                    <SheetHeader className="px-1 text-left">
+                        <SheetTitle className="text-base">
+                            Pengaturan & Akun
+                        </SheetTitle>
+                        <SheetDescription className="sr-only">
+                            Menu pengaturan sistem, profil akun, dan keluar
+                            aplikasi.
+                        </SheetDescription>
+                    </SheetHeader>
+
+                    {auth?.user && (
+                        <div className="mt-3 flex items-center gap-3 rounded-xl border border-border/80 bg-muted/40 p-3">
+                            <UserInfo user={auth.user} showEmail={true} />
+                        </div>
+                    )}
+
+                    {settingsLinks.length > 0 && (
+                        <div className="mt-4">
+                            <div className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                Pengaturan Sistem
+                            </div>
+                            <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
+                                {settingsLinks.map((item) => {
+                                    const Icon = item.icon;
+                                    const active = isActive(item.href);
+                                    return (
+                                        <Link
+                                            key={item.href}
+                                            href={item.href}
+                                            prefetch
+                                            onClick={() => setSheetOpen(false)}
+                                            className={`flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                                                active
+                                                    ? 'bg-primary/10 text-primary'
+                                                    : 'text-foreground hover:bg-muted/70'
+                                            }`}
+                                        >
+                                            <span className="flex items-center gap-3">
+                                                <Icon className="size-4.5 text-muted-foreground" />
+                                                {item.title}
+                                            </span>
+                                            <ChevronRight className="size-4 text-muted-foreground" />
+                                        </Link>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="mt-4">
+                        <div className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            Akun
+                        </div>
+                        <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
+                            <Link
+                                href={editProfile()}
+                                prefetch
+                                onClick={() => setSheetOpen(false)}
+                                className={`flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                                    typeof window !== 'undefined' &&
+                                    window.location.pathname.startsWith(
+                                        '/settings',
+                                    )
+                                        ? 'bg-primary/10 text-primary'
+                                        : 'text-foreground hover:bg-muted/70'
+                                }`}
+                            >
+                                <span className="flex items-center gap-3">
+                                    <UserCog className="size-4.5 text-muted-foreground" />
+                                    Profil & Keamanan
                                 </span>
-                                <span className="truncate">{item.label}</span>
+                                <ChevronRight className="size-4 text-muted-foreground" />
                             </Link>
-                        </li>
-                    );
-                })}
-            </ul>
-        </nav>
+                            <Link
+                                href={logout()}
+                                as="button"
+                                onClick={handleLogout}
+                                className="flex min-h-12 w-full items-center gap-3 px-3.5 py-2.5 text-left text-sm font-medium text-destructive transition-colors hover:bg-destructive/10"
+                            >
+                                <LogOut className="size-4.5" />
+                                Keluar
+                            </Link>
+                        </div>
+                    </div>
+                </SheetContent>
+            </Sheet>
+        </>
     );
 }

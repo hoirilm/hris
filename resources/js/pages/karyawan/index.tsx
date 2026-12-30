@@ -53,7 +53,7 @@ type EmployeeRow = {
     branch: { id: number; code: string; name: string } | null;
     department: string | null;
     job_position: string | null;
-    employment_status: string;
+    employment_status: string | null;
     work_mode: string;
     join_date: string | null;
     is_active: boolean;
@@ -112,11 +112,19 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
     const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>({
         branch: true,
         department: true,
-        status: true,
+        status: canManage,
         work_mode: true,
-        pin: true,
-        join_date: true,
+        pin: canManage,
+        join_date: canManage,
     });
+    const availableColumns = canManage
+        ? columnMeta
+        : columnMeta.filter(
+              (col) =>
+                  col.key === 'branch' ||
+                  col.key === 'department' ||
+                  col.key === 'work_mode',
+          );
 
     useEffect(() => {
         const removeStart = router.on('start', () => setLoading(true));
@@ -224,8 +232,9 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                             Karyawan
                         </h1>
                         <p className="text-sm text-muted-foreground">
-                            Direktori aktif, penempatan cabang, dan PIN mesin
-                            fingerprint ({employees.total} data).
+                            {canManage
+                                ? `Direktori aktif, penempatan cabang, dan PIN mesin fingerprint (${employees.total} data).`
+                                : `Direktori rekan kerja aktif dan bagan organisasi (${employees.total} orang).`}
                         </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -235,12 +244,14 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                 Bagan Organisasi
                             </Link>
                         </Button>
-                        <Button asChild size="sm" variant="outline">
-                            <a href={exportHref}>
-                                <Download className="size-4" />
-                                Export CSV
-                            </a>
-                        </Button>
+                        {canManage && (
+                            <Button asChild size="sm" variant="outline">
+                                <a href={exportHref}>
+                                    <Download className="size-4" />
+                                    Export CSV
+                                </a>
+                            </Button>
+                        )}
                         {canManage && (
                             <Button asChild size="sm">
                                 <Link href="/karyawan/tambah">
@@ -266,7 +277,11 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                             <Input
                                 value={q}
                                 onChange={(e) => setQ(e.target.value)}
-                                placeholder="Cari nama, NIP, email, atau PIN fingerprint..."
+                                placeholder={
+                                    canManage
+                                        ? 'Cari nama, NIP, email, atau PIN fingerprint...'
+                                        : 'Cari nama, NIP, atau email kerja...'
+                                }
                                 aria-label="Cari karyawan"
                                 className="pl-9"
                             />
@@ -316,31 +331,37 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                             </SelectContent>
                         </Select>
 
-                        <Select
-                            value={filters.status || 'all'}
-                            onValueChange={(v) =>
-                                applyFilter({ status: v === 'all' ? '' : v })
-                            }
-                        >
-                            <SelectTrigger className="w-full md:w-[155px]">
-                                <SelectValue placeholder="Semua Status" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">
-                                    Semua Status
-                                </SelectItem>
-                                <SelectItem value="pkwtt">
-                                    Tetap (PKWTT)
-                                </SelectItem>
-                                <SelectItem value="pkwt">
-                                    Kontrak (PKWT)
-                                </SelectItem>
-                                <SelectItem value="probation">
-                                    Probation
-                                </SelectItem>
-                                <SelectItem value="intern">Magang</SelectItem>
-                            </SelectContent>
-                        </Select>
+                        {canManage && (
+                            <Select
+                                value={filters.status || 'all'}
+                                onValueChange={(v) =>
+                                    applyFilter({
+                                        status: v === 'all' ? '' : v,
+                                    })
+                                }
+                            >
+                                <SelectTrigger className="w-full md:w-[155px]">
+                                    <SelectValue placeholder="Semua Status" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        Semua Status
+                                    </SelectItem>
+                                    <SelectItem value="pkwtt">
+                                        Tetap (PKWTT)
+                                    </SelectItem>
+                                    <SelectItem value="pkwt">
+                                        Kontrak (PKWT)
+                                    </SelectItem>
+                                    <SelectItem value="probation">
+                                        Probation
+                                    </SelectItem>
+                                    <SelectItem value="intern">
+                                        Magang
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                        )}
 
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -359,7 +380,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                     Tampilkan Kolom
                                 </DropdownMenuLabel>
                                 <DropdownMenuSeparator />
-                                {columnMeta.map((col) => (
+                                {availableColumns.map((col) => (
                                     <DropdownMenuCheckboxItem
                                         key={col.key}
                                         checked={visibleCols[col.key]}
@@ -459,22 +480,24 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                     'Tanpa jabatan'}
                                             </div>
                                         </Link>
-                                        <Badge
-                                            variant={
-                                                emp.employment_status ===
-                                                'pkwtt'
-                                                    ? 'success'
-                                                    : emp.employment_status ===
-                                                        'probation'
-                                                      ? 'warning'
-                                                      : 'info'
-                                            }
-                                        >
-                                            {employmentStatusLabel[
-                                                emp.employment_status
-                                            ]?.split(' ')[0] ??
-                                                emp.employment_status}
-                                        </Badge>
+                                        {emp.employment_status && (
+                                            <Badge
+                                                variant={
+                                                    emp.employment_status ===
+                                                    'pkwtt'
+                                                        ? 'success'
+                                                        : emp.employment_status ===
+                                                            'probation'
+                                                          ? 'warning'
+                                                          : 'info'
+                                                }
+                                            >
+                                                {employmentStatusLabel[
+                                                    emp.employment_status
+                                                ]?.split(' ')[0] ??
+                                                    emp.employment_status}
+                                            </Badge>
+                                        )}
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                         {emp.branch && (
@@ -701,27 +724,28 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                         </div>
                                                     </td>
                                                 )}
-                                                {visibleCols.status && (
-                                                    <td className="px-4 py-3">
-                                                        <Badge
-                                                            variant={
-                                                                emp.employment_status ===
-                                                                'pkwtt'
-                                                                    ? 'success'
-                                                                    : emp.employment_status ===
-                                                                        'probation'
-                                                                      ? 'warning'
-                                                                      : 'info'
-                                                            }
-                                                        >
-                                                            {employmentStatusLabel[
-                                                                emp
-                                                                    .employment_status
-                                                            ] ??
-                                                                emp.employment_status}
-                                                        </Badge>
-                                                    </td>
-                                                )}
+                                                {visibleCols.status &&
+                                                    emp.employment_status && (
+                                                        <td className="px-4 py-3">
+                                                            <Badge
+                                                                variant={
+                                                                    emp.employment_status ===
+                                                                    'pkwtt'
+                                                                        ? 'success'
+                                                                        : emp.employment_status ===
+                                                                            'probation'
+                                                                          ? 'warning'
+                                                                          : 'info'
+                                                                }
+                                                            >
+                                                                {employmentStatusLabel[
+                                                                    emp
+                                                                        .employment_status
+                                                                ] ??
+                                                                    emp.employment_status}
+                                                            </Badge>
+                                                        </td>
+                                                    )}
                                                 {visibleCols.work_mode && (
                                                     <td className="px-4 py-3">
                                                         <Badge variant="outline">

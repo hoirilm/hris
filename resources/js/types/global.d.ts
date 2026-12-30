@@ -1,4 +1,5 @@
 import type { Auth, FlashMessages } from '@/types/auth';
+import type { NavBadges } from '@/types/navigation';
 
 declare module 'react' {
     interface InputHTMLAttributes<T> {
@@ -13,6 +14,7 @@ declare module '@inertiajs/core' {
             companyName: string;
             auth: Auth;
             flash: FlashMessages;
+            navBadges?: NavBadges;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

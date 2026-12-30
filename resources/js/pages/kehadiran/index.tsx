@@ -7,7 +7,7 @@ import {
     Fingerprint,
     Users,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
 import { ApprovalsPanel } from './approvals-panel';
 import { ClockPanel } from './clock-panel';
 import { FingerprintPanel } from './fingerprint-panel';
@@ -66,35 +66,49 @@ export default function KehadiranIndex(props: Props) {
     const approvalCount =
         props.pendingLeaves.length + props.pendingOvertimes.length;
 
-    const tabs = [
-        { id: 'absen', label: 'Absen Saya', icon: Clock },
-        { id: 'cuti', label: 'Cuti & Izin', icon: CalendarDays },
-        { id: 'lembur', label: 'Lembur', icon: Clock4 },
-        ...(perms?.approve_team
-            ? [
-                  {
-                      id: 'persetujuan',
-                      label: 'Persetujuan',
-                      icon: CheckSquare,
-                      badge: approvalCount,
-                  },
-              ]
-            : []),
-        ...(perms?.manage_attendance
-            ? [
-                  {
-                      id: 'rekap',
-                      label: 'Rekap Cabang',
-                      icon: Users,
-                      badge: props.recapSummary.needs_review,
-                  },
-                  {
-                      id: 'fingerprint',
-                      label: 'Impor Fingerprint',
-                      icon: Fingerprint,
-                  },
-              ]
-            : []),
+    const tabGroups: TabGroup[] = [
+        {
+            id: 'personal',
+            label: 'Saya',
+            tone: 'personal',
+            items: [
+                { id: 'absen', label: 'Absen Saya', icon: Clock },
+                { id: 'cuti', label: 'Cuti & Izin', icon: CalendarDays },
+                { id: 'lembur', label: 'Lembur', icon: Clock4 },
+            ],
+        },
+        {
+            id: 'management',
+            label: 'Tim & HR',
+            tone: 'management',
+            items: [
+                ...(perms?.approve_team
+                    ? [
+                          {
+                              id: 'persetujuan',
+                              label: 'Persetujuan',
+                              icon: CheckSquare,
+                              badge: approvalCount,
+                          },
+                      ]
+                    : []),
+                ...(perms?.manage_attendance
+                    ? [
+                          {
+                              id: 'rekap',
+                              label: 'Rekap Cabang',
+                              icon: Users,
+                              badge: props.recapSummary.needs_review,
+                          },
+                          {
+                              id: 'fingerprint',
+                              label: 'Impor Fingerprint',
+                              icon: Fingerprint,
+                          },
+                      ]
+                    : []),
+            ],
+        },
     ];
 
     const switchTab = (tabId: string) => {
@@ -119,45 +133,12 @@ export default function KehadiranIndex(props: Props) {
                     </p>
                 </div>
 
-                {/* Soft pill tab navigation */}
-                <div
-                    className="inline-flex w-full gap-1 overflow-x-auto rounded-2xl border border-border/80 bg-card p-1.5 shadow-xs sm:w-fit"
-                    role="tablist"
-                    aria-label="Menu Kehadiran"
-                >
-                    {tabs.map((tab) => {
-                        const Icon = tab.icon;
-                        const active = props.activeTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => switchTab(tab.id)}
-                                className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-all ${
-                                    active
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-                                }`}
-                            >
-                                <Icon className="size-4" />
-                                {tab.label}
-                                {typeof tab.badge === 'number' &&
-                                    tab.badge > 0 && (
-                                        <Badge
-                                            variant={
-                                                active ? 'secondary' : 'warning'
-                                            }
-                                            className="h-5 min-w-5 px-1.5 text-[11px]"
-                                        >
-                                            {tab.badge}
-                                        </Badge>
-                                    )}
-                            </button>
-                        );
-                    })}
-                </div>
+                <GroupedTabBar
+                    groups={tabGroups}
+                    activeTab={props.activeTab}
+                    onSelect={switchTab}
+                    ariaLabel="Menu Kehadiran"
+                />
 
                 {props.activeTab === 'absen' && (
                     <ClockPanel

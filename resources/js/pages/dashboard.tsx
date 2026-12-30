@@ -4,11 +4,16 @@ import {
     ArrowRight,
     Building2,
     Calendar,
+    CalendarDays,
     CheckSquare,
     Clock,
+    Clock4,
+    FileText,
     Fingerprint,
     LogIn,
     LogOut,
+    Receipt,
+    ReceiptText,
     ShieldCheck,
     UserPlus,
     Users,
@@ -22,23 +27,15 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import { WorkforceCharts } from '@/components/workforce-charts';
 import {
     attendanceStatusLabel,
-    employmentStatusLabel,
+    formatDateId,
     formatDateTimeId,
     formatRupiah,
 } from '@/lib/format';
 
 type Props = {
-    stats: {
-        total_employees: number;
-        total_branches: number;
-        expiring_contracts: number;
-        missing_pin: number;
-        present_today: number;
-        review_today: number;
-        pending_approvals: number;
-    };
     myToday: {
         status: string;
         work_mode: string;
@@ -46,50 +43,108 @@ type Props = {
         clock_out_at: string | null;
         needs_review: boolean;
     } | null;
-    byBranch: Array<{
-        id: number;
-        code: string;
-        name: string;
-        city: string | null;
-        timezone: string;
-        geofence_radius_m: number;
-        is_head_office: boolean;
-        active_employees_count: number;
-    }>;
-    byDepartment: Array<{
-        id: number;
-        code: string;
-        name: string;
-        active_employees_count: number;
-    }>;
-    byStatus: Record<string, number>;
-    statutoryCaps: {
-        bpjs_kes_cap: number | null;
-        bpjs_jp_cap: number | null;
-        bpjs_jp_ref: string | null;
-    };
-    recentLogs: Array<{
-        id: number;
-        action: string;
-        entity_type: string | null;
-        actor_name: string;
-        created_at: string | null;
-    }>;
+    ess: {
+        annual_leave_remaining: number | null;
+        month_attended: number;
+        month_late: number;
+        month_wfa: number;
+        my_pending_count: number;
+        latest_payslip: {
+            public_id: string;
+            period_key: string | null;
+            label: string | null;
+            pay_date: string | null;
+        } | null;
+        recent_requests: Array<{
+            key: string;
+            type: string;
+            title: string;
+            date: string;
+            status: string;
+            href: string;
+        }>;
+        upcoming_holidays: Array<{
+            id: number;
+            name: string;
+            date: string;
+            is_joint_leave: boolean;
+        }>;
+    } | null;
+    managerSummary: {
+        pending_approvals: number;
+        present_today: number | null;
+        review_today: number | null;
+        primary_href: string;
+    } | null;
+    adminAnalytics: {
+        stats: {
+            total_employees: number;
+            total_branches: number;
+            expiring_contracts: number;
+            missing_pin: number;
+        };
+        byBranch: Array<{
+            id: number;
+            code: string;
+            name: string;
+            city: string | null;
+            timezone: string;
+            geofence_radius_m: number;
+            is_head_office: boolean;
+            active_employees_count: number;
+        }>;
+        byDepartment: Array<{
+            id: number;
+            code: string;
+            name: string;
+            active_employees_count: number;
+        }>;
+        byStatus: Record<string, number>;
+        statutoryCaps: {
+            bpjs_kes_cap: number | null;
+            bpjs_jp_cap: number | null;
+            bpjs_jp_ref: string | null;
+        };
+        recentLogs: Array<{
+            id: number;
+            action: string;
+            entity_type: string | null;
+            actor_name: string;
+            created_at: string | null;
+        }>;
+    } | null;
 };
 
-const barPalette = [
-    'bg-teal-500 dark:bg-teal-400',
-    'bg-sky-500 dark:bg-sky-400',
-    'bg-indigo-500 dark:bg-indigo-400',
-    'bg-emerald-500 dark:bg-emerald-400',
-    'bg-amber-500 dark:bg-amber-400',
-];
+const requestStatusLabel: Record<string, string> = {
+    pending_manager: 'Menunggu Atasan',
+    pending_hr: 'Menunggu HR',
+    pending_finance: 'Menunggu Finance',
+    pending: 'Menunggu',
+    approved: 'Disetujui',
+    active: 'Aktif',
+    paid: 'Dibayar',
+    paid_off: 'Lunas',
+    rejected: 'Ditolak',
+    cancelled: 'Dibatalkan',
+};
 
-const statusSegmentColor: Record<string, string> = {
-    pkwtt: 'bg-teal-500 dark:bg-teal-400',
-    pkwt: 'bg-sky-500 dark:bg-sky-400',
-    probation: 'bg-amber-500 dark:bg-amber-400',
-    intern: 'bg-violet-500 dark:bg-violet-400',
+const requestStatusVariant = (
+    status: string,
+): 'success' | 'warning' | 'info' | 'destructive' | 'outline' => {
+    if (['paid', 'paid_off'].includes(status)) return 'success';
+    if (['approved', 'active'].includes(status)) return 'info';
+    if (
+        [
+            'pending',
+            'pending_manager',
+            'pending_hr',
+            'pending_finance',
+        ].includes(status)
+    ) {
+        return 'warning';
+    }
+    if (status === 'rejected') return 'destructive';
+    return 'outline';
 };
 
 function todayLabelId(): string {
@@ -102,67 +157,97 @@ function todayLabelId(): string {
 }
 
 export default function Dashboard({
-    stats,
     myToday,
-    byBranch,
-    byDepartment,
-    byStatus,
-    statutoryCaps,
-    recentLogs,
+    ess,
+    managerSummary,
+    adminAnalytics,
 }: Props) {
     const { auth, companyName } = usePage().props;
-    const totalEmpSafe = Math.max(1, stats.total_employees);
-    const maxDept = Math.max(
-        1,
-        ...byDepartment.map((d) => d.active_employees_count),
-    );
-    const statusTotal = Math.max(
-        1,
-        Object.values(byStatus).reduce((sum, n) => sum + Number(n || 0), 0),
-    );
+    const hasEmployee = Boolean(auth.user.employee_public_id);
 
-    const kpiCards = [
+    const heroSubtitle = adminAnalytics
+        ? `Pantau kehadiran harian, persetujuan tim, dan ringkasan SDM ${companyName} dalam satu tempat.`
+        : managerSummary
+          ? `Pantau kehadiran pribadi, sisa cuti, dan persetujuan tim Anda di ${companyName}.`
+          : `Ringkasan kehadiran harian, sisa cuti, dan pengajuan pribadi Anda di ${companyName}.`;
+
+    const quickActions = [
         {
-            label: 'Karyawan Aktif',
-            value: stats.total_employees,
-            sub: `${byStatus.pkwtt ?? 0} tetap · ${(byStatus.pkwt ?? 0) + (byStatus.probation ?? 0)} kontrak/probation`,
-            href: '/karyawan',
-            icon: Users,
+            label: 'Cuti & Izin',
+            sub: 'Ajukan atau cek saldo',
+            href: '/kehadiran?tab=cuti',
+            icon: CalendarDays,
             tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
         },
         {
-            label: 'Cabang Aktif',
-            value: stats.total_branches,
-            sub: 'Geofence WFO & mode WFA siap',
-            href: auth.user.permissions?.manage_settings
-                ? '/pengaturan/cabang'
-                : '/kehadiran',
-            icon: Building2,
+            label: 'Lembur',
+            sub: 'Catat jam tambahan',
+            href: '/kehadiran?tab=lembur',
+            icon: Clock4,
             tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
         },
         {
-            label: 'Kontrak ≤ 60 Hari',
-            value: stats.expiring_contracts,
-            sub:
-                stats.expiring_contracts > 0
-                    ? 'Perlu tinjauan perpanjangan segera'
-                    : 'Semua kontrak aman saat ini',
-            href: '/karyawan?status=pkwt',
-            icon: AlertTriangle,
+            label: 'Reimbursement',
+            sub: 'Klaim & pantau status',
+            href: '/reimbursement?tab=klaim',
+            icon: Receipt,
             tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
         },
         {
-            label: 'Belum Ada PIN Mesin',
-            value: stats.missing_pin,
-            sub:
-                stats.missing_pin > 0
-                    ? 'Lengkapi untuk impor CSV fingerprint'
-                    : 'Semua karyawan siap fingerprint',
-            href: '/karyawan',
-            icon: Fingerprint,
+            label: 'Slip Gaji',
+            sub: 'Riwayat & cetak PDF',
+            href: '/payroll?tab=slip',
+            icon: ReceiptText,
             tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
         },
     ];
+
+    const showSpotlightRight = Boolean(managerSummary) || hasEmployee;
+
+    const kpiCards = adminAnalytics
+        ? [
+              {
+                  label: 'Karyawan Aktif',
+                  value: adminAnalytics.stats.total_employees,
+                  sub: `${adminAnalytics.byStatus.pkwtt ?? 0} tetap · ${(adminAnalytics.byStatus.pkwt ?? 0) + (adminAnalytics.byStatus.probation ?? 0)} kontrak/probation`,
+                  href: '/karyawan',
+                  icon: Users,
+                  tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
+              },
+              {
+                  label: 'Cabang Aktif',
+                  value: adminAnalytics.stats.total_branches,
+                  sub: 'Geofence WFO & mode WFA siap',
+                  href: auth.user.permissions?.manage_settings
+                      ? '/pengaturan/cabang'
+                      : '/kehadiran',
+                  icon: Building2,
+                  tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
+              },
+              {
+                  label: 'Kontrak ≤ 60 Hari',
+                  value: adminAnalytics.stats.expiring_contracts,
+                  sub:
+                      adminAnalytics.stats.expiring_contracts > 0
+                          ? 'Perlu tinjauan perpanjangan segera'
+                          : 'Semua kontrak aman saat ini',
+                  href: '/karyawan?status=pkwt',
+                  icon: AlertTriangle,
+                  tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
+              },
+              {
+                  label: 'Belum Ada PIN Mesin',
+                  value: adminAnalytics.stats.missing_pin,
+                  sub:
+                      adminAnalytics.stats.missing_pin > 0
+                          ? 'Lengkapi untuk impor CSV fingerprint'
+                          : 'Semua karyawan siap fingerprint',
+                  href: '/karyawan',
+                  icon: Fingerprint,
+                  tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
+              },
+          ]
+        : [];
 
     return (
         <>
@@ -193,7 +278,7 @@ export default function Dashboard({
                     </div>
                 )}
 
-                {/* Warm Hero Welcome Banner */}
+                {/* Hero Welcome Banner */}
                 <section className="relative overflow-hidden rounded-2xl border border-teal-200/70 bg-gradient-to-br from-teal-50 via-card to-sky-50/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] md:p-6 dark:border-teal-500/25 dark:from-[#21333b] dark:via-card dark:to-[#223042]">
                     <div className="pointer-events-none absolute -top-14 -right-14 size-48 rounded-full bg-teal-400/15 blur-2xl dark:bg-teal-400/12" />
                     <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -217,13 +302,12 @@ export default function Dashboard({
                                 Selamat datang, {auth.user.name}
                             </h1>
                             <p className="max-w-xl text-sm text-muted-foreground">
-                                Pantau kehadiran harian, persetujuan tim, dan
-                                ringkasan SDM {companyName} dalam satu tempat.
+                                {heroSubtitle}
                             </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5">
-                            {auth.user.employee_public_id && (
+                            {hasEmployee && (
                                 <Button asChild size="default">
                                     <Link href="/kehadiran">
                                         <Clock className="size-4" />
@@ -252,11 +336,12 @@ export default function Dashboard({
                     </div>
                 </section>
 
-                {/* Spotlight Row: Personal Attendance + Approval Queue */}
-                {(auth.user.employee_public_id ||
-                    auth.user.permissions?.approve_team) && (
-                    <div className="grid gap-4 lg:grid-cols-2">
-                        {auth.user.employee_public_id && (
+                {/* Spotlight Row — Always Balanced (no empty half-row!) */}
+                {(hasEmployee || managerSummary) && (
+                    <div
+                        className={`grid gap-4 ${hasEmployee && showSpotlightRight ? 'lg:grid-cols-2' : 'grid-cols-1'}`}
+                    >
+                        {hasEmployee && (
                             <Card className="gap-4">
                                 <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="space-y-2.5">
@@ -347,7 +432,7 @@ export default function Dashboard({
                             </Card>
                         )}
 
-                        {auth.user.permissions?.approve_team && (
+                        {managerSummary ? (
                             <Card className="gap-4">
                                 <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="space-y-2.5">
@@ -357,34 +442,48 @@ export default function Dashboard({
                                             </span>
                                             <div>
                                                 <div className="text-sm font-semibold">
-                                                    Ringkasan Operasional Hari
-                                                    Ini
+                                                    {managerSummary.present_today !==
+                                                    null
+                                                        ? 'Ringkasan Operasional Hari Ini'
+                                                        : 'Antrean Persetujuan Tim'}
                                                 </div>
                                                 <div className="text-xs text-muted-foreground">
                                                     Tindak lanjut cuti, lembur &
-                                                    kehadiran tim
+                                                    reimbursement tim
                                                 </div>
                                             </div>
                                         </div>
 
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <Badge variant="success">
-                                                {stats.present_today} hadir
-                                            </Badge>
+                                            {managerSummary.present_today !==
+                                                null && (
+                                                <Badge variant="success">
+                                                    {
+                                                        managerSummary.present_today
+                                                    }{' '}
+                                                    hadir
+                                                </Badge>
+                                            )}
                                             <Badge
                                                 variant={
-                                                    stats.pending_approvals > 0
+                                                    managerSummary.pending_approvals >
+                                                    0
                                                         ? 'warning'
                                                         : 'secondary'
                                                 }
                                             >
-                                                {stats.pending_approvals}{' '}
+                                                {
+                                                    managerSummary.pending_approvals
+                                                }{' '}
                                                 menunggu approval
                                             </Badge>
-                                            {stats.review_today > 0 && (
+                                            {(managerSummary.review_today ??
+                                                0) > 0 && (
                                                 <Badge variant="destructive">
-                                                    {stats.review_today} perlu
-                                                    review
+                                                    {
+                                                        managerSummary.review_today
+                                                    }{' '}
+                                                    perlu review
                                                 </Badge>
                                             )}
                                         </div>
@@ -396,307 +495,488 @@ export default function Dashboard({
                                         variant="outline"
                                         className="shrink-0"
                                     >
-                                        <Link href="/kehadiran?tab=persetujuan">
+                                        <Link
+                                            href={managerSummary.primary_href}
+                                        >
                                             Buka Antrean
                                             <ArrowRight className="size-3.5" />
                                         </Link>
                                     </Button>
                                 </CardContent>
                             </Card>
+                        ) : (
+                            hasEmployee && (
+                                <Card className="gap-3">
+                                    <CardContent className="grid grid-cols-2 gap-2.5">
+                                        {quickActions.map((act) => {
+                                            const Icon = act.icon;
+                                            return (
+                                                <Link
+                                                    key={act.href}
+                                                    href={act.href}
+                                                    className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/30 p-2.5 transition-colors hover:border-primary/40 hover:bg-muted/60"
+                                                >
+                                                    <span
+                                                        className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${act.tone}`}
+                                                    >
+                                                        <Icon className="size-4" />
+                                                    </span>
+                                                    <div className="min-w-0">
+                                                        <div className="truncate text-xs font-semibold">
+                                                            {act.label}
+                                                        </div>
+                                                        <div className="truncate text-[11px] text-muted-foreground">
+                                                            {act.sub}
+                                                        </div>
+                                                    </div>
+                                                </Link>
+                                            );
+                                        })}
+                                    </CardContent>
+                                </Card>
+                            )
                         )}
                     </div>
                 )}
 
-                {/* 4 Friendly KPI Cards */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    {kpiCards.map((item) => {
-                        const Icon = item.icon;
-                        return (
+                {/* Personal ESS Widgets (shown for EVERY role that has an employee profile) */}
+                {ess && (
+                    <section className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+                                Kebutuhan Pribadi Saya
+                            </h2>
+                            {managerSummary && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-full px-2.5 text-xs"
+                                    >
+                                        <Link href="/kehadiran?tab=cuti">
+                                            Ajukan Cuti
+                                        </Link>
+                                    </Button>
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-full px-2.5 text-xs"
+                                    >
+                                        <Link href="/kehadiran?tab=lembur">
+                                            Lembur
+                                        </Link>
+                                    </Button>
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-full px-2.5 text-xs"
+                                    >
+                                        <Link href="/reimbursement?tab=klaim">
+                                            Klaim
+                                        </Link>
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             <Link
-                                key={item.label}
-                                href={item.href}
+                                href="/kehadiran?tab=cuti"
                                 className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
                                     <CardContent className="space-y-3">
                                         <div className="flex items-center justify-between">
                                             <span className="text-sm font-medium text-muted-foreground">
-                                                {item.label}
+                                                Sisa Cuti Tahunan
                                             </span>
-                                            <span
-                                                className={`flex size-9 items-center justify-center rounded-xl ${item.tone}`}
-                                            >
-                                                <Icon className="size-4" />
+                                            <span className="flex size-9 items-center justify-center rounded-xl bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
+                                                <CalendarDays className="size-4" />
                                             </span>
                                         </div>
                                         <div className="text-3xl font-semibold tracking-tight tabular-nums">
-                                            {item.value}
+                                            {ess.annual_leave_remaining ?? 0}{' '}
+                                            <span className="text-base font-normal text-muted-foreground">
+                                                hari
+                                            </span>
                                         </div>
                                         <p className="text-xs text-muted-foreground">
-                                            {item.sub}
+                                            Saldo tersedia tahun berjalan
                                         </p>
                                     </CardContent>
                                 </Card>
                             </Link>
-                        );
-                    })}
-                </div>
 
-                {/* Employee Status Segmented Bar */}
-                <Card className="gap-4">
-                    <CardHeader className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <CardTitle className="text-base">
-                                Komposisi Status Karyawan
-                            </CardTitle>
-                            <CardDescription>
-                                Proporsi hubungan kerja aktif di seluruh cabang
-                            </CardDescription>
-                        </div>
-                        <span className="text-xs font-medium text-muted-foreground">
-                            Total {stats.total_employees} orang
-                        </span>
-                    </CardHeader>
-                    <CardContent className="space-y-3.5">
-                        <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
-                            {Object.entries(byStatus).map(([key, count]) => (
-                                <div
-                                    key={key}
-                                    className={`h-full transition-all ${statusSegmentColor[key] ?? 'bg-primary'}`}
-                                    style={{
-                                        width: `${(Number(count) / statusTotal) * 100}%`,
-                                    }}
-                                    title={`${employmentStatusLabel[key] ?? key}: ${count}`}
-                                />
-                            ))}
-                        </div>
-                        <div className="flex flex-wrap gap-3 text-xs">
-                            {Object.entries(byStatus).map(([key, count]) => {
-                                const pct = Math.round(
-                                    (Number(count) / statusTotal) * 100,
-                                );
-                                return (
-                                    <div
-                                        key={key}
-                                        className="inline-flex items-center gap-2 rounded-full bg-muted/60 px-3 py-1"
-                                    >
-                                        <span
-                                            className={`size-2 rounded-full ${statusSegmentColor[key] ?? 'bg-primary'}`}
-                                        />
-                                        <span className="font-medium text-foreground">
-                                            {employmentStatusLabel[key] ?? key}
-                                        </span>
-                                        <span className="text-muted-foreground tabular-nums">
-                                            {count} ({pct}%)
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </CardContent>
-                </Card>
-
-                {/* Distribution Grid */}
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="text-base">
-                                Distribusi per Cabang
-                            </CardTitle>
-                            <CardDescription>
-                                Sebaran tim aktif dan kode zona waktu kantor
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            {byBranch.map((b, i) => {
-                                const pct = Math.round(
-                                    (b.active_employees_count / totalEmpSafe) *
-                                        100,
-                                );
-                                return (
-                                    <div key={b.id} className="space-y-2">
-                                        <div className="flex items-center justify-between gap-2 text-sm">
-                                            <span className="flex min-w-0 items-center gap-2 font-medium">
-                                                <span className="truncate">
-                                                    {b.name}
-                                                </span>
-                                                <Badge
-                                                    variant="outline"
-                                                    className="px-2 py-0 text-[11px] font-normal"
-                                                >
-                                                    {b.code}
-                                                </Badge>
-                                                {b.is_head_office && (
-                                                    <Badge
-                                                        variant="info"
-                                                        className="px-2 py-0 text-[11px]"
-                                                    >
-                                                        Pusat
-                                                    </Badge>
-                                                )}
+                            <Link
+                                href="/kehadiran"
+                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                    <CardContent className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-medium text-muted-foreground">
+                                                Kehadiran Bulan Ini
                                             </span>
-                                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                                <strong className="font-semibold text-foreground">
-                                                    {b.active_employees_count}
-                                                </strong>{' '}
-                                                org · {pct}%
+                                            <span className="flex size-9 items-center justify-center rounded-xl bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
+                                                <Clock className="size-4" />
                                             </span>
                                         </div>
-                                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                                            <div
-                                                className={`h-full rounded-full transition-all ${barPalette[i % barPalette.length]}`}
-                                                style={{
-                                                    width: `${Math.max(4, pct)}%`,
-                                                }}
-                                            />
+                                        <div className="text-3xl font-semibold tracking-tight tabular-nums">
+                                            {ess.month_attended}{' '}
+                                            <span className="text-base font-normal text-muted-foreground">
+                                                hari
+                                            </span>
                                         </div>
-                                    </div>
-                                );
-                            })}
-                        </CardContent>
-                    </Card>
+                                        <p className="text-xs text-muted-foreground">
+                                            {ess.month_wfa} WFA ·{' '}
+                                            {ess.month_late} terlambat
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            </Link>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="text-base">
-                                Distribusi per Departemen
-                            </CardTitle>
-                            <CardDescription>
-                                Jumlah personel aktif lintas fungsi kerja
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            {byDepartment.map((d, i) => (
-                                <div key={d.id} className="space-y-2">
-                                    <div className="flex items-center justify-between text-sm">
-                                        <span className="font-medium">
-                                            {d.name}
-                                        </span>
-                                        <span className="text-xs text-muted-foreground tabular-nums">
-                                            <strong className="font-semibold text-foreground">
-                                                {d.active_employees_count}
-                                            </strong>{' '}
-                                            orang
-                                        </span>
-                                    </div>
-                                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                                        <div
-                                            className={`h-full rounded-full transition-all ${barPalette[(i + 1) % barPalette.length]}`}
-                                            style={{
-                                                width: `${Math.max(
-                                                    4,
-                                                    (d.active_employees_count /
-                                                        maxDept) *
-                                                        100,
-                                                )}%`,
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-                            ))}
-                        </CardContent>
-                    </Card>
-                </div>
+                            <Link
+                                href="/kehadiran?tab=cuti"
+                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                    <CardContent className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-medium text-muted-foreground">
+                                                Pengajuan Berjalan
+                                            </span>
+                                            <span className="flex size-9 items-center justify-center rounded-xl bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
+                                                <FileText className="size-4" />
+                                            </span>
+                                        </div>
+                                        <div className="text-3xl font-semibold tracking-tight tabular-nums">
+                                            {ess.my_pending_count}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {ess.my_pending_count > 0
+                                                ? 'Menunggu persetujuan'
+                                                : 'Tidak ada pengajuan tertunda'}
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            </Link>
 
-                {/* Bottom Grid: Statutory Caps + Audit Log */}
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-base">
-                                <span className="flex size-8 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                    <ShieldCheck className="size-4" />
-                                </span>
-                                Parameter Regulasi Aktif (2026)
-                            </CardTitle>
-                            <CardDescription>
-                                Tarif dinamis di database berdasarkan tanggal
-                                berlaku
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
-                            <div className="rounded-xl border border-teal-200/70 bg-teal-50/50 p-3.5 dark:border-teal-500/25 dark:bg-teal-500/10">
-                                <div className="text-xs font-medium text-teal-800 dark:text-teal-300">
-                                    Plafon BPJS Kesehatan
-                                </div>
-                                <div className="mt-1 text-xl font-semibold tabular-nums">
-                                    {formatRupiah(statutoryCaps.bpjs_kes_cap)}
-                                </div>
-                                <div className="mt-0.5 text-xs text-muted-foreground">
-                                    4% perusahaan · 1% karyawan
-                                </div>
-                            </div>
-                            <div className="rounded-xl border border-sky-200/70 bg-sky-50/50 p-3.5 dark:border-sky-500/25 dark:bg-sky-500/10">
-                                <div className="text-xs font-medium text-sky-800 dark:text-sky-300">
-                                    Plafon BPJS JP (
-                                    {statutoryCaps.bpjs_jp_ref ?? '2026'})
-                                </div>
-                                <div className="mt-1 text-xl font-semibold tabular-nums">
-                                    {formatRupiah(statutoryCaps.bpjs_jp_cap)}
-                                </div>
-                                <div className="mt-0.5 text-xs text-muted-foreground">
-                                    2% perusahaan · 1% karyawan
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
+                            <Link
+                                href={
+                                    ess.latest_payslip
+                                        ? `/payroll/slip/${ess.latest_payslip.public_id}`
+                                        : '/payroll?tab=slip'
+                                }
+                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                    <CardContent className="space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-sm font-medium text-muted-foreground">
+                                                Slip Gaji Terakhir
+                                            </span>
+                                            <span className="flex size-9 items-center justify-center rounded-xl bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
+                                                <ReceiptText className="size-4" />
+                                            </span>
+                                        </div>
+                                        <div className="truncate text-xl font-semibold tracking-tight">
+                                            {ess.latest_payslip?.period_key ??
+                                                'Belum ada'}
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            {ess.latest_payslip
+                                                ? `Bayar ${formatDateId(ess.latest_payslip.pay_date)} · Klik untuk buka`
+                                                : 'Slip gaji akan muncul setelah finalisasi'}
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            </Link>
+                        </div>
 
-                    {auth.user.permissions?.view_audit_logs && (
-                        <Card>
-                            <CardHeader className="flex flex-row items-center justify-between gap-2">
-                                <div>
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            <Card>
+                                <CardHeader>
                                     <CardTitle className="text-base">
-                                        Aktivitas Sistem Terbaru
+                                        Pengajuan Terbaru Saya
                                     </CardTitle>
                                     <CardDescription>
-                                        Jejak audit append-only
+                                        Status cuti, lembur, reimbursement &
+                                        kasbon Anda
                                     </CardDescription>
-                                </div>
-                                <Button asChild variant="outline" size="sm">
-                                    <Link href="/pengaturan/audit-log">
-                                        Semua
-                                        <ArrowRight className="size-3.5" />
-                                    </Link>
-                                </Button>
-                            </CardHeader>
-                            <CardContent>
-                                {recentLogs.length === 0 ? (
-                                    <p className="py-4 text-sm text-muted-foreground">
-                                        Belum ada aktivitas tercatat.
-                                    </p>
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {recentLogs.map((log) => (
-                                            <div
-                                                key={log.id}
-                                                className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                                            >
-                                                <div className="flex min-w-0 items-center gap-2.5">
-                                                    <span className="size-2 shrink-0 rounded-full bg-primary/70" />
+                                </CardHeader>
+                                <CardContent>
+                                    {ess.recent_requests.length === 0 ? (
+                                        <p className="py-4 text-sm text-muted-foreground">
+                                            Belum ada pengajuan yang tercatat.
+                                        </p>
+                                    ) : (
+                                        <div className="divide-y divide-border/70">
+                                            {ess.recent_requests.map((req) => (
+                                                <Link
+                                                    key={req.key}
+                                                    href={req.href}
+                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
+                                                >
                                                     <div className="min-w-0">
                                                         <div className="truncate font-medium">
-                                                            {log.action}
+                                                            {req.type} ·{' '}
+                                                            {req.title}
                                                         </div>
                                                         <div className="text-xs text-muted-foreground">
-                                                            {log.actor_name}
-                                                            {log.entity_type
-                                                                ? ` · ${log.entity_type}`
-                                                                : ''}
+                                                            {formatDateId(
+                                                                req.date,
+                                                            )}
                                                         </div>
                                                     </div>
+                                                    <Badge
+                                                        variant={requestStatusVariant(
+                                                            req.status,
+                                                        )}
+                                                        className="shrink-0"
+                                                    >
+                                                        {requestStatusLabel[
+                                                            req.status
+                                                        ] ?? req.status}
+                                                    </Badge>
+                                                </Link>
+                                            ))}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="text-base">
+                                        Hari Libur Terdekat
+                                    </CardTitle>
+                                    <CardDescription>
+                                        Jadwal libur nasional & cabang Anda
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    {ess.upcoming_holidays.length === 0 ? (
+                                        <p className="py-4 text-sm text-muted-foreground">
+                                            Belum ada jadwal hari libur
+                                            mendatang.
+                                        </p>
+                                    ) : (
+                                        <div className="divide-y divide-border/70">
+                                            {ess.upcoming_holidays.map((h) => (
+                                                <div
+                                                    key={h.id}
+                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                                >
+                                                    <div className="min-w-0">
+                                                        <div className="truncate font-medium">
+                                                            {h.name}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground">
+                                                            {formatDateId(
+                                                                h.date,
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <Badge
+                                                        variant={
+                                                            h.is_joint_leave
+                                                                ? 'warning'
+                                                                : 'info'
+                                                        }
+                                                        className="shrink-0"
+                                                    >
+                                                        {h.is_joint_leave
+                                                            ? 'Cuti Bersama'
+                                                            : 'Libur Nasional'}
+                                                    </Badge>
                                                 </div>
-                                                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                                    {formatDateTimeId(
-                                                        log.created_at,
-                                                    )}
-                                                </span>
-                                            </div>
-                                        ))}
+                                            ))}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        </div>
+                    </section>
+                )}
+
+                {/* HR / Finance / Super Admin Analytics (layered below personal ESS widgets) */}
+                {adminAnalytics && (
+                    <section className="space-y-4 border-t border-border/70 pt-6">
+                        <div className="flex flex-col gap-0.5 sm:flex-row sm:items-end sm:justify-between">
+                            <div>
+                                <h2 className="text-sm font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-300/90">
+                                    Ringkasan Sesuai Peran
+                                </h2>
+                                <p className="text-xs text-muted-foreground">
+                                    Data SDM, operasional cabang, dan parameter
+                                    regulasi sesuai hak akses akun Anda
+                                </p>
+                            </div>
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            {kpiCards.map((item) => {
+                                const Icon = item.icon;
+                                return (
+                                    <Link
+                                        key={item.label}
+                                        href={item.href}
+                                        className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    >
+                                        <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                            <CardContent className="space-y-3">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-sm font-medium text-muted-foreground">
+                                                        {item.label}
+                                                    </span>
+                                                    <span
+                                                        className={`flex size-9 items-center justify-center rounded-xl ${item.tone}`}
+                                                    >
+                                                        <Icon className="size-4" />
+                                                    </span>
+                                                </div>
+                                                <div className="text-3xl font-semibold tracking-tight tabular-nums">
+                                                    {item.value}
+                                                </div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {item.sub}
+                                                </p>
+                                            </CardContent>
+                                        </Card>
+                                    </Link>
+                                );
+                            })}
+                        </div>
+
+                        <WorkforceCharts
+                            totalEmployees={
+                                adminAnalytics.stats.total_employees
+                            }
+                            byStatus={adminAnalytics.byStatus}
+                            byBranch={adminAnalytics.byBranch}
+                            byDepartment={adminAnalytics.byDepartment}
+                        />
+
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle className="flex items-center gap-2 text-base">
+                                        <span className="flex size-8 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
+                                            <ShieldCheck className="size-4" />
+                                        </span>
+                                        Parameter Regulasi Aktif (2026)
+                                    </CardTitle>
+                                    <CardDescription>
+                                        Tarif dinamis di database berdasarkan
+                                        tanggal berlaku
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
+                                    <div className="rounded-xl border border-teal-200/70 bg-teal-50/50 p-3.5 dark:border-teal-500/25 dark:bg-teal-500/10">
+                                        <div className="text-xs font-medium text-teal-800 dark:text-teal-300">
+                                            Plafon BPJS Kesehatan
+                                        </div>
+                                        <div className="mt-1 text-xl font-semibold tabular-nums">
+                                            {formatRupiah(
+                                                adminAnalytics.statutoryCaps
+                                                    .bpjs_kes_cap,
+                                            )}
+                                        </div>
+                                        <div className="mt-0.5 text-xs text-muted-foreground">
+                                            4% perusahaan · 1% karyawan
+                                        </div>
                                     </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    )}
-                </div>
+                                    <div className="rounded-xl border border-sky-200/70 bg-sky-50/50 p-3.5 dark:border-sky-500/25 dark:bg-sky-500/10">
+                                        <div className="text-xs font-medium text-sky-800 dark:text-sky-300">
+                                            Plafon BPJS JP (
+                                            {adminAnalytics.statutoryCaps
+                                                .bpjs_jp_ref ?? '2026'}
+                                            )
+                                        </div>
+                                        <div className="mt-1 text-xl font-semibold tabular-nums">
+                                            {formatRupiah(
+                                                adminAnalytics.statutoryCaps
+                                                    .bpjs_jp_cap,
+                                            )}
+                                        </div>
+                                        <div className="mt-0.5 text-xs text-muted-foreground">
+                                            2% perusahaan · 1% karyawan
+                                        </div>
+                                    </div>
+                                </CardContent>
+                            </Card>
+
+                            {auth.user.permissions?.view_audit_logs && (
+                                <Card>
+                                    <CardHeader className="flex flex-row items-center justify-between gap-2">
+                                        <div>
+                                            <CardTitle className="text-base">
+                                                Aktivitas Sistem Terbaru
+                                            </CardTitle>
+                                            <CardDescription>
+                                                Jejak audit append-only
+                                            </CardDescription>
+                                        </div>
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                        >
+                                            <Link href="/pengaturan/audit-log">
+                                                Semua
+                                                <ArrowRight className="size-3.5" />
+                                            </Link>
+                                        </Button>
+                                    </CardHeader>
+                                    <CardContent>
+                                        {adminAnalytics.recentLogs.length ===
+                                        0 ? (
+                                            <p className="py-4 text-sm text-muted-foreground">
+                                                Belum ada aktivitas tercatat.
+                                            </p>
+                                        ) : (
+                                            <div className="divide-y divide-border/70">
+                                                {adminAnalytics.recentLogs.map(
+                                                    (log) => (
+                                                        <div
+                                                            key={log.id}
+                                                            className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                                        >
+                                                            <div className="flex min-w-0 items-center gap-2.5">
+                                                                <span className="size-2 shrink-0 rounded-full bg-primary/70" />
+                                                                <div className="min-w-0">
+                                                                    <div className="truncate font-medium">
+                                                                        {
+                                                                            log.action
+                                                                        }
+                                                                    </div>
+                                                                    <div className="text-xs text-muted-foreground">
+                                                                        {
+                                                                            log.actor_name
+                                                                        }
+                                                                        {log.entity_type
+                                                                            ? ` · ${log.entity_type}`
+                                                                            : ''}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                                                {formatDateTimeId(
+                                                                    log.created_at,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    ),
+                                                )}
+                                            </div>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            )}
+                        </div>
+                    </section>
+                )}
             </div>
         </>
     );

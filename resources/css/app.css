@@ -164,3 +164,35 @@
         touch-action: manipulation;
     }
 }
+
+@page {
+    size: A4 portrait;
+    margin: 12mm;
+}
+
+@media print {
+    html,
+    body {
+        background: #ffffff !important;
+        color: #0f172a !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    [data-slot='sidebar-wrapper'],
+    [data-slot='sidebar-inset'],
+    main {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        min-height: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+    }
+
+    [data-slot='sidebar'],
+    [data-sonner-toaster] {
+        display: none !important;
+    }
+}

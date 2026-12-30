@@ -61,13 +61,13 @@ type Props = {
         bank_name: string | null;
         bank_account_holder: string | null;
         bank_account_masked: string | null;
-        employment_status: string;
+        employment_status: string | null;
         work_mode: string;
         join_date: string | null;
         contract_end_date: string | null;
-        ptkp_status: string;
-        bpjs_kes_active: boolean;
-        bpjs_tk_active: boolean;
+        ptkp_status: string | null;
+        bpjs_kes_active: boolean | null;
+        bpjs_tk_active: boolean | null;
         is_active: boolean;
         branch: {
             code: string;
@@ -100,6 +100,7 @@ type Props = {
     }>;
     abilities: {
         edit: boolean;
+        view_private: boolean;
         view_compensation: boolean;
         edit_compensation: boolean;
         upload_document: boolean;
@@ -289,11 +290,13 @@ export default function KaryawanShow({
                             <h1 className="text-2xl font-semibold tracking-tight">
                                 {employee.full_name}
                             </h1>
-                            <Badge>
-                                {employmentStatusLabel[
-                                    employee.employment_status
-                                ] ?? employee.employment_status}
-                            </Badge>
+                            {employee.employment_status && (
+                                <Badge>
+                                    {employmentStatusLabel[
+                                        employee.employment_status
+                                    ] ?? employee.employment_status}
+                                </Badge>
+                            )}
                             <Badge variant="outline">
                                 {workModeLabel[employee.work_mode] ??
                                     employee.work_mode}
@@ -364,11 +367,15 @@ export default function KaryawanShow({
                     )}
                 </div>
 
-                <div className="grid gap-4 md:grid-cols-2">
+                <div
+                    className={`grid gap-4 ${abilities.view_private ? 'md:grid-cols-2' : 'grid-cols-1'}`}
+                >
                     <Card>
                         <CardHeader>
                             <CardTitle className="text-base">
-                                Informasi Kepegawaian
+                                {abilities.view_private
+                                    ? 'Informasi Kepegawaian'
+                                    : 'Profil Direktori Tim'}
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="grid grid-cols-2 gap-y-3 text-sm">
@@ -379,15 +386,17 @@ export default function KaryawanShow({
                                 {employee.work_email}
                             </span>
                             <span className="text-muted-foreground">
-                                No. HP
+                                Cabang
                             </span>
-                            <span>{employee.phone ?? '-'}</span>
+                            <span>{employee.branch?.name ?? '-'}</span>
                             <span className="text-muted-foreground">
-                                PIN Fingerprint
+                                Departemen
                             </span>
-                            <span className="font-mono">
-                                {employee.fingerprint_pin ?? '-'}
+                            <span>{employee.department?.name ?? '-'}</span>
+                            <span className="text-muted-foreground">
+                                Jabatan
                             </span>
+                            <span>{employee.job_position?.name ?? '-'}</span>
                             <span className="text-muted-foreground">
                                 Atasan Langsung
                             </span>
@@ -403,64 +412,96 @@ export default function KaryawanShow({
                                     '-'
                                 )}
                             </span>
-                            <span className="text-muted-foreground">
-                                Tanggal Bergabung
-                            </span>
-                            <span>{formatDateId(employee.join_date)}</span>
-                            <span className="text-muted-foreground">
-                                Berakhir Kontrak
-                            </span>
-                            <span>
-                                {formatDateId(employee.contract_end_date)}
-                            </span>
-                            <span className="text-muted-foreground">
-                                Status PTKP
-                            </span>
-                            <span>
-                                <Badge variant="outline">
-                                    {employee.ptkp_status}
-                                </Badge>
-                            </span>
+                            {abilities.view_private && (
+                                <>
+                                    <span className="text-muted-foreground">
+                                        No. HP
+                                    </span>
+                                    <span>{employee.phone ?? '-'}</span>
+                                    <span className="text-muted-foreground">
+                                        PIN Fingerprint
+                                    </span>
+                                    <span className="font-mono">
+                                        {employee.fingerprint_pin ?? '-'}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        Tanggal Bergabung
+                                    </span>
+                                    <span>
+                                        {formatDateId(employee.join_date)}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        Berakhir Kontrak
+                                    </span>
+                                    <span>
+                                        {formatDateId(
+                                            employee.contract_end_date,
+                                        )}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        Status PTKP
+                                    </span>
+                                    <span>
+                                        <Badge variant="outline">
+                                            {employee.ptkp_status ?? '-'}
+                                        </Badge>
+                                    </span>
+                                </>
+                            )}
                         </CardContent>
                     </Card>
 
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-base">
-                                <Lock className="size-4" />
-                                Identitas Sensitif & Rekening
-                            </CardTitle>
-                            <CardDescription>
-                                Tersimpan terenkripsi, ditampilkan tersamar
-                                untuk keamanan.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="grid grid-cols-2 items-center gap-y-3 text-sm">
-                            {renderPiiRow('NIK', 'nik', employee.nik_masked)}
-                            {renderPiiRow('NPWP', 'npwp', employee.npwp_masked)}
-                            <span className="text-muted-foreground">Bank</span>
-                            <span>{employee.bank_name ?? '-'}</span>
-                            {renderPiiRow(
-                                'No. Rekening',
-                                'bank_account_number',
-                                employee.bank_account_masked,
-                            )}
-                            <span className="text-muted-foreground">
-                                BPJS Kesehatan
-                            </span>
-                            <span>
-                                {employee.bpjs_kes_active
-                                    ? 'Aktif'
-                                    : 'Nonaktif'}
-                            </span>
-                            <span className="text-muted-foreground">
-                                BPJS TK
-                            </span>
-                            <span>
-                                {employee.bpjs_tk_active ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                        </CardContent>
-                    </Card>
+                    {abilities.view_private && (
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2 text-base">
+                                    <Lock className="size-4" />
+                                    Identitas Sensitif & Rekening
+                                </CardTitle>
+                                <CardDescription>
+                                    Tersimpan terenkripsi, ditampilkan tersamar
+                                    untuk keamanan.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="grid grid-cols-2 items-center gap-y-3 text-sm">
+                                {renderPiiRow(
+                                    'NIK',
+                                    'nik',
+                                    employee.nik_masked,
+                                )}
+                                {renderPiiRow(
+                                    'NPWP',
+                                    'npwp',
+                                    employee.npwp_masked,
+                                )}
+                                <span className="text-muted-foreground">
+                                    Bank
+                                </span>
+                                <span>{employee.bank_name ?? '-'}</span>
+                                {renderPiiRow(
+                                    'No. Rekening',
+                                    'bank_account_number',
+                                    employee.bank_account_masked,
+                                )}
+                                <span className="text-muted-foreground">
+                                    BPJS Kesehatan
+                                </span>
+                                <span>
+                                    {employee.bpjs_kes_active
+                                        ? 'Aktif'
+                                        : 'Nonaktif'}
+                                </span>
+                                <span className="text-muted-foreground">
+                                    BPJS TK
+                                </span>
+                                <span>
+                                    {employee.bpjs_tk_active
+                                        ? 'Aktif'
+                                        : 'Nonaktif'}
+                                </span>
+                            </CardContent>
+                        </Card>
+                    )}
 
                     <Dialog
                         open={revealTarget !== null}
