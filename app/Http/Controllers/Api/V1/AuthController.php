@@ -90,6 +90,51 @@ class AuthController extends Controller
         ]);
     }
 
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'revoke_other_sessions' => ['nullable', 'boolean'],
+        ], [
+            'password.min' => 'Kata sandi baru minimal 8 karakter.',
+            'password.confirmed' => 'Konfirmasi kata sandi baru tidak cocok.',
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => ['Kata sandi saat ini tidak sesuai.'],
+            ]);
+        }
+
+        $user->update(['password' => $data['password']]);
+
+        $revoked = 0;
+        if ((bool) ($data['revoke_other_sessions'] ?? true)) {
+            $currentToken = $user->currentAccessToken();
+            $currentId = $currentToken !== null && property_exists($currentToken, 'id') ? $currentToken->id : null;
+            $query = $user->tokens();
+            if ($currentId !== null) {
+                $query->where('id', '!=', $currentId);
+            }
+            $revoked = $query->delete();
+        }
+
+        AuditLogger::record('api.password_updated', $user, null, [
+            'revoked_other_tokens' => $revoked,
+        ], actor: $user, request: $request);
+
+        return response()->json([
+            'message' => $revoked > 0
+                ? "Kata sandi berhasil diperbarui. {$revoked} sesi perangkat lain diakhiri."
+                : 'Kata sandi berhasil diperbarui.',
+            'revoked_other_tokens' => $revoked,
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */

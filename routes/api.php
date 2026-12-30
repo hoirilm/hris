@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\LeaveController;
 use App\Http\Controllers\Api\V1\OvertimeController;
 use App\Http\Controllers\Api\V1\PayrollController;
 use App\Http\Controllers\Api\V1\ReimbursementController;
+use App\Http\Controllers\Hris\AttachmentController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.v1.')->group(function () {
@@ -20,6 +21,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me'])->name('auth.me');
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::post('/auth/logout-all', [AuthController::class, 'logoutAll'])->name('auth.logout-all');
+        Route::post('/auth/password', [AuthController::class, 'updatePassword'])->middleware('throttle:10,1')->name('auth.password');
 
         // Kehadiran (WFO GPS + anti-mock flag / WFA + selfie)
         Route::prefix('attendance')->name('attendance.')->group(function () {
@@ -57,6 +59,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/', [ReimbursementController::class, 'store'])->name('store');
             Route::post('/{reimbursement}/cancel', [ReimbursementController::class, 'cancel'])->name('cancel');
         });
+
+        // Lampiran privat terotorisasi (Bearer token, tanpa cache persisten di mobile)
+        Route::get('/attachments/{attachment}', [AttachmentController::class, 'show'])->name('attachments.show');
 
         // Slip Gaji & Kasbon Pribadi
         Route::get('/payslips', [PayrollController::class, 'payslips'])->name('payslips.index');
