@@ -217,4 +217,72 @@ class PayrollModuleTest extends TestCase
         $decItem = PayrollItem::query()->where('payroll_run_id', $decRun->id)->firstOrFail();
         $this->assertNull($decItem->ter_category);
     }
+
+    public function test_kelola_kasbon_provides_detailed_stats_and_risk_checks_for_finance_only(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-01', 12000000);
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-K1', 5000000);
+        $emp->update(['employment_status' => 'pkwt', 'contract_end_date' => '2027-02-28']);
+
+        // Existing active loan
+        $activeLoan = EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 1000000,
+            'tenor_months' => 2,
+            'installment_amount' => 500000,
+            'remaining_amount' => 500000,
+            'start_period' => '2026-12',
+            'reason' => 'Pinjaman lama',
+            'status' => 'active',
+            'approved_by' => $finance->id,
+            'approved_at' => now(),
+        ]);
+        LoanInstallment::query()->create([
+            'loan_id' => $activeLoan->id,
+            'sequence_no' => 1,
+            'period_key' => '2026-12',
+            'amount' => 500000,
+            'status' => 'deducted',
+            'paid_at' => now(),
+        ]);
+
+        // New pending loan: 1.500.000/bln + 500.000 active = 2.000.000 (40% of 5jt salary > 30%) & ends 2027-04 (> 2027-02-28)
+        $pendingLoan = EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'loan',
+            'principal_amount' => 6000000,
+            'tenor_months' => 4,
+            'installment_amount' => 1500000,
+            'remaining_amount' => 6000000,
+            'start_period' => '2027-01',
+            'reason' => 'Renovasi rumah',
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($finance)
+            ->get('/payroll?tab=kelola_kasbon')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('loanStats.pending_count', 1)
+                ->where('loanStats.pending_amount', 6000000)
+                ->where('loanStats.active_count', 1)
+                ->where('loanStats.active_remaining', 500000)
+                ->where('allLoans.0.id', $pendingLoan->id)
+                ->where('allLoans.0.finance_check.other_active_loans_count', 1)
+                ->where('allLoans.0.finance_check.is_high_ratio', true)
+                ->where('allLoans.0.finance_check.exceeds_contract', true)
+                ->where('allLoans.0.finance_check.installment_ratio_pct', 40)
+            );
+
+        // Regular employee never sees allLoans or loanStats
+        $this->actingAs($empUser)
+            ->get('/payroll?tab=kelola_kasbon')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('activeTab', 'slip')
+                ->where('allLoans', [])
+                ->where('loanStats', null)
+            );
+    }
 }

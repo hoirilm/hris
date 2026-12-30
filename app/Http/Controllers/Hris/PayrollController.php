@@ -84,6 +84,7 @@ class PayrollController extends Controller
 
         $runs = [];
         $allLoans = [];
+        $loanStats = null;
         $selectedRun = null;
         $selectedRunItems = [];
         $setting = null;
@@ -158,12 +159,42 @@ class PayrollController extends Controller
                     ->all();
             }
 
-            $allLoans = EmployeeLoan::query()
-                ->with(['employee:id,nip,full_name,branch_id', 'employee.branch:id,code', 'installments', 'approver:id,name'])
-                ->orderByDesc('id')
-                ->limit(100)
+            $activeLoanStatsByEmployee = EmployeeLoan::query()
+                ->where('status', 'active')
+                ->selectRaw('employee_id, COUNT(*) as active_count, SUM(remaining_amount) as active_remaining, SUM(installment_amount) as active_installment')
+                ->groupBy('employee_id')
                 ->get()
-                ->map(fn (EmployeeLoan $l) => $this->serializeLoan($l, true))
+                ->keyBy('employee_id');
+
+            $loanStats = [
+                'pending_count' => (int) EmployeeLoan::query()->where('status', 'pending')->count(),
+                'pending_amount' => (int) EmployeeLoan::query()->where('status', 'pending')->sum('principal_amount'),
+                'active_count' => (int) EmployeeLoan::query()->where('status', 'active')->count(),
+                'active_remaining' => (int) EmployeeLoan::query()->where('status', 'active')->sum('remaining_amount'),
+                'disbursed_amount' => (int) EmployeeLoan::query()->whereIn('status', ['active', 'paid_off'])->sum('principal_amount'),
+                'paid_off_count' => (int) EmployeeLoan::query()->where('status', 'paid_off')->count(),
+                'paid_off_amount' => (int) EmployeeLoan::query()->where('status', 'paid_off')->sum('principal_amount'),
+            ];
+
+            $allLoans = EmployeeLoan::query()
+                ->with([
+                    'employee:id,public_id,nip,full_name,branch_id,department_id,job_position_id,employment_status,contract_end_date',
+                    'employee.branch:id,code,name',
+                    'employee.department:id,name',
+                    'employee.jobPosition:id,name',
+                    'employee.currentCompensation',
+                    'installments',
+                    'approver:id,name',
+                ])
+                ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'active' THEN 1 WHEN 'paid_off' THEN 2 WHEN 'rejected' THEN 3 ELSE 4 END")
+                ->orderByDesc('id')
+                ->limit(200)
+                ->get()
+                ->map(fn (EmployeeLoan $l) => $this->serializeLoan(
+                    $l,
+                    true,
+                    $activeLoanStatsByEmployee->get($l->employee_id),
+                ))
                 ->all();
 
             $s = $this->calculator->getSetting($companyId);
@@ -208,6 +239,7 @@ class PayrollController extends Controller
             'selectedRun' => $selectedRun,
             'selectedRunItems' => $selectedRunItems,
             'allLoans' => $allLoans,
+            'loanStats' => $loanStats,
             'setting' => $setting,
             'statutorySummary' => $statutorySummary,
         ]);
@@ -478,8 +510,17 @@ class PayrollController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function serializeLoan(EmployeeLoan $l, bool $includeEmployee = false): array
+    private function serializeLoan(EmployeeLoan $l, bool $includeEmployee = false, ?object $activeStats = null): array
     {
+        $endPeriod = Carbon::createFromFormat('Y-m-d', $l->start_period.'-01')
+            ->startOfMonth()
+            ->addMonths(max(0, $l->tenor_months - 1))
+            ->format('Y-m');
+
+        $paidInstallmentsCount = $l->installments
+            ->whereIn('status', ['deducted', 'paid'])
+            ->count();
+
         $payload = [
             'id' => $l->id,
             'loan_type' => $l->loan_type,
@@ -487,25 +528,75 @@ class PayrollController extends Controller
             'tenor_months' => $l->tenor_months,
             'installment_amount' => $l->installment_amount,
             'remaining_amount' => $l->remaining_amount,
+            'paid_amount' => max(0, $l->principal_amount - $l->remaining_amount),
             'start_period' => $l->start_period,
+            'end_period' => $endPeriod,
             'reason' => $l->reason,
             'status' => $l->status,
+            'created_at' => $l->created_at?->toISOString(),
             'approver_name' => $l->approver?->name,
             'approved_at' => $l->approved_at?->toISOString(),
+            'paid_installments_count' => $paidInstallmentsCount,
             'installments' => $l->installments->map(fn ($inst) => [
                 'id' => $inst->id,
                 'sequence_no' => $inst->sequence_no,
                 'period_key' => $inst->period_key,
                 'amount' => $inst->amount,
                 'status' => $inst->status,
+                'paid_at' => $inst->paid_at?->toISOString(),
             ])->all(),
         ];
 
         if ($includeEmployee && $l->employee !== null) {
+            $emp = $l->employee;
+            $baseSalary = $emp->currentCompensation?->base_salary;
+
+            $empActiveCount = (int) ($activeStats->active_count ?? 0);
+            $empActiveRemaining = (int) ($activeStats->active_remaining ?? 0);
+            $empActiveInstallment = (int) ($activeStats->active_installment ?? 0);
+
+            if ($l->status === 'active') {
+                $otherActiveCount = max(0, $empActiveCount - 1);
+                $otherActiveRemaining = max(0, $empActiveRemaining - $l->remaining_amount);
+                $totalMonthlyInstallment = max($l->installment_amount, $empActiveInstallment);
+            } elseif ($l->status === 'pending') {
+                $otherActiveCount = $empActiveCount;
+                $otherActiveRemaining = $empActiveRemaining;
+                $totalMonthlyInstallment = $empActiveInstallment + $l->installment_amount;
+            } else {
+                $otherActiveCount = $empActiveCount;
+                $otherActiveRemaining = $empActiveRemaining;
+                $totalMonthlyInstallment = $l->installment_amount;
+            }
+
+            $ratioPct = ($baseSalary !== null && $baseSalary > 0)
+                ? round(($totalMonthlyInstallment / $baseSalary) * 100, 1)
+                : null;
+
+            $lastPeriodEnd = Carbon::createFromFormat('Y-m-d', $endPeriod.'-01')->endOfMonth();
+            $exceedsContract = $emp->contract_end_date !== null
+                && $lastPeriodEnd->greaterThan($emp->contract_end_date);
+
             $payload['employee'] = [
-                'nip' => $l->employee->nip,
-                'full_name' => $l->employee->full_name,
-                'branch_code' => $l->employee->branch?->code,
+                'public_id' => $emp->public_id,
+                'nip' => $emp->nip,
+                'full_name' => $emp->full_name,
+                'branch_code' => $emp->branch?->code,
+                'branch_name' => $emp->branch?->name,
+                'department_name' => $emp->department?->name,
+                'job_position_name' => $emp->jobPosition?->name,
+                'employment_status' => $emp->employment_status,
+                'contract_end_date' => $emp->contract_end_date?->toDateString(),
+            ];
+
+            $payload['finance_check'] = [
+                'base_salary' => $baseSalary,
+                'other_active_loans_count' => $otherActiveCount,
+                'other_active_remaining' => $otherActiveRemaining,
+                'total_monthly_installment' => $totalMonthlyInstallment,
+                'installment_ratio_pct' => $ratioPct,
+                'is_high_ratio' => $ratioPct !== null && $ratioPct > 30,
+                'exceeds_contract' => $exceedsContract,
             ];
         }
 

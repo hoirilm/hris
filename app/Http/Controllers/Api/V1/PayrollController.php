@@ -98,7 +98,7 @@ class PayrollController extends Controller
         }
 
         $loans = EmployeeLoan::query()
-            ->with('installments')
+            ->with(['installments', 'approver:id,name'])
             ->where('employee_id', $employee->id)
             ->orderByDesc('id')
             ->get()
@@ -112,6 +112,8 @@ class PayrollController extends Controller
                 'start_period' => $l->start_period,
                 'reason' => $l->reason,
                 'status' => $l->status,
+                'approver_name' => $l->approver?->name,
+                'approved_at' => $l->approved_at?->toISOString(),
                 'installments' => $l->installments->map(fn ($i) => [
                     'sequence_no' => $i->sequence_no,
                     'period_key' => $i->period_key,

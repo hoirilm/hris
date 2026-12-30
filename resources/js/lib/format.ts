@@ -90,6 +90,18 @@ export const approvalStatusLabel: Record<string, string> = {
     cancelled: 'Dibatalkan',
 };
 
+export function formatPeriodId(periodKey: string | null | undefined): string {
+    if (!periodKey || !/^\d{4}-\d{2}$/.test(periodKey)) {
+        return periodKey ?? '-';
+    }
+    const [year, month] = periodKey.split('-').map(Number);
+    const d = new Date(year, month - 1, 1);
+    return new Intl.DateTimeFormat('id-ID', {
+        month: 'short',
+        year: 'numeric',
+    }).format(d);
+}
+
 export function formatMinutes(minutes: number | null | undefined): string {
     if (!minutes || minutes <= 0) {
         return '-';

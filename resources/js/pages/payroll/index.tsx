@@ -2,7 +2,6 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     Banknote,
     Calculator,
-    Check,
     Download,
     FileText,
     Lock,
@@ -48,7 +47,14 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
-import { formatDateId, formatRupiah } from '@/lib/format';
+import { formatDateId, formatPeriodId, formatRupiah } from '@/lib/format';
+import {
+    LoanManagementPanel,
+    loanStatusLabel,
+    loanStatusVariant,
+    type LoanRow,
+    type LoanStats,
+} from './loan-management-panel';
 
 type PayslipRow = {
     public_id: string;
@@ -60,28 +66,6 @@ type PayslipRow = {
     total_deductions: number;
     take_home_pay: number;
     status: string;
-};
-
-type LoanRow = {
-    id: number;
-    loan_type: 'kasbon' | 'loan';
-    principal_amount: number;
-    tenor_months: number;
-    installment_amount: number;
-    remaining_amount: number;
-    start_period: string;
-    reason: string;
-    status: string;
-    approver_name: string | null;
-    approved_at: string | null;
-    employee?: { nip: string; full_name: string; branch_code: string | null };
-    installments: Array<{
-        id: number;
-        sequence_no: number;
-        period_key: string;
-        amount: number;
-        status: string;
-    }>;
 };
 
 type RunSummary = {
@@ -136,6 +120,7 @@ type Props = {
     } | null;
     selectedRunItems: RunItemRow[];
     allLoans: LoanRow[];
+    loanStats: LoanStats | null;
     setting: {
         payday_day: number;
         attendance_cutoff_day: number;
@@ -168,23 +153,6 @@ const runStatusVariant = (
             return 'info';
         case 'review':
             return 'warning';
-        default:
-            return 'outline';
-    }
-};
-
-const loanStatusVariant = (
-    status: string,
-): 'success' | 'warning' | 'info' | 'destructive' | 'outline' => {
-    switch (status) {
-        case 'paid_off':
-            return 'success';
-        case 'active':
-            return 'info';
-        case 'pending':
-            return 'warning';
-        case 'rejected':
-            return 'destructive';
         default:
             return 'outline';
     }
@@ -956,7 +924,9 @@ export default function PayrollIndex(props: Props) {
                                                                     l.status,
                                                                 )}
                                                             >
-                                                                {l.status}
+                                                                {loanStatusLabel[
+                                                                    l.status
+                                                                ] ?? l.status}
                                                             </Badge>
                                                         </div>
                                                         {l.status ===
@@ -989,8 +959,10 @@ export default function PayrollIndex(props: Props) {
                                                             l.installment_amount,
                                                         )}
                                                         /bln mulai{' '}
-                                                        {l.start_period} ·{' '}
-                                                        {l.reason}
+                                                        {formatPeriodId(
+                                                            l.start_period,
+                                                        )}{' '}
+                                                        · {l.reason}
                                                     </div>
                                                     {l.status === 'pending' ? (
                                                         <p className="text-[11px] text-muted-foreground">
@@ -1020,122 +992,10 @@ export default function PayrollIndex(props: Props) {
 
                 {/* TAB: Kelola Kasbon (Finance) */}
                 {props.activeTab === 'kelola_kasbon' && props.canFinance && (
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="text-base">
-                                Manajemen Kasbon & Pinjaman Karyawan
-                            </CardTitle>
-                            <CardDescription>
-                                Persetujuan otomatis membuat jadwal cicilan
-                                bulanan
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            {props.allLoans.length === 0 ? (
-                                <EmptyState
-                                    icon={Banknote}
-                                    title="Belum ada pengajuan kasbon"
-                                    description="Semua pengajuan kasbon karyawan akan muncul di sini."
-                                />
-                            ) : (
-                                <div className="divide-y divide-border/70">
-                                    {props.allLoans.map((l) => (
-                                        <div
-                                            key={l.id}
-                                            className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm"
-                                        >
-                                            <div className="space-y-0.5">
-                                                <div className="flex flex-wrap items-center gap-2 font-semibold">
-                                                    {l.employee?.full_name}
-                                                    <Badge variant="outline">
-                                                        {
-                                                            l.employee
-                                                                ?.branch_code
-                                                        }
-                                                    </Badge>
-                                                    <Badge
-                                                        variant={loanStatusVariant(
-                                                            l.status,
-                                                        )}
-                                                    >
-                                                        {l.status}
-                                                    </Badge>
-                                                </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    Pokok{' '}
-                                                    {formatRupiah(
-                                                        l.principal_amount,
-                                                    )}{' '}
-                                                    · Sisa{' '}
-                                                    {formatRupiah(
-                                                        l.remaining_amount,
-                                                    )}{' '}
-                                                    · {l.tenor_months}×{' '}
-                                                    {formatRupiah(
-                                                        l.installment_amount,
-                                                    )}{' '}
-                                                    (mulai {l.start_period}) ·{' '}
-                                                    {l.reason}
-                                                </div>
-                                                {l.status === 'pending' ? (
-                                                    <p className="text-[11px] text-muted-foreground">
-                                                        Menunggu persetujuan Tim
-                                                        Finance
-                                                    </p>
-                                                ) : l.approver_name ? (
-                                                    <p
-                                                        className={`text-[11px] ${l.status === 'rejected' ? 'text-rose-600 dark:text-rose-300' : 'text-muted-foreground'}`}
-                                                    >
-                                                        {l.status === 'rejected'
-                                                            ? 'Ditolak oleh'
-                                                            : 'Disetujui oleh'}
-                                                        : {l.approver_name}{' '}
-                                                        (Finance)
-                                                    </p>
-                                                ) : null}
-                                            </div>
-                                            {l.status === 'pending' && (
-                                                <div className="flex gap-2">
-                                                    <Button
-                                                        size="sm"
-                                                        onClick={() =>
-                                                            router.post(
-                                                                `/payroll/kasbon/${l.id}/setujui`,
-                                                                {},
-                                                                {
-                                                                    preserveScroll: true,
-                                                                },
-                                                            )
-                                                        }
-                                                    >
-                                                        <Check className="size-3.5" />
-                                                        Setujui
-                                                    </Button>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="text-destructive"
-                                                        onClick={() =>
-                                                            router.post(
-                                                                `/payroll/kasbon/${l.id}/tolak`,
-                                                                {},
-                                                                {
-                                                                    preserveScroll: true,
-                                                                },
-                                                            )
-                                                        }
-                                                    >
-                                                        <X className="size-3.5" />
-                                                        Tolak
-                                                    </Button>
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </CardContent>
-                    </Card>
+                    <LoanManagementPanel
+                        loans={props.allLoans}
+                        stats={props.loanStats}
+                    />
                 )}
 
                 {/* TAB: Pengaturan Payroll */}
