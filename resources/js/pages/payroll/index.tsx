@@ -4,8 +4,9 @@ import {
     Banknote,
     BarChart3,
     Calculator,
-    CheckCircle2,
+    Check,
     ChevronDown,
+    Clock,
     Download,
     FileSpreadsheet,
     FileText,
@@ -745,12 +746,18 @@ export default function PayrollIndex(props: Props) {
                                                                 ] ?? r.status}
                                                             </Badge>
                                                         </div>
-                                                        <div className="mt-3 flex items-baseline justify-between">
-                                                            <span className="text-lg font-semibold tabular-nums">
-                                                                {formatRupiah(
-                                                                    r.total_thp,
-                                                                )}
-                                                            </span>
+                                                        <div className="mt-3 flex items-end justify-between">
+                                                            <div>
+                                                                <div className="text-[10.5px] font-medium tracking-wide text-muted-foreground uppercase">
+                                                                    Total THP
+                                                                    (Ditransfer)
+                                                                </div>
+                                                                <span className="text-lg font-semibold tabular-nums">
+                                                                    {formatRupiah(
+                                                                        r.total_thp,
+                                                                    )}
+                                                                </span>
+                                                            </div>
                                                             <span className="text-xs text-muted-foreground">
                                                                 {r.items_count}{' '}
                                                                 orang
@@ -774,22 +781,6 @@ export default function PayrollIndex(props: Props) {
                                                             props.selectedRun
                                                                 .label
                                                         }
-                                                        <Badge
-                                                            variant={runStatusVariant(
-                                                                props
-                                                                    .selectedRun
-                                                                    .status,
-                                                            )}
-                                                        >
-                                                            {runStatusLabel[
-                                                                props
-                                                                    .selectedRun
-                                                                    .status
-                                                            ] ??
-                                                                props
-                                                                    .selectedRun
-                                                                    .status}
-                                                        </Badge>
                                                         {props.selectedRun
                                                             .is_tax_reconcile && (
                                                             <Badge variant="warning">
@@ -1054,95 +1045,174 @@ export default function PayrollIndex(props: Props) {
                                             </div>
 
                                             {/* Approval Flow Stepper */}
-                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-muted/25 px-3.5 py-2.5 text-xs">
+                                            <ol
+                                                aria-label="Alur persetujuan payroll"
+                                                className="grid grid-cols-2 gap-y-3 rounded-xl border border-border/80 bg-muted/20 px-2 py-2.5 sm:grid-cols-4"
+                                            >
                                                 {[
                                                     {
                                                         key: 'draft',
-                                                        label: '1. Draft',
-                                                        actor: props.selectedRun
-                                                            .creator_name,
-                                                        done: [
-                                                            'review',
-                                                            'finalized',
-                                                            'paid',
-                                                        ].includes(
-                                                            props.selectedRun
-                                                                .status,
-                                                        ),
-                                                        active:
+                                                        label: 'Draft & Hitung',
+                                                        sub: props.selectedRun
+                                                            .creator_name
+                                                            ? `Dibuat: ${props.selectedRun.creator_name}`
+                                                            : 'Menunggu perhitungan',
+                                                        state:
                                                             props.selectedRun
                                                                 .status ===
-                                                            'draft',
+                                                            'draft'
+                                                                ? 'active'
+                                                                : 'done',
                                                     },
                                                     {
                                                         key: 'review',
-                                                        label: '2. Menunggu Approval',
-                                                        actor: props.selectedRun
-                                                            .submitted_by_name,
-                                                        done: [
-                                                            'finalized',
-                                                            'paid',
-                                                        ].includes(
-                                                            props.selectedRun
-                                                                .status,
-                                                        ),
-                                                        active:
+                                                        label: 'Review & Approval',
+                                                        sub: props.selectedRun
+                                                            .submitted_by_name
+                                                            ? `Diajukan: ${props.selectedRun.submitted_by_name}`
+                                                            : props.selectedRun
+                                                                    .status ===
+                                                                'review'
+                                                              ? 'Menunggu keputusan'
+                                                              : 'Belum diajukan',
+                                                        state:
                                                             props.selectedRun
                                                                 .status ===
-                                                            'review',
+                                                            'review'
+                                                                ? 'waiting'
+                                                                : [
+                                                                        'finalized',
+                                                                        'paid',
+                                                                    ].includes(
+                                                                        props
+                                                                            .selectedRun
+                                                                            .status,
+                                                                    )
+                                                                  ? 'done'
+                                                                  : 'upcoming',
                                                     },
                                                     {
                                                         key: 'finalized',
-                                                        label: '3. Disetujui & Terkunci',
-                                                        actor: props.selectedRun
-                                                            .approved_by_name,
-                                                        done:
+                                                        label: 'Disetujui & Kunci',
+                                                        sub: props.selectedRun
+                                                            .approved_by_name
+                                                            ? `Oleh: ${props.selectedRun.approved_by_name}`
+                                                            : props.selectedRun
+                                                                    .status ===
+                                                                'finalized'
+                                                              ? 'Siap dibayarkan'
+                                                              : 'Belum dikunci',
+                                                        state:
                                                             props.selectedRun
                                                                 .status ===
-                                                            'paid',
-                                                        active:
-                                                            props.selectedRun
-                                                                .status ===
-                                                            'finalized',
+                                                            'finalized'
+                                                                ? 'active'
+                                                                : props
+                                                                        .selectedRun
+                                                                        .status ===
+                                                                    'paid'
+                                                                  ? 'done'
+                                                                  : 'upcoming',
                                                     },
                                                     {
                                                         key: 'paid',
-                                                        label: '4. Dibayar',
-                                                        actor: null,
-                                                        done: false,
-                                                        active:
+                                                        label: 'Dibayar',
+                                                        sub:
                                                             props.selectedRun
                                                                 .status ===
-                                                            'paid',
+                                                            'paid'
+                                                                ? 'Slip gaji telah rilis'
+                                                                : 'Menunggu transfer bank',
+                                                        state:
+                                                            props.selectedRun
+                                                                .status ===
+                                                            'paid'
+                                                                ? 'done'
+                                                                : 'upcoming',
                                                     },
-                                                ].map((step) => (
-                                                    <div
-                                                        key={step.key}
-                                                        className={`flex items-center gap-1.5 ${
-                                                            step.done
-                                                                ? 'text-emerald-600 dark:text-emerald-400'
-                                                                : step.active
-                                                                  ? 'font-semibold text-foreground'
-                                                                  : 'text-muted-foreground'
-                                                        }`}
-                                                    >
-                                                        <CheckCircle2
-                                                            className={`size-3.5 ${
-                                                                step.done ||
-                                                                step.active
-                                                                    ? 'opacity-100'
-                                                                    : 'opacity-40'
-                                                            }`}
-                                                        />
-                                                        <span>
-                                                            {step.label}
-                                                            {step.actor
-                                                                ? ` (${step.actor})`
-                                                                : ''}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
+                                                ].map((step, idx, arr) => {
+                                                    const isDone =
+                                                        step.state === 'done';
+                                                    const isWaiting =
+                                                        step.state ===
+                                                        'waiting';
+                                                    const isActive =
+                                                        step.state === 'active';
+                                                    const prevDone =
+                                                        idx > 0 &&
+                                                        arr[idx - 1].state ===
+                                                            'done';
+                                                    return (
+                                                        <li
+                                                            key={step.key}
+                                                            className="flex flex-col items-center gap-1.5 text-center"
+                                                        >
+                                                            <div className="flex w-full items-center">
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className={`hidden h-0.5 flex-1 sm:block ${
+                                                                        idx ===
+                                                                        0
+                                                                            ? 'bg-transparent'
+                                                                            : prevDone
+                                                                              ? 'bg-emerald-500/70'
+                                                                              : 'bg-border'
+                                                                    }`}
+                                                                />
+                                                                <span
+                                                                    className={`mx-1.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 text-[10px] font-semibold transition-colors ${
+                                                                        isDone
+                                                                            ? 'border-emerald-500 bg-emerald-500 text-white'
+                                                                            : isWaiting
+                                                                              ? 'border-amber-500 bg-amber-500/15 text-amber-500 ring-3 ring-amber-500/15'
+                                                                              : isActive
+                                                                                ? 'border-primary bg-primary/15 text-primary ring-3 ring-primary/15'
+                                                                                : 'border-border bg-card text-muted-foreground'
+                                                                    }`}
+                                                                >
+                                                                    {isDone ? (
+                                                                        <Check className="size-3 stroke-[2.75]" />
+                                                                    ) : isWaiting ? (
+                                                                        <Clock className="size-3" />
+                                                                    ) : (
+                                                                        idx + 1
+                                                                    )}
+                                                                </span>
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className={`hidden h-0.5 flex-1 sm:block ${
+                                                                        idx ===
+                                                                        arr.length -
+                                                                            1
+                                                                            ? 'bg-transparent'
+                                                                            : isDone
+                                                                              ? 'bg-emerald-500/70'
+                                                                              : 'bg-border'
+                                                                    }`}
+                                                                />
+                                                            </div>
+                                                            <div className="min-w-0 px-1">
+                                                                <div
+                                                                    className={`truncate text-[11.5px] leading-tight font-semibold ${
+                                                                        isWaiting
+                                                                            ? 'text-amber-600 dark:text-amber-400'
+                                                                            : isActive
+                                                                              ? 'text-primary'
+                                                                              : isDone
+                                                                                ? 'text-foreground'
+                                                                                : 'text-muted-foreground'
+                                                                    }`}
+                                                                >
+                                                                    {step.label}
+                                                                </div>
+                                                                <div className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
+                                                                    {step.sub}
+                                                                </div>
+                                                            </div>
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ol>
 
                                             {props.selectedRun
                                                 .rejection_reason && (
