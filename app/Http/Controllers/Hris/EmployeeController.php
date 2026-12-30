@@ -601,6 +601,7 @@ class EmployeeController extends Controller
                 'contract_end_date' => $canViewPrivate ? $employee->contract_end_date?->toDateString() : null,
                 'resign_date' => $canViewPrivate ? $employee->resign_date?->toDateString() : null,
                 'ptkp_status' => $canViewPrivate ? $employee->ptkp_status : null,
+                'tax_method' => $canViewPrivate ? ($employee->tax_method ?? 'gross') : null,
                 'bpjs_kes_active' => $canViewPrivate ? $employee->bpjs_kes_active : null,
                 'bpjs_kes_number' => $canViewPrivate ? $employee->bpjs_kes_number : null,
                 'bpjs_kes_faskes' => $canViewPrivate ? $employee->bpjs_kes_faskes : null,
@@ -944,6 +945,7 @@ class EmployeeController extends Controller
 
         $data = $request->validate([
             'ptkp_status' => ['required', Rule::in(['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'])],
+            'tax_method' => ['nullable', Rule::in(['gross', 'gross_up', 'nett'])],
             'npwp_type' => ['nullable', Rule::in(['personal', 'joint', 'none'])],
             'npwp' => ['nullable', 'string', 'max:40'],
             'bank_name' => ['nullable', 'string', 'max:60'],
@@ -965,6 +967,7 @@ class EmployeeController extends Controller
 
         $payload = [
             'ptkp_status' => $data['ptkp_status'],
+            'tax_method' => $data['tax_method'] ?? 'gross',
             'npwp_type' => $data['npwp_type'] ?? null,
             'bank_name' => $data['bank_name'] ?? null,
             'bank_branch' => $data['bank_branch'] ?? null,

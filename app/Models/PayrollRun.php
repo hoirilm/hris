@@ -30,12 +30,15 @@ use Illuminate\Support\Str;
  * @property int|null $approved_by
  * @property Carbon|null $approved_at
  * @property string|null $rejection_reason
+ * @property string|null $payment_reference
+ * @property string|null $payment_notes
  */
 #[Fillable([
     'public_id', 'company_id', 'period_key', 'run_type', 'label',
     'cutoff_start_date', 'cutoff_end_date', 'pay_date', 'status',
     'is_tax_reconcile', 'finalized_by', 'finalized_at', 'paid_at', 'created_by',
     'submitted_by', 'submitted_at', 'approved_by', 'approved_at', 'rejection_reason',
+    'payment_reference', 'payment_notes',
 ])]
 class PayrollRun extends Model
 {

@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Mail\PayslipReleasedMail;
 use App\Models\AttendanceRecord;
 use App\Models\Employee;
 use App\Models\EmployeeCompensation;
 use App\Models\EmployeeLoan;
+use App\Models\LeaveRequest;
 use App\Models\LoanInstallment;
 use App\Models\OvertimeRequest;
 use App\Models\PayrollItem;
@@ -17,6 +19,7 @@ use App\Models\StatutoryRate;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 class PayrollCalculatorService
@@ -104,15 +107,42 @@ class PayrollCalculatorService
                     ->update(['status' => 'scheduled']);
             }
 
-            // Preserve manual bonus lines before regenerating bonus run
+            // Preserve manual adjustment / bonus lines per employee across recalculation
+            $manualLinesByEmp = [];
+            $prevItems = $run->items()->with('lines')->get();
+            foreach ($prevItems as $prevItem) {
+                foreach ($prevItem->lines as $prevLine) {
+                    if (($prevLine->meta['manual'] ?? false) === true) {
+                        $manualLinesByEmp[(int) $prevItem->employee_id][] = [
+                            'line_type' => $prevLine->line_type,
+                            'component_code' => $prevLine->component_code,
+                            'label' => $prevLine->label,
+                            'amount' => $prevLine->amount,
+                            'is_taxable' => $prevLine->is_taxable,
+                            'meta' => $prevLine->meta,
+                        ];
+                    }
+                }
+            }
+
             $run->items()->delete();
 
             $employees = Employee::query()
                 ->where('company_id', $run->company_id)
-                ->where('is_active', true)
                 ->whereDate('join_date', '<=', $cutoffEnd)
+                ->where(function ($q) use ($cutoffStart): void {
+                    $q->where('is_active', true)
+                        ->orWhere(function ($q2) use ($cutoffStart): void {
+                            $q2->whereNotNull('resign_date')
+                                ->whereDate('resign_date', '>=', $cutoffStart);
+                        });
+                })
                 ->orderBy('nip')
                 ->get();
+
+            $periodStartCarbon = Carbon::parse($cutoffStart)->startOfDay();
+            $periodEndCarbon = Carbon::parse($cutoffEnd)->startOfDay();
+            $totalPeriodWeekdays = $this->countWeekdays($periodStartCarbon, $periodEndCarbon);
 
             foreach ($employees as $employee) {
                 $comp = EmployeeCompensation::query()
@@ -126,9 +156,17 @@ class PayrollCalculatorService
                 }
 
                 $setting = $this->getSetting((int) $run->company_id, (int) $employee->branch_id);
-                $baseSalary = (int) $comp->base_salary;
-                $fixedAllowance = (int) $comp->fixed_allowance;
-                $fixedWage = $baseSalary + $fixedAllowance;
+                $fullBaseSalary = (int) $comp->base_salary;
+                $fullFixedAllowance = (int) $comp->fixed_allowance;
+                $fullFixedWage = $fullBaseSalary + $fullFixedAllowance;
+                $bpjsBasis = $fullFixedWage;
+
+                $baseSalary = $fullBaseSalary;
+                $fixedAllowance = $fullFixedAllowance;
+                $fixedWage = $fullFixedWage;
+                $taxMethod = in_array($employee->tax_method, ['gross', 'gross_up', 'nett'], true)
+                    ? $employee->tax_method
+                    : 'gross';
 
                 $lines = [];
                 $totalEarnings = 0;
@@ -145,8 +183,8 @@ class PayrollCalculatorService
                     $payDate = Carbon::parse($payDateStr);
                     $monthsWorked = max(1, (int) $joinDate->diffInMonths($payDate));
                     $thrAmount = $monthsWorked >= 12
-                        ? $fixedWage
-                        : (int) round(($monthsWorked / 12) * $fixedWage);
+                        ? $fullFixedWage
+                        : (int) round(($monthsWorked / 12) * $fullFixedWage);
 
                     $lines[] = [
                         'line_type' => 'earning',
@@ -160,18 +198,38 @@ class PayrollCalculatorService
                     ];
                     $totalEarnings += $thrAmount;
                     $taxableEarnings += $thrAmount;
-                } elseif ($run->run_type === 'bonus') {
-                    // Initialized at 0; Finance adjusts bonus lines manually before finalizing
-                    $lines[] = [
-                        'line_type' => 'earning',
-                        'component_code' => 'bonus',
-                        'label' => 'Bonus / Insentif',
-                        'amount' => 0,
-                        'is_taxable' => true,
-                        'meta' => null,
-                    ];
+                } elseif (in_array($run->run_type, ['bonus', 'correction'], true)) {
+                    // Initialized at 0 only if no manual lines exist yet
+                    if (empty($manualLinesByEmp[(int) $employee->id])) {
+                        $lines[] = [
+                            'line_type' => 'earning',
+                            'component_code' => $run->run_type === 'correction' ? 'correction' : 'bonus',
+                            'label' => $run->run_type === 'correction' ? 'Koreksi / Pembetulan Gaji' : 'Bonus / Insentif',
+                            'amount' => 0,
+                            'is_taxable' => true,
+                            'meta' => null,
+                        ];
+                    }
                 } else {
-                    // Regular monthly payroll
+                    // Regular monthly payroll — check mid-period join/resign proration
+                    $effStart = $employee->join_date->copy()->startOfDay()->greaterThan($periodStartCarbon)
+                        ? $employee->join_date->copy()->startOfDay()
+                        : $periodStartCarbon->copy();
+                    $effEnd = ($employee->resign_date !== null && $employee->resign_date->copy()->startOfDay()->lessThan($periodEndCarbon))
+                        ? $employee->resign_date->copy()->startOfDay()
+                        : $periodEndCarbon->copy();
+                    $activeWeekdays = $effStart->lessThanOrEqualTo($effEnd)
+                        ? $this->countWeekdays($effStart, $effEnd)
+                        : 0;
+                    $isProrated = $totalPeriodWeekdays > 0 && $activeWeekdays < $totalPeriodWeekdays;
+
+                    if ($isProrated) {
+                        $ratio = $activeWeekdays / $totalPeriodWeekdays;
+                        $baseSalary = (int) round($fullBaseSalary * $ratio);
+                        $fixedAllowance = (int) round($fullFixedAllowance * $ratio);
+                        $fixedWage = $baseSalary + $fixedAllowance;
+                    }
+
                     $attendance = AttendanceRecord::query()
                         ->where('employee_id', $employee->id)
                         ->whereBetween('work_date', [$cutoffStart, $cutoffEnd])
@@ -186,10 +244,12 @@ class PayrollCalculatorService
                     $lines[] = [
                         'line_type' => 'earning',
                         'component_code' => 'base_salary',
-                        'label' => 'Gaji Pokok',
+                        'label' => $isProrated
+                            ? "Gaji Pokok (Prorata {$activeWeekdays}/{$totalPeriodWeekdays} hr kerja)"
+                            : 'Gaji Pokok',
                         'amount' => $baseSalary,
                         'is_taxable' => true,
-                        'meta' => null,
+                        'meta' => $isProrated ? ['active_days' => $activeWeekdays, 'total_days' => $totalPeriodWeekdays, 'full_amount' => $fullBaseSalary] : null,
                     ];
                     $totalEarnings += $baseSalary;
                     $taxableEarnings += $baseSalary;
@@ -198,10 +258,12 @@ class PayrollCalculatorService
                         $lines[] = [
                             'line_type' => 'earning',
                             'component_code' => 'fixed_allowance',
-                            'label' => 'Tunjangan Tetap',
+                            'label' => $isProrated
+                                ? "Tunjangan Tetap (Prorata {$activeWeekdays}/{$totalPeriodWeekdays} hr kerja)"
+                                : 'Tunjangan Tetap',
                             'amount' => $fixedAllowance,
                             'is_taxable' => true,
-                            'meta' => null,
+                            'meta' => $isProrated ? ['active_days' => $activeWeekdays, 'total_days' => $totalPeriodWeekdays, 'full_amount' => $fullFixedAllowance] : null,
                         ];
                         $totalEarnings += $fixedAllowance;
                         $taxableEarnings += $fixedAllowance;
@@ -245,7 +307,7 @@ class PayrollCalculatorService
 
                     if ($overtimes->isNotEmpty()) {
                         $divisor = max(1.0, (float) $setting->overtime_hourly_divisor);
-                        $hourlyRate = $fixedWage / $divisor;
+                        $hourlyRate = $fullFixedWage / $divisor;
                         $otTotal = 0;
                         $otMinutes = 0;
 
@@ -274,11 +336,12 @@ class PayrollCalculatorService
                         }
                     }
 
-                    // Approved payroll-settled reimbursements
+                    // Approved payroll-settled reimbursements within cut-off date
                     $payrollReimb = Reimbursement::query()
                         ->where('employee_id', $employee->id)
                         ->where('status', 'approved')
                         ->where('payout_method', 'payroll')
+                        ->whereDate('transaction_date', '<=', $cutoffEnd)
                         ->get();
 
                     foreach ($payrollReimb as $claim) {
@@ -312,7 +375,7 @@ class PayrollCalculatorService
                     // Absent deduction
                     if ($absentDays > 0 && $setting->absent_deduction_mode !== 'none') {
                         $perDay = $setting->absent_deduction_mode === 'prorate_daily'
-                            ? (int) round($fixedWage / max(1, (int) $setting->prorate_divisor))
+                            ? (int) round($fullFixedWage / max(1, (int) $setting->prorate_divisor))
                             : (int) ($setting->late_penalty_config['absent_fixed_amount'] ?? 0);
                         $absentAmt = $absentDays * $perDay;
                         if ($absentAmt > 0) {
@@ -325,6 +388,46 @@ class PayrollCalculatorService
                                 'meta' => ['absent_days' => $absentDays, 'per_day' => $perDay],
                             ];
                             $nonTaxDeductions += $absentAmt;
+                        }
+                    }
+
+                    // Unpaid leave deduction (approved LeaveRequest where leaveType.is_paid = false)
+                    $unpaidLeaves = LeaveRequest::query()
+                        ->where('employee_id', $employee->id)
+                        ->where('status', 'approved')
+                        ->whereDate('start_date', '<=', $cutoffEnd)
+                        ->whereDate('end_date', '>=', $cutoffStart)
+                        ->whereHas('leaveType', fn ($q) => $q->where('is_paid', false))
+                        ->get();
+
+                    $unpaidLeaveDays = 0;
+                    foreach ($unpaidLeaves as $ul) {
+                        $ulStart = $ul->start_date->copy()->startOfDay()->greaterThan($periodStartCarbon)
+                            ? $ul->start_date->copy()->startOfDay()
+                            : $periodStartCarbon->copy();
+                        $ulEnd = $ul->end_date->copy()->startOfDay()->lessThan($periodEndCarbon)
+                            ? $ul->end_date->copy()->startOfDay()
+                            : $periodEndCarbon->copy();
+                        if ($ulStart->lessThanOrEqualTo($ulEnd)) {
+                            $unpaidLeaveDays += $this->countWeekdays($ulStart, $ulEnd);
+                        }
+                    }
+
+                    if ($unpaidLeaveDays > 0 && $setting->absent_deduction_mode !== 'none') {
+                        $perDay = $setting->absent_deduction_mode === 'prorate_daily'
+                            ? (int) round($fullFixedWage / max(1, (int) $setting->prorate_divisor))
+                            : (int) ($setting->late_penalty_config['absent_fixed_amount'] ?? 0);
+                        $unpaidAmt = $unpaidLeaveDays * $perDay;
+                        if ($unpaidAmt > 0) {
+                            $lines[] = [
+                                'line_type' => 'deduction',
+                                'component_code' => 'unpaid_leave',
+                                'label' => "Cuti Tanpa Gaji ({$unpaidLeaveDays} hari)",
+                                'amount' => $unpaidAmt,
+                                'is_taxable' => false,
+                                'meta' => ['unpaid_days' => $unpaidLeaveDays, 'per_day' => $perDay],
+                            ];
+                            $nonTaxDeductions += $unpaidAmt;
                         }
                     }
 
@@ -352,6 +455,19 @@ class PayrollCalculatorService
                     }
                 }
 
+                // Re-apply preserved manual adjustment / bonus lines for this employee
+                foreach ($manualLinesByEmp[(int) $employee->id] ?? [] as $mLine) {
+                    $lines[] = $mLine;
+                    if ($mLine['line_type'] === 'earning') {
+                        $totalEarnings += (int) $mLine['amount'];
+                        if ($mLine['is_taxable']) {
+                            $taxableEarnings += (int) $mLine['amount'];
+                        }
+                    } elseif ($mLine['line_type'] === 'deduction') {
+                        $nonTaxDeductions += (int) $mLine['amount'];
+                    }
+                }
+
                 // BPJS Calculation (only on regular monthly payroll)
                 $bpjsKesCo = 0;
                 $bpjsKesEmp = 0;
@@ -365,7 +481,7 @@ class PayrollCalculatorService
                 if ($run->run_type === 'regular') {
                     if ($employee->bpjs_kes_active && $bpjsKesRate !== null) {
                         $cap = $bpjsKesRate->payload['wage_cap'] ?? null;
-                        $basis = $cap !== null ? min($fixedWage, (int) $cap) : $fixedWage;
+                        $basis = $cap !== null ? min($bpjsBasis, (int) $cap) : $bpjsBasis;
                         $bpjsKesCo = (int) round($basis * (float) ($bpjsKesRate->payload['company_rate'] ?? 0.04));
                         $bpjsKesEmp = (int) round($basis * (float) ($bpjsKesRate->payload['employee_rate'] ?? 0.01));
                         $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_kes_company', 'label' => 'BPJS Kesehatan (Perusahaan 4%)', 'amount' => $bpjsKesCo, 'is_taxable' => true, 'meta' => ['basis' => $basis]];
@@ -373,39 +489,45 @@ class PayrollCalculatorService
                     }
 
                     if ($employee->bpjs_tk_active) {
-                        if ($bpjsJhtRate !== null) {
-                            $bpjsJhtCo = (int) round($fixedWage * (float) ($bpjsJhtRate->payload['company_rate'] ?? 0.037));
-                            $bpjsJhtEmp = (int) round($fixedWage * (float) ($bpjsJhtRate->payload['employee_rate'] ?? 0.02));
+                        if (($employee->bpjs_tk_jht_active ?? true) && $bpjsJhtRate !== null) {
+                            $bpjsJhtCo = (int) round($bpjsBasis * (float) ($bpjsJhtRate->payload['company_rate'] ?? 0.037));
+                            $bpjsJhtEmp = (int) round($bpjsBasis * (float) ($bpjsJhtRate->payload['employee_rate'] ?? 0.02));
                             $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jht_company', 'label' => 'BPJS JHT (Perusahaan 3,7%)', 'amount' => $bpjsJhtCo, 'is_taxable' => false, 'meta' => null];
                             $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_jht_employee', 'label' => 'BPJS JHT (Karyawan 2%)', 'amount' => $bpjsJhtEmp, 'is_taxable' => false, 'meta' => null];
                         }
-                        if ($bpjsJpRate !== null) {
+                        if (($employee->bpjs_tk_jp_active ?? true) && $bpjsJpRate !== null) {
                             $jpCap = $bpjsJpRate->payload['wage_cap'] ?? null;
-                            $jpBasis = $jpCap !== null ? min($fixedWage, (int) $jpCap) : $fixedWage;
+                            $jpBasis = $jpCap !== null ? min($bpjsBasis, (int) $jpCap) : $bpjsBasis;
                             $bpjsJpCo = (int) round($jpBasis * (float) ($bpjsJpRate->payload['company_rate'] ?? 0.02));
                             $bpjsJpEmp = (int) round($jpBasis * (float) ($bpjsJpRate->payload['employee_rate'] ?? 0.01));
                             $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jp_company', 'label' => 'BPJS JP (Perusahaan 2%)', 'amount' => $bpjsJpCo, 'is_taxable' => false, 'meta' => ['basis' => $jpBasis, 'cap' => $jpCap]];
                             $lines[] = ['line_type' => 'deduction', 'component_code' => 'bpjs_jp_employee', 'label' => 'BPJS JP (Karyawan 1%)', 'amount' => $bpjsJpEmp, 'is_taxable' => false, 'meta' => ['basis' => $jpBasis, 'cap' => $jpCap]];
                         }
-                        $jkkRate = (float) $setting->jkk_rate;
-                        $bpjsJkkCo = (int) round($fixedWage * $jkkRate);
-                        $bpjsJkmCo = (int) round($fixedWage * (float) ($bpjsJkmRate?->payload['company_rate'] ?? 0.003));
-                        $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkk_company', 'label' => 'BPJS JKK ('.($jkkRate * 100).'%)', 'amount' => $bpjsJkkCo, 'is_taxable' => true, 'meta' => null];
-                        $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkm_company', 'label' => 'BPJS JKM (0,3%)', 'amount' => $bpjsJkmCo, 'is_taxable' => true, 'meta' => null];
+                        if ($employee->bpjs_tk_jkk_active ?? true) {
+                            $jkkRate = (float) $setting->jkk_rate;
+                            $bpjsJkkCo = (int) round($bpjsBasis * $jkkRate);
+                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkk_company', 'label' => 'BPJS JKK ('.($jkkRate * 100).'%)', 'amount' => $bpjsJkkCo, 'is_taxable' => true, 'meta' => null];
+                        }
+                        if ($employee->bpjs_tk_jkm_active ?? true) {
+                            $bpjsJkmCo = (int) round($bpjsBasis * (float) ($bpjsJkmRate?->payload['company_rate'] ?? 0.003));
+                            $lines[] = ['line_type' => 'benefit', 'component_code' => 'bpjs_jkm_company', 'label' => 'BPJS JKM (0,3%)', 'amount' => $bpjsJkmCo, 'is_taxable' => true, 'meta' => null];
+                        }
                     }
                 }
 
                 // PPh 21 Gross Taxable (PMK 168/2023)
-                $grossTaxable = $taxableEarnings + $bpjsKesCo + $bpjsJkkCo + $bpjsJkmCo;
+                $baseGrossTaxable = $taxableEarnings + $bpjsKesCo + $bpjsJkkCo + $bpjsJkmCo;
+                $grossTaxable = $baseGrossTaxable;
                 $ptkpStatus = $employee->ptkp_status ?: 'TK/0';
                 $ptkpEntry = $ptkpTable?->payload[$ptkpStatus] ?? ['annual' => 54000000, 'ter_category' => 'A'];
                 $terCategory = (string) ($ptkpEntry['ter_category'] ?? 'A');
                 $ptkpAnnual = (int) ($ptkpEntry['annual'] ?? 54000000);
                 $terRate = null;
                 $pph21 = 0;
+                $pph21Allowance = 0;
 
                 if ($run->is_tax_reconcile && $run->run_type === 'regular') {
-                    // December Pasal 17 annual reconciliation
+                    // December Pasal 17 annual reconciliation with proportional Biaya Jabatan (PMK 168/2023)
                     $yearPrefix = substr($run->period_key, 0, 4).'-';
                     $priorItems = PayrollItem::query()
                         ->where('employee_id', $employee->id)
@@ -416,9 +538,10 @@ class PayrollCalculatorService
                             ->whereIn('status', ['finalized', 'paid']))
                         ->get();
 
-                    $monthsCount = min(12, max(1, $priorItems->count() + 1));
+                    $workedMonths = $this->calculateWorkedMonthsInYear($employee, (int) substr($run->period_key, 0, 4), $periodEndCarbon);
+                    $maxBiayaJabatan = 500000 * $workedMonths;
                     $annualGross = (int) $priorItems->sum('gross_taxable') + $grossTaxable;
-                    $biayaJabatan = (int) min(6000000, round($annualGross * 0.05));
+                    $biayaJabatan = (int) min($maxBiayaJabatan, round($annualGross * 0.05));
                     $annualPension = (int) $priorItems->sum('bpjs_jht_employee') + (int) $priorItems->sum('bpjs_jp_employee') + $bpjsJhtEmp + $bpjsJpEmp;
                     $netto = max(0, $annualGross - $biayaJabatan - $annualPension);
                     $pkp = (int) (floor(max(0, $netto - $ptkpAnnual) / 1000) * 1000);
@@ -427,43 +550,74 @@ class PayrollCalculatorService
                     $pph21 = $annualTax - $priorTax;
 
                     $lines[] = [
-                        'line_type' => 'deduction',
-                        'component_code' => 'pph21',
-                        'label' => $pph21 < 0 ? 'PPh 21 Rekonsiliasi Des (Lebih Bayar)' : 'PPh 21 Rekonsiliasi Desember (Pasal 17)',
+                        'line_type' => $taxMethod === 'nett' ? 'benefit' : 'deduction',
+                        'component_code' => $taxMethod === 'nett' ? 'pph21_company' : 'pph21',
+                        'label' => $pph21 < 0
+                            ? 'PPh 21 Rekonsiliasi Des (Lebih Bayar)'
+                            : ($taxMethod === 'nett' ? 'PPh 21 Ditanggung Perusahaan (Pasal 17)' : 'PPh 21 Rekonsiliasi Desember (Pasal 17)'),
                         'amount' => $pph21,
                         'is_taxable' => false,
                         'meta' => [
                             'reconcile' => true,
-                            'months' => $monthsCount,
+                            'months' => $workedMonths,
                             'annual_gross' => $annualGross,
                             'biaya_jabatan' => $biayaJabatan,
+                            'max_biaya_jabatan' => $maxBiayaJabatan,
                             'pkp' => $pkp,
                             'annual_tax' => $annualTax,
                             'prior_tax' => $priorTax,
+                            'tax_method' => $taxMethod,
                         ],
                     ];
                 } else {
-                    $terRate = $this->lookupTerRate($grossTaxable, $terTables[$terCategory] ?? null);
-                    $pph21 = (int) round($grossTaxable * $terRate);
+                    $terTable = $terTables[$terCategory] ?? null;
+                    if ($taxMethod === 'gross_up') {
+                        // Iterative gross-up so Tunjangan PPh 21 covers the tax on (gross + allowance)
+                        $pph21Allowance = $this->solveGrossUpAllowance($baseGrossTaxable, $terTable);
+                        $grossTaxable = $baseGrossTaxable + $pph21Allowance;
+                        $terRate = $this->lookupTerRate($grossTaxable, $terTable);
+                        $pph21 = $pph21Allowance;
+
+                        if ($pph21Allowance > 0) {
+                            $lines[] = [
+                                'line_type' => 'earning',
+                                'component_code' => 'tunjangan_pph21',
+                                'label' => 'Tunjangan PPh 21 (Gross-Up)',
+                                'amount' => $pph21Allowance,
+                                'is_taxable' => true,
+                                'meta' => ['tax_method' => 'gross_up'],
+                            ];
+                            $totalEarnings += $pph21Allowance;
+                        }
+                    } else {
+                        $terRate = $this->lookupTerRate($grossTaxable, $terTable);
+                        $pph21 = (int) round($grossTaxable * $terRate);
+                    }
+
                     $lines[] = [
-                        'line_type' => 'deduction',
-                        'component_code' => 'pph21',
-                        'label' => "PPh 21 TER {$terCategory} (".number_format($terRate * 100, 2, ',', '.').'%)',
+                        'line_type' => $taxMethod === 'nett' ? 'benefit' : 'deduction',
+                        'component_code' => $taxMethod === 'nett' ? 'pph21_company' : 'pph21',
+                        'label' => $taxMethod === 'nett'
+                            ? "PPh 21 Ditanggung Perusahaan (TER {$terCategory} ".number_format($terRate * 100, 2, ',', '.').'%)'
+                            : "PPh 21 TER {$terCategory} (".number_format($terRate * 100, 2, ',', '.').'%)',
                         'amount' => $pph21,
                         'is_taxable' => false,
-                        'meta' => ['ter_category' => $terCategory, 'ter_rate' => $terRate, 'gross_taxable' => $grossTaxable],
+                        'meta' => ['ter_category' => $terCategory, 'ter_rate' => $terRate, 'gross_taxable' => $grossTaxable, 'tax_method' => $taxMethod],
                     ];
                 }
 
-                $totalDeductions = $nonTaxDeductions + $bpjsKesEmp + $bpjsJhtEmp + $bpjsJpEmp + $pph21;
+                $pphDeductedFromEmployee = $taxMethod === 'nett' ? 0 : $pph21;
+                $pphPaidByCompany = $taxMethod === 'nett' ? $pph21 : 0;
+                $totalDeductions = $nonTaxDeductions + $bpjsKesEmp + $bpjsJhtEmp + $bpjsJpEmp + $pphDeductedFromEmployee;
                 $takeHomePay = $totalEarnings - $totalDeductions;
-                $totalCompanyCost = $totalEarnings + $bpjsKesCo + $bpjsJhtCo + $bpjsJpCo + $bpjsJkkCo + $bpjsJkmCo;
+                $totalCompanyCost = $totalEarnings + $bpjsKesCo + $bpjsJhtCo + $bpjsJpCo + $bpjsJkkCo + $bpjsJkmCo + $pphPaidByCompany;
 
                 $item = PayrollItem::query()->create([
                     'payroll_run_id' => $run->id,
                     'employee_id' => $employee->id,
                     'branch_id' => $employee->branch_id,
                     'ptkp_snapshot' => $ptkpStatus,
+                    'tax_method_snapshot' => $taxMethod,
                     'ter_category' => $run->is_tax_reconcile ? null : $terCategory,
                     'ter_rate' => $terRate,
                     'present_days' => $presentDays,
@@ -472,6 +626,7 @@ class PayrollCalculatorService
                     'absent_days' => $absentDays,
                     'total_earnings' => $totalEarnings,
                     'gross_taxable' => $grossTaxable,
+                    'bpjs_basis' => $bpjsBasis,
                     'bpjs_kes_company' => $bpjsKesCo,
                     'bpjs_kes_employee' => $bpjsKesEmp,
                     'bpjs_jht_company' => $bpjsJhtCo,
@@ -481,6 +636,7 @@ class PayrollCalculatorService
                     'bpjs_jkk_company' => $bpjsJkkCo,
                     'bpjs_jkm_company' => $bpjsJkmCo,
                     'pph21_amount' => $pph21,
+                    'pph21_allowance' => $pph21Allowance,
                     'total_deductions' => $totalDeductions,
                     'take_home_pay' => $takeHomePay,
                     'total_company_cost' => $totalCompanyCost,
@@ -540,9 +696,24 @@ class PayrollCalculatorService
         return $run->refresh();
     }
 
+    public function canUserApprovePayroll(User $user, int $companyId): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
+        if (! $user->hasRole('hr_admin')) {
+            return false;
+        }
+
+        $mode = (string) ($this->getSetting($companyId)->late_penalty_config['payroll_approver_mode'] ?? 'hr_or_director');
+
+        return $mode !== 'director_only';
+    }
+
     public function rejectReview(PayrollRun $run, User $actor, string $reason): PayrollRun
     {
-        abort_unless($actor->canApprovePayroll(), 403, 'Hanya Direktur (Super Admin) atau HR Head yang dapat mengembalikan review payroll.');
+        abort_unless($this->canUserApprovePayroll($actor, (int) $run->company_id), 403, 'Anda tidak memiliki akses untuk mengembalikan review payroll sesuai kebijakan perusahaan.');
 
         if ($run->status !== 'review') {
             throw ValidationException::withMessages(['status' => 'Hanya payroll yang sedang menunggu persetujuan yang dapat dikembalikan.']);
@@ -563,7 +734,7 @@ class PayrollCalculatorService
 
     public function finalizeRun(PayrollRun $run, User $actor): PayrollRun
     {
-        abort_unless($actor->canApprovePayroll(), 403, 'Hanya Direktur (Super Admin) atau HR Head yang dapat menyetujui & mengunci payroll.');
+        abort_unless($this->canUserApprovePayroll($actor, (int) $run->company_id), 403, 'Anda tidak memiliki akses untuk menyetujui & mengunci payroll sesuai kebijakan perusahaan.');
 
         if ($run->status !== 'review') {
             throw ValidationException::withMessages(['status' => 'Payroll harus diajukan ke tahap Menunggu Approval (review) terlebih dahulu sebelum disetujui & dikunci.']);
@@ -571,6 +742,11 @@ class PayrollCalculatorService
 
         if ($run->items()->count() === 0) {
             throw ValidationException::withMessages(['status' => 'Jalankan hitung payroll terlebih dahulu sebelum finalisasi.']);
+        }
+
+        $preventSelfApproval = (bool) ($this->getSetting((int) $run->company_id)->late_penalty_config['prevent_self_approval'] ?? false);
+        if ($preventSelfApproval && ((int) $run->created_by === (int) $actor->id || (int) $run->submitted_by === (int) $actor->id)) {
+            abort(403, 'Kebijakan perusahaan melarang pembuat/pengaju payroll menyetujui payroll yang sama (pemisahan tugas).');
         }
 
         return DB::transaction(function () use ($run, $actor): PayrollRun {
@@ -635,18 +811,442 @@ class PayrollCalculatorService
         });
     }
 
-    public function markPaid(PayrollRun $run, User $actor): PayrollRun
-    {
+    public function markPaid(
+        PayrollRun $run,
+        User $actor,
+        ?string $paidAt = null,
+        ?string $paymentReference = null,
+        ?string $paymentNotes = null,
+        bool $sendEmails = false,
+    ): PayrollRun {
         abort_unless($actor->canViewCompensation(), 403);
 
         if ($run->status !== 'finalized') {
             throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus finalized yang dapat ditandai dibayar.']);
         }
 
-        $run->update(['status' => 'paid', 'paid_at' => now()]);
-        AuditLogger::record('payroll.paid', $run, ['status' => 'finalized'], ['status' => 'paid'], null, $actor);
+        $paidTimestamp = $paidAt ? Carbon::parse($paidAt) : now();
+
+        $run->update([
+            'status' => 'paid',
+            'paid_at' => $paidTimestamp,
+            'payment_reference' => $paymentReference ? trim($paymentReference) : null,
+            'payment_notes' => $paymentNotes ? trim($paymentNotes) : null,
+        ]);
+
+        $emailsSent = 0;
+        if ($sendEmails) {
+            $items = $run->items()->with(['payrollRun', 'employee'])->get();
+            foreach ($items as $item) {
+                $email = $item->employee?->work_email;
+                if ($email) {
+                    Mail::to($email)->send(new PayslipReleasedMail($item));
+                    $emailsSent++;
+                }
+            }
+        }
+
+        AuditLogger::record('payroll.paid', $run, ['status' => 'finalized'], [
+            'status' => 'paid',
+            'payment_reference' => $run->payment_reference,
+            'paid_at' => $paidTimestamp->toDateString(),
+            'emails_sent' => $emailsSent,
+        ], $paymentNotes, $actor);
 
         return $run->refresh();
+    }
+
+    /**
+     * Compute default attendance cut-off date range for a given period using company setting.
+     *
+     * @return array{start: string, end: string}
+     */
+    public function defaultCutoffRange(int $companyId, string $periodKey): array
+    {
+        $cutoffDay = max(1, min(31, (int) $this->getSetting($companyId)->attendance_cutoff_day));
+        $monthStart = Carbon::createFromFormat('Y-m-d', $periodKey.'-01')->startOfMonth();
+
+        if ($cutoffDay >= 28) {
+            return [
+                'start' => $monthStart->toDateString(),
+                'end' => $monthStart->copy()->endOfMonth()->toDateString(),
+            ];
+        }
+
+        $prevMonth = $monthStart->copy()->subMonthNoOverflow();
+        $startDay = min($cutoffDay + 1, $prevMonth->daysInMonth);
+        $endDay = min($cutoffDay, $monthStart->daysInMonth);
+
+        return [
+            'start' => $prevMonth->copy()->day($startDay)->toDateString(),
+            'end' => $monthStart->copy()->day($endDay)->toDateString(),
+        ];
+    }
+
+    public function deleteDraftRun(PayrollRun $run, User $actor): void
+    {
+        abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat menghapus draft payroll.');
+
+        if ($run->status !== 'draft') {
+            throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus Draft yang dapat dihapus.']);
+        }
+
+        DB::transaction(function () use ($run, $actor): void {
+            $instIds = PayrollItemLine::query()
+                ->whereIn('payroll_item_id', $run->items()->pluck('id'))
+                ->whereNotNull('loan_installment_id')
+                ->pluck('loan_installment_id');
+
+            if ($instIds->isNotEmpty()) {
+                LoanInstallment::query()
+                    ->whereIn('id', $instIds)
+                    ->where('status', 'deducted')
+                    ->update(['status' => 'scheduled']);
+            }
+
+            AuditLogger::record('payroll.draft_deleted', $run, [
+                'period_key' => $run->period_key,
+                'label' => $run->label,
+                'run_type' => $run->run_type,
+            ], null, null, $actor);
+
+            $run->delete();
+        });
+    }
+
+    /**
+     * Add a manual adjustment / bonus line on a draft payroll item and immediately recalculate totals & PPh 21.
+     *
+     * @param  array{line_type: string, label: string, amount: int, is_taxable: bool}  $data
+     */
+    public function addManualLine(PayrollItem $item, array $data, User $actor): PayrollItem
+    {
+        abort_unless($actor->canViewCompensation(), 403);
+        /** @var PayrollRun $run */
+        $run = $item->payrollRun()->firstOrFail();
+
+        if ($run->status !== 'draft') {
+            throw ValidationException::withMessages(['status' => 'Penyesuaian manual hanya dapat dilakukan saat payroll berstatus Draft.']);
+        }
+
+        return DB::transaction(function () use ($item, $run, $data, $actor): PayrollItem {
+            if (in_array($run->run_type, ['bonus', 'correction'], true)) {
+                // Remove placeholder Rp 0 row once Finance adds a real adjustment
+                $item->lines()->whereIn('component_code', ['bonus', 'correction'])->where('amount', 0)->delete();
+            }
+
+            $code = $data['line_type'] === 'earning'
+                ? ($run->run_type === 'bonus' ? 'bonus' : 'adjustment_earning')
+                : 'adjustment_deduction';
+
+            $item->lines()->create([
+                'line_type' => $data['line_type'],
+                'component_code' => $code,
+                'label' => trim($data['label']),
+                'amount' => (int) $data['amount'],
+                'is_taxable' => $data['line_type'] === 'earning' ? (bool) $data['is_taxable'] : false,
+                'meta' => ['manual' => true, 'added_by' => $actor->id],
+            ]);
+
+            $this->recalculateSingleItem($item, $run);
+
+            AuditLogger::record('payroll.adjustment_added', $item, null, [
+                'period_key' => $run->period_key,
+                'line_type' => $data['line_type'],
+                'label' => $data['label'],
+                'amount' => (int) $data['amount'],
+            ], null, $actor);
+
+            return $item->refresh();
+        });
+    }
+
+    public function removeManualLine(PayrollItem $item, PayrollItemLine $line, User $actor): PayrollItem
+    {
+        abort_unless($actor->canViewCompensation(), 403);
+        /** @var PayrollRun $run */
+        $run = $item->payrollRun()->firstOrFail();
+
+        if ($run->status !== 'draft') {
+            throw ValidationException::withMessages(['status' => 'Penyesuaian manual hanya dapat dihapus saat payroll berstatus Draft.']);
+        }
+
+        abort_unless(
+            (int) $line->payroll_item_id === (int) $item->id && (($line->meta['manual'] ?? false) === true),
+            403,
+            'Hanya komponen penyesuaian manual yang dapat dihapus.'
+        );
+
+        return DB::transaction(function () use ($item, $run, $line, $actor): PayrollItem {
+            $old = ['label' => $line->label, 'amount' => $line->amount, 'line_type' => $line->line_type];
+            $line->delete();
+            $this->recalculateSingleItem($item, $run);
+
+            AuditLogger::record('payroll.adjustment_removed', $item, $old, null, null, $actor);
+
+            return $item->refresh();
+        });
+    }
+
+    private function recalculateSingleItem(PayrollItem $item, PayrollRun $run): void
+    {
+        $item->load(['lines', 'employee']);
+        $employee = $item->employee;
+        if ($employee === null) {
+            return;
+        }
+
+        $taxMethod = in_array($item->tax_method_snapshot ?: $employee->tax_method, ['gross', 'gross_up', 'nett'], true)
+            ? ($item->tax_method_snapshot ?: $employee->tax_method)
+            : 'gross';
+
+        $earningLines = $item->lines->where('line_type', 'earning')->where('component_code', '!=', 'tunjangan_pph21');
+        $deductionLines = $item->lines->where('line_type', 'deduction')->where('component_code', '!=', 'pph21');
+        $benefitLines = $item->lines->where('line_type', 'benefit')->where('component_code', '!=', 'pph21_company');
+
+        $totalEarnings = (int) $earningLines->sum('amount');
+        $taxableEarnings = (int) $earningLines->where('is_taxable', true)->sum('amount');
+        $taxableBenefits = (int) $benefitLines->where('is_taxable', true)->sum('amount');
+        $baseGrossTaxable = $taxableEarnings + $taxableBenefits;
+        $grossTaxable = $baseGrossTaxable;
+
+        $payDateStr = $run->pay_date->toDateString();
+        $ptkpTable = $this->getStatutoryRate('ptkp', $payDateStr);
+        $ptkpStatus = $item->ptkp_snapshot ?: ($employee->ptkp_status ?: 'TK/0');
+        $ptkpEntry = $ptkpTable?->payload[$ptkpStatus] ?? ['annual' => 54000000, 'ter_category' => 'A'];
+        $terCategory = (string) ($ptkpEntry['ter_category'] ?? 'A');
+        $ptkpAnnual = (int) ($ptkpEntry['annual'] ?? 54000000);
+        $terRate = null;
+        $pph21 = 0;
+        $pph21Allowance = 0;
+
+        // Clean existing dynamic tax lines before recreating
+        $item->lines()->whereIn('component_code', ['tunjangan_pph21', 'pph21', 'pph21_company'])->delete();
+
+        if ($run->is_tax_reconcile && $run->run_type === 'regular') {
+            $art17Table = $this->getStatutoryRate('pph21_art17', $payDateStr);
+            $yearPrefix = substr($run->period_key, 0, 4).'-';
+            $priorItems = PayrollItem::query()
+                ->where('employee_id', $employee->id)
+                ->whereHas('payrollRun', fn ($q) => $q
+                    ->where('company_id', $run->company_id)
+                    ->where('period_key', 'like', $yearPrefix.'%')
+                    ->where('id', '!=', $run->id)
+                    ->whereIn('status', ['finalized', 'paid']))
+                ->get();
+
+            $cutoffEnd = $run->cutoff_end_date ?? Carbon::createFromFormat('Y-m-d', $run->period_key.'-01')->endOfMonth();
+            $workedMonths = $this->calculateWorkedMonthsInYear($employee, (int) substr($run->period_key, 0, 4), $cutoffEnd);
+            $maxBiayaJabatan = 500000 * $workedMonths;
+            $annualGross = (int) $priorItems->sum('gross_taxable') + $grossTaxable;
+            $biayaJabatan = (int) min($maxBiayaJabatan, round($annualGross * 0.05));
+            $annualPension = (int) $priorItems->sum('bpjs_jht_employee') + (int) $priorItems->sum('bpjs_jp_employee') + $item->bpjs_jht_employee + $item->bpjs_jp_employee;
+            $netto = max(0, $annualGross - $biayaJabatan - $annualPension);
+            $pkp = (int) (floor(max(0, $netto - $ptkpAnnual) / 1000) * 1000);
+            $annualTax = $this->calculateArt17($pkp, $art17Table);
+            $priorTax = (int) $priorItems->sum('pph21_amount');
+            $pph21 = $annualTax - $priorTax;
+            $pphLabel = $pph21 < 0
+                ? 'PPh 21 Rekonsiliasi Des (Lebih Bayar)'
+                : ($taxMethod === 'nett' ? 'PPh 21 Ditanggung Perusahaan (Pasal 17)' : 'PPh 21 Rekonsiliasi Desember (Pasal 17)');
+        } else {
+            $terTable = $this->getStatutoryRate('pph21_ter_'.strtolower($terCategory), $payDateStr);
+            if ($taxMethod === 'gross_up') {
+                $pph21Allowance = $this->solveGrossUpAllowance($baseGrossTaxable, $terTable);
+                $grossTaxable = $baseGrossTaxable + $pph21Allowance;
+                $terRate = $this->lookupTerRate($grossTaxable, $terTable);
+                $pph21 = $pph21Allowance;
+
+                if ($pph21Allowance > 0) {
+                    $item->lines()->create([
+                        'line_type' => 'earning',
+                        'component_code' => 'tunjangan_pph21',
+                        'label' => 'Tunjangan PPh 21 (Gross-Up)',
+                        'amount' => $pph21Allowance,
+                        'is_taxable' => true,
+                        'meta' => ['tax_method' => 'gross_up'],
+                    ]);
+                    $totalEarnings += $pph21Allowance;
+                }
+            } else {
+                $terRate = $this->lookupTerRate($grossTaxable, $terTable);
+                $pph21 = (int) round($grossTaxable * $terRate);
+            }
+
+            $pphLabel = $taxMethod === 'nett'
+                ? "PPh 21 Ditanggung Perusahaan (TER {$terCategory} ".number_format($terRate * 100, 2, ',', '.').'%)'
+                : "PPh 21 TER {$terCategory} (".number_format($terRate * 100, 2, ',', '.').'%)';
+        }
+
+        $item->lines()->create([
+            'line_type' => $taxMethod === 'nett' ? 'benefit' : 'deduction',
+            'component_code' => $taxMethod === 'nett' ? 'pph21_company' : 'pph21',
+            'label' => $pphLabel,
+            'amount' => $pph21,
+            'is_taxable' => false,
+            'meta' => ['tax_method' => $taxMethod],
+        ]);
+
+        $pphDeducted = $taxMethod === 'nett' ? 0 : $pph21;
+        $pphCompany = $taxMethod === 'nett' ? $pph21 : 0;
+        $totalDeductions = (int) $deductionLines->sum('amount') + $pphDeducted;
+        $totalCompanyCost = $totalEarnings + (int) $benefitLines->sum('amount') + $pphCompany;
+
+        $item->update([
+            'tax_method_snapshot' => $taxMethod,
+            'ter_category' => $run->is_tax_reconcile ? null : $terCategory,
+            'ter_rate' => $terRate,
+            'total_earnings' => $totalEarnings,
+            'gross_taxable' => $grossTaxable,
+            'pph21_amount' => $pph21,
+            'pph21_allowance' => $pph21Allowance,
+            'total_deductions' => $totalDeductions,
+            'take_home_pay' => $totalEarnings - $totalDeductions,
+            'total_company_cost' => $totalCompanyCost,
+        ]);
+    }
+
+    /**
+     * Pre-flight anomaly checks displayed before Finance submits payroll for approval.
+     *
+     * @return list<array{severity: 'error'|'warning', code: string, message: string, employees: list<string>}>
+     */
+    public function buildPreflightChecks(PayrollRun $run): array
+    {
+        $items = $run->items()->with('employee:id,nip,full_name,bank_name,bank_account_encrypted,nik_encrypted,npwp_encrypted')->get();
+        $checks = [];
+
+        $missingBank = $items->filter(fn (PayrollItem $i) => empty($i->employee?->bank_account_encrypted) || empty($i->employee?->bank_name))
+            ->map(fn (PayrollItem $i) => "{$i->employee?->full_name} ({$i->employee?->nip})")->values()->all();
+        if ($missingBank !== []) {
+            $checks[] = [
+                'severity' => 'warning',
+                'code' => 'missing_bank',
+                'message' => count($missingBank).' karyawan belum memiliki data rekening bank lengkap.',
+                'employees' => $missingBank,
+            ];
+        }
+
+        $negativeThp = $items->filter(fn (PayrollItem $i) => $i->take_home_pay < 0)
+            ->map(fn (PayrollItem $i) => "{$i->employee?->full_name} ({$i->employee?->nip})")->values()->all();
+        if ($negativeThp !== []) {
+            $checks[] = [
+                'severity' => 'error',
+                'code' => 'negative_thp',
+                'message' => count($negativeThp).' karyawan memiliki Take Home Pay negatif.',
+                'employees' => $negativeThp,
+            ];
+        }
+
+        $zeroThp = $items->filter(fn (PayrollItem $i) => $i->take_home_pay === 0)
+            ->map(fn (PayrollItem $i) => "{$i->employee?->full_name} ({$i->employee?->nip})")->values()->all();
+        if ($zeroThp !== []) {
+            $checks[] = [
+                'severity' => 'warning',
+                'code' => 'zero_thp',
+                'message' => count($zeroThp).' karyawan memiliki Take Home Pay Rp 0.',
+                'employees' => $zeroThp,
+            ];
+        }
+
+        if ($run->run_type === 'regular') {
+            $missingAttendance = $items->filter(fn (PayrollItem $i) => $i->present_days === 0 && $i->absent_days === 0)
+                ->map(fn (PayrollItem $i) => "{$i->employee?->full_name} ({$i->employee?->nip})")->values()->all();
+            if ($missingAttendance !== []) {
+                $checks[] = [
+                    'severity' => 'warning',
+                    'code' => 'missing_attendance',
+                    'message' => count($missingAttendance).' karyawan tidak memiliki catatan kehadiran pada periode ini.',
+                    'employees' => $missingAttendance,
+                ];
+            }
+
+            if ($run->is_tax_reconcile && ! str_ends_with($run->period_key, '-12')) {
+                $checks[] = [
+                    'severity' => 'error',
+                    'code' => 'non_december_reconcile',
+                    'message' => 'Rekonsiliasi PPh 21 (Pasal 17) aktif pada periode non-Desember — periksa kembali PPh 21 agar tidak negatif.',
+                    'employees' => [],
+                ];
+            }
+        }
+
+        $missingTax = $items->filter(fn (PayrollItem $i) => empty($i->employee?->nik_encrypted) && empty($i->employee?->npwp_encrypted))
+            ->map(fn (PayrollItem $i) => "{$i->employee?->full_name} ({$i->employee?->nip})")->values()->all();
+        if ($missingTax !== []) {
+            $checks[] = [
+                'severity' => 'warning',
+                'code' => 'missing_tax_id',
+                'message' => count($missingTax).' karyawan belum memiliki NIK maupun NPWP untuk pelaporan Coretax.',
+                'employees' => $missingTax,
+            ];
+        }
+
+        return $checks;
+    }
+
+    /**
+     * Month-over-Month variance summary against the previous run of the same type.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function buildVarianceComparison(PayrollRun $run): ?array
+    {
+        $prevRun = PayrollRun::query()
+            ->where('company_id', $run->company_id)
+            ->where('run_type', $run->run_type)
+            ->where('period_key', '<', $run->period_key)
+            ->orderByDesc('period_key')
+            ->first();
+
+        if ($prevRun === null) {
+            return null;
+        }
+
+        $currItems = $run->items()->with('employee:id,nip,full_name')->get()->keyBy('employee_id');
+        $prevItems = $prevRun->items()->with('employee:id,nip,full_name')->get()->keyBy('employee_id');
+
+        $currThp = (int) $currItems->sum('take_home_pay');
+        $prevThp = (int) $prevItems->sum('take_home_pay');
+        $currCost = (int) $currItems->sum('total_company_cost');
+        $prevCost = (int) $prevItems->sum('total_company_cost');
+
+        $newEmps = $currItems->diffKeys($prevItems)->map(fn (PayrollItem $i) => $i->employee?->full_name ?? '-')->values()->all();
+        $removedEmps = $prevItems->diffKeys($currItems)->map(fn (PayrollItem $i) => $i->employee?->full_name ?? '-')->values()->all();
+
+        $swings = [];
+        foreach ($currItems as $empId => $cItem) {
+            $pItem = $prevItems->get($empId);
+            if ($pItem === null || $pItem->take_home_pay <= 0) {
+                continue;
+            }
+            $diff = $cItem->take_home_pay - $pItem->take_home_pay;
+            $pct = round(($diff / $pItem->take_home_pay) * 100, 1);
+            if (abs($pct) >= 10) {
+                $swings[] = [
+                    'name' => $cItem->employee?->full_name ?? '-',
+                    'nip' => $cItem->employee?->nip ?? '-',
+                    'prev_thp' => $pItem->take_home_pay,
+                    'curr_thp' => $cItem->take_home_pay,
+                    'diff' => $diff,
+                    'pct' => $pct,
+                ];
+            }
+        }
+
+        return [
+            'prev_label' => $prevRun->label,
+            'prev_period_key' => $prevRun->period_key,
+            'prev_thp' => $prevThp,
+            'thp_diff' => $currThp - $prevThp,
+            'thp_diff_pct' => $prevThp > 0 ? round((($currThp - $prevThp) / $prevThp) * 100, 1) : null,
+            'prev_cost' => $prevCost,
+            'cost_diff' => $currCost - $prevCost,
+            'cost_diff_pct' => $prevCost > 0 ? round((($currCost - $prevCost) / $prevCost) * 100, 1) : null,
+            'new_employees' => $newEmps,
+            'removed_employees' => $removedEmps,
+            'swings' => $swings,
+        ];
     }
 
     public function reopenRun(PayrollRun $run, User $actor, string $reason): PayrollRun
@@ -761,6 +1361,166 @@ class PayrollCalculatorService
         $last = end($brackets);
 
         return is_array($last) ? (float) ($last['rate'] ?? 0.0) : 0.0;
+    }
+
+    /**
+     * Build annual Form 1721-A1 / BPA1 summary for an employee across finalized/paid runs in a year.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildBupot1721A1(Employee $employee, int $year): array
+    {
+        $items = PayrollItem::query()
+            ->with(['payrollRun', 'lines'])
+            ->where('employee_id', $employee->id)
+            ->whereHas('payrollRun', fn ($q) => $q
+                ->where('company_id', $employee->company_id)
+                ->where('period_key', 'like', "{$year}-%")
+                ->whereIn('status', ['finalized', 'paid']))
+            ->orderBy('id')
+            ->get();
+
+        $asOf = "{$year}-12-31";
+        $ptkpTable = $this->getStatutoryRate('ptkp', $asOf);
+        $art17Table = $this->getStatutoryRate('pph21_art17', $asOf);
+        $ptkpStatus = $employee->ptkp_status ?: 'TK/0';
+        $ptkpAnnual = (int) ($ptkpTable?->payload[$ptkpStatus]['annual'] ?? 54000000);
+
+        $workedMonths = $this->calculateWorkedMonthsInYear($employee, $year, Carbon::create($year, 12, 31));
+        $maxBiayaJabatan = 500000 * $workedMonths;
+
+        $regularEarnings = 0;
+        $bonusAndThr = 0;
+        $bpjsTaxableBenefits = 0;
+        $pph21AllowanceTotal = 0;
+        $annualGrossTaxable = (int) $items->sum('gross_taxable');
+        $annualPension = 0;
+        $pph21Withheld = 0;
+        $monthsCovered = [];
+
+        foreach ($items as $item) {
+            $run = $item->payrollRun;
+            if ($run !== null && $run->run_type === 'regular') {
+                $monthsCovered[$run->period_key] = true;
+            }
+            $annualPension += $item->bpjs_jht_employee + $item->bpjs_jp_employee;
+            $pph21Withheld += $item->pph21_amount;
+            $pph21AllowanceTotal += $item->pph21_allowance;
+            $bpjsTaxableBenefits += $item->bpjs_kes_company + $item->bpjs_jkk_company + $item->bpjs_jkm_company;
+
+            foreach ($item->lines as $line) {
+                if ($line->line_type !== 'earning' || ! $line->is_taxable) {
+                    continue;
+                }
+                if (in_array($line->component_code, ['thr', 'bonus', 'correction'], true)) {
+                    $bonusAndThr += $line->amount;
+                } elseif ($line->component_code !== 'tunjangan_pph21') {
+                    $regularEarnings += $line->amount;
+                }
+            }
+        }
+
+        $biayaJabatan = (int) min($maxBiayaJabatan, round($annualGrossTaxable * 0.05));
+        $totalDeductions = $biayaJabatan + $annualPension;
+        $netIncome = max(0, $annualGrossTaxable - $totalDeductions);
+        $pkp = (int) (floor(max(0, $netIncome - $ptkpAnnual) / 1000) * 1000);
+        $annualTaxDue = $this->calculateArt17($pkp, $art17Table);
+        $taxDiff = $annualTaxDue - $pph21Withheld;
+
+        $firstMonth = $workedMonths > 0 ? max(1, 13 - $workedMonths) : 1;
+        if ($employee->join_date && $employee->join_date->year === $year) {
+            $firstMonth = (int) $employee->join_date->month;
+        }
+        $lastMonth = ($employee->resign_date && $employee->resign_date->year === $year)
+            ? (int) $employee->resign_date->month
+            : 12;
+
+        return [
+            'year' => $year,
+            'period_start_month' => $firstMonth,
+            'period_end_month' => $lastMonth,
+            'worked_months' => $workedMonths,
+            'runs_count' => $items->count(),
+            'regular_months_count' => count($monthsCovered),
+            'ptkp_status' => $ptkpStatus,
+            'ptkp_annual' => $ptkpAnnual,
+            'regular_earnings' => $regularEarnings,
+            'pph21_allowance' => $pph21AllowanceTotal,
+            'bpjs_taxable_benefits' => $bpjsTaxableBenefits,
+            'bonus_and_thr' => $bonusAndThr,
+            'annual_gross_taxable' => $annualGrossTaxable,
+            'biaya_jabatan' => $biayaJabatan,
+            'max_biaya_jabatan' => $maxBiayaJabatan,
+            'annual_pension' => $annualPension,
+            'total_deductions' => $totalDeductions,
+            'net_income' => $netIncome,
+            'pkp' => $pkp,
+            'annual_tax_due' => $annualTaxDue,
+            'pph21_withheld' => $pph21Withheld,
+            'tax_difference' => $taxDiff,
+        ];
+    }
+
+    private function countWeekdays(Carbon $start, Carbon $end): int
+    {
+        if ($start->greaterThan($end)) {
+            return 0;
+        }
+
+        $days = 0;
+        $cursor = $start->copy()->startOfDay();
+        $endDay = $end->copy()->startOfDay();
+        while ($cursor->lessThanOrEqualTo($endDay)) {
+            if (! $cursor->isWeekend()) {
+                $days++;
+            }
+            $cursor->addDay();
+        }
+
+        return $days;
+    }
+
+    private function calculateWorkedMonthsInYear(Employee $employee, int $year, Carbon $asOf): int
+    {
+        $yearStart = Carbon::create($year, 1, 1)->startOfDay();
+        $yearEnd = Carbon::create($year, 12, 31)->startOfDay();
+        $effEnd = $asOf->copy()->startOfDay()->lessThan($yearEnd) ? $asOf->copy()->startOfDay() : $yearEnd;
+
+        $start = ($employee->join_date && $employee->join_date->copy()->startOfDay()->greaterThan($yearStart))
+            ? $employee->join_date->copy()->startOfDay()
+            : $yearStart;
+        $end = ($employee->resign_date && $employee->resign_date->copy()->startOfDay()->lessThan($effEnd))
+            ? $employee->resign_date->copy()->startOfDay()
+            : $effEnd;
+
+        if ($start->greaterThan($end)) {
+            return 1;
+        }
+
+        return max(1, min(12, ($end->month - $start->month) + 1));
+    }
+
+    private function solveGrossUpAllowance(int $baseGross, ?StatutoryRate $terTable): int
+    {
+        if ($baseGross <= 0 || $terTable === null) {
+            return 0;
+        }
+
+        $allowance = 0;
+        for ($i = 0; $i < 15; $i++) {
+            $rate = $this->lookupTerRate($baseGross + $allowance, $terTable);
+            if ($rate >= 1.0) {
+                break;
+            }
+            $nextAllowance = (int) round(($baseGross * $rate) / (1.0 - $rate));
+            if (abs($nextAllowance - $allowance) <= 1) {
+                $allowance = $nextAllowance;
+                break;
+            }
+            $allowance = $nextAllowance;
+        }
+
+        return max(0, $allowance);
     }
 
     private function calculateArt17(int $pkp, ?StatutoryRate $art17Table): int

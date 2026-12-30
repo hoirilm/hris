@@ -23,6 +23,7 @@ export type EmployeeDetail = {
     contract_end_date: string | null;
     resign_date: string | null;
     ptkp_status: string | null;
+    tax_method?: string | null;
     bpjs_kes_active: boolean | null;
     bpjs_kes_number: string | null;
     bpjs_kes_faskes: string | null;

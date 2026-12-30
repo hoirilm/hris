@@ -3,10 +3,15 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Employee;
 use App\Models\EmployeeLoan;
+use App\Models\LoanInstallment;
 use App\Models\PayrollItem;
+use App\Models\PayrollItemLine;
 use App\Models\PayrollRun;
+use App\Models\PayrollSetting;
 use App\Models\StatutoryRate;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -39,8 +44,14 @@ class PayrollController extends Controller
 
         $companyId = (int) Company::query()->value('id');
         $employee = $user->employee;
+        $companySetting = $this->calculator->getSetting($companyId);
+        $cfg = $companySetting->late_penalty_config ?? [];
+        $maxLoanRatioPct = max(5, min(100, (int) ($cfg['max_loan_ratio_pct'] ?? 30)));
+        $defaultBankFormat = (string) ($cfg['default_bank_format'] ?? 'generic');
+        $payrollApproverMode = (string) ($cfg['payroll_approver_mode'] ?? 'hr_or_director');
+
         $canFinance = $user->canViewCompensation();
-        $canApprovePayroll = $user->canApprovePayroll();
+        $canApprovePayroll = $this->calculator->canUserApprovePayroll($user, $companyId);
         $canViewRuns = $canFinance || $canApprovePayroll;
         $isSuperAdmin = $user->hasRole('super_admin');
 
@@ -97,8 +108,16 @@ class PayrollController extends Controller
         $report = null;
         $selectedRun = null;
         $selectedRunItems = [];
+        $preflightChecks = [];
+        $varianceComparison = null;
         $setting = null;
+        $branches = [];
+        $branchSettingOverrides = [];
+        $settingBranchId = null;
         $statutorySummary = [];
+        $defaultPeriod = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y-m');
+        $defaultCutoff = $this->calculator->defaultCutoffRange($companyId, $defaultPeriod);
+        $currentYear = (int) Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y');
 
         if ($canViewRuns) {
             $runModels = PayrollRun::query()
@@ -139,6 +158,8 @@ class PayrollController extends Controller
                     'period_key' => $runTarget->period_key,
                     'run_type' => $runTarget->run_type,
                     'label' => $runTarget->label,
+                    'cutoff_start_date' => $runTarget->cutoff_start_date?->toDateString(),
+                    'cutoff_end_date' => $runTarget->cutoff_end_date?->toDateString(),
                     'pay_date' => $runTarget->pay_date->toDateString(),
                     'status' => $runTarget->status,
                     'is_tax_reconcile' => $runTarget->is_tax_reconcile,
@@ -147,11 +168,17 @@ class PayrollController extends Controller
                     'submitted_at' => $runTarget->submitted_at?->toISOString(),
                     'approved_by_name' => $runTarget->approver?->name,
                     'approved_at' => $runTarget->approved_at?->toISOString(),
+                    'paid_at' => $runTarget->paid_at?->toISOString(),
+                    'payment_reference' => $runTarget->payment_reference,
+                    'payment_notes' => $runTarget->payment_notes,
                     'rejection_reason' => $runTarget->rejection_reason,
                 ];
 
+                $preflightChecks = $this->calculator->buildPreflightChecks($runTarget);
+                $varianceComparison = $this->calculator->buildVarianceComparison($runTarget);
+
                 $selectedRunItems = PayrollItem::query()
-                    ->with(['employee:id,public_id,nip,full_name,bank_name', 'branch:id,code,name'])
+                    ->with(['employee:id,public_id,nip,full_name,bank_name', 'branch:id,code,name', 'lines'])
                     ->where('payroll_run_id', $runTarget->id)
                     ->orderBy('branch_id')
                     ->orderBy('employee_id')
@@ -162,6 +189,7 @@ class PayrollController extends Controller
                         'full_name' => $item->employee?->full_name,
                         'branch_code' => $item->branch?->code,
                         'ptkp_snapshot' => $item->ptkp_snapshot,
+                        'tax_method_snapshot' => $item->tax_method_snapshot ?? 'gross',
                         'ter_category' => $item->ter_category,
                         'ter_rate' => $item->ter_rate,
                         'present_days' => $item->present_days,
@@ -172,6 +200,17 @@ class PayrollController extends Controller
                         'total_deductions' => $item->total_deductions,
                         'take_home_pay' => $item->take_home_pay,
                         'total_company_cost' => $item->total_company_cost,
+                        'manual_lines' => $item->lines
+                            ->filter(fn (PayrollItemLine $l) => ($l->meta['manual'] ?? false) === true)
+                            ->map(fn (PayrollItemLine $l) => [
+                                'id' => $l->id,
+                                'line_type' => $l->line_type,
+                                'label' => $l->label,
+                                'amount' => $l->amount,
+                                'is_taxable' => $l->is_taxable,
+                            ])
+                            ->values()
+                            ->all(),
                     ])
                     ->all();
             }
@@ -214,33 +253,77 @@ class PayrollController extends Controller
                     $l,
                     true,
                     $activeLoanStatsByEmployee->get($l->employee_id),
+                    $maxLoanRatioPct,
                 ))
                 ->all();
 
-            $s = $this->calculator->getSetting($companyId);
+            $branches = Branch::query()
+                ->where('company_id', $companyId)
+                ->orderByDesc('is_head_office')
+                ->orderBy('name')
+                ->get(['id', 'code', 'name'])
+                ->map(fn (Branch $b) => ['id' => $b->id, 'code' => $b->code, 'name' => $b->name])
+                ->all();
+
+            $branchSettingOverrides = PayrollSetting::query()
+                ->where('company_id', $companyId)
+                ->whereNotNull('branch_id')
+                ->get()
+                ->mapWithKeys(fn (PayrollSetting $bs) => [
+                    (string) $bs->branch_id => [
+                        'id' => $bs->id,
+                        'branch_id' => $bs->branch_id,
+                    ],
+                ])
+                ->all();
+
+            $requestedBranchId = $request->query('setting_branch_id');
+            $settingBranchId = ($requestedBranchId !== null && $requestedBranchId !== '' && $requestedBranchId !== 'default')
+                ? (int) $requestedBranchId
+                : null;
+
+            $s = $settingBranchId !== null
+                ? (PayrollSetting::query()
+                    ->where('company_id', $companyId)
+                    ->where('branch_id', $settingBranchId)
+                    ->first() ?? $companySetting)
+                : $companySetting;
+            $sCfg = $s->late_penalty_config ?? [];
+
             $setting = [
+                'id' => $s->id,
+                'branch_id' => $settingBranchId,
+                'has_branch_override' => $settingBranchId !== null && $s->branch_id === $settingBranchId,
                 'payday_day' => $s->payday_day,
                 'attendance_cutoff_day' => $s->attendance_cutoff_day,
                 'prorate_divisor' => $s->prorate_divisor,
                 'late_penalty_mode' => $s->late_penalty_mode,
-                'rate_per_minute' => (int) ($s->late_penalty_config['rate_per_minute'] ?? 2000),
-                'flat_per_day' => (int) ($s->late_penalty_config['flat_per_day'] ?? 25000),
+                'rate_per_minute' => (int) ($sCfg['rate_per_minute'] ?? 2000),
+                'flat_per_day' => (int) ($sCfg['flat_per_day'] ?? 25000),
                 'absent_deduction_mode' => $s->absent_deduction_mode,
+                'absent_fixed_amount' => (int) ($sCfg['absent_fixed_amount'] ?? 0),
                 'jkk_rate' => (float) $s->jkk_rate,
                 'overtime_hourly_divisor' => (float) $s->overtime_hourly_divisor,
+                'max_loan_ratio_pct' => (int) ($sCfg['max_loan_ratio_pct'] ?? $maxLoanRatioPct),
+                'default_bank_format' => (string) ($sCfg['default_bank_format'] ?? $defaultBankFormat),
+                'payroll_approver_mode' => (string) ($sCfg['payroll_approver_mode'] ?? $payrollApproverMode),
+                'prevent_self_approval' => (bool) ($cfg['prevent_self_approval'] ?? false),
             ];
 
             $statutorySummary = StatutoryRate::query()
-                ->whereIn('rate_type', ['bpjs_kes_cap', 'bpjs_jp_cap', 'pph21_ter_a', 'pph21_ter_b', 'pph21_ter_c', 'pph21_art17'])
+                ->whereIn('rate_type', ['bpjs_kes_cap', 'bpjs_jht', 'bpjs_jp_cap', 'bpjs_jkm', 'pph21_ter_a', 'pph21_ter_b', 'pph21_ter_c', 'pph21_art17'])
                 ->orderBy('rate_type')
                 ->orderByDesc('effective_from')
                 ->get()
                 ->map(fn (StatutoryRate $r) => [
+                    'id' => $r->id,
                     'rate_type' => $r->rate_type,
                     'effective_from' => $r->effective_from->toDateString(),
                     'effective_to' => $r->effective_to?->toDateString(),
                     'reference_doc' => $r->reference_doc,
-                    'wage_cap' => $r->payload['wage_cap'] ?? null,
+                    'wage_cap' => isset($r->payload['wage_cap']) ? (int) $r->payload['wage_cap'] : null,
+                    'company_rate' => isset($r->payload['company_rate']) ? (float) $r->payload['company_rate'] : null,
+                    'employee_rate' => isset($r->payload['employee_rate']) ? (float) $r->payload['employee_rate'] : null,
                     'brackets_count' => isset($r->payload['brackets']) ? count($r->payload['brackets']) : null,
                     'complete' => (bool) ($r->payload['complete'] ?? true),
                 ])
@@ -263,15 +346,25 @@ class PayrollController extends Controller
             'canFinance' => $canFinance,
             'canApprovePayroll' => $canApprovePayroll,
             'isSuperAdmin' => $isSuperAdmin,
-            'defaultPeriod' => Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y-m'),
+            'defaultPeriod' => $defaultPeriod,
+            'currentYear' => $currentYear,
+            'defaultCutoff' => $defaultCutoff,
+            'attendanceCutoffDay' => (int) $companySetting->attendance_cutoff_day,
             'myPayslips' => $myPayslips,
             'myLoans' => $myLoans,
             'runs' => $runs,
             'selectedRun' => $selectedRun,
             'selectedRunItems' => $selectedRunItems,
+            'preflightChecks' => $preflightChecks,
+            'varianceComparison' => $varianceComparison,
             'allLoans' => $allLoans,
             'loanStats' => $loanStats,
             'report' => $report,
+            'defaultBankFormat' => $defaultBankFormat,
+            'maxLoanRatioPct' => $maxLoanRatioPct,
+            'branches' => $branches,
+            'branchSettingOverrides' => $branchSettingOverrides,
+            'settingBranchId' => $settingBranchId,
             'setting' => $setting,
             'statutorySummary' => $statutorySummary,
         ]);
@@ -284,7 +377,7 @@ class PayrollController extends Controller
 
         $data = $request->validate([
             'period_key' => ['required', 'regex:/^\d{4}-\d{2}$/'],
-            'run_type' => ['required', Rule::in(['regular', 'thr', 'bonus'])],
+            'run_type' => ['required', Rule::in(['regular', 'thr', 'bonus', 'correction'])],
             'label' => ['required', 'string', 'max:80'],
             'cutoff_start_date' => ['nullable', 'date'],
             'cutoff_end_date' => ['nullable', 'date', 'after_or_equal:cutoff_start_date'],
@@ -304,17 +397,24 @@ class PayrollController extends Controller
         }
 
         $isDecember = str_ends_with($data['period_key'], '-12') && $data['run_type'] === 'regular';
+        $cutoffRange = $this->calculator->defaultCutoffRange($companyId, $data['period_key']);
+        $requestedReconcile = (bool) ($data['is_tax_reconcile'] ?? false);
+
+        // Guard: prevent accidental Pasal 17 reconciliation outside December unless explicitly confirmed
+        if ($requestedReconcile && ! $isDecember && ! $request->boolean('confirm_non_december_reconcile')) {
+            return back()->with('error', 'Rekonsiliasi PPh 21 (Pasal 17) umumnya hanya untuk periode Desember. Nonaktifkan opsi tersebut atau centang konfirmasi khusus.');
+        }
 
         $run = PayrollRun::query()->create([
             'company_id' => $companyId,
             'period_key' => $data['period_key'],
             'run_type' => $data['run_type'],
             'label' => $data['label'],
-            'cutoff_start_date' => $data['cutoff_start_date'] ?? null,
-            'cutoff_end_date' => $data['cutoff_end_date'] ?? null,
+            'cutoff_start_date' => ! empty($data['cutoff_start_date']) ? $data['cutoff_start_date'] : $cutoffRange['start'],
+            'cutoff_end_date' => ! empty($data['cutoff_end_date']) ? $data['cutoff_end_date'] : $cutoffRange['end'],
             'pay_date' => $data['pay_date'],
             'status' => 'draft',
-            'is_tax_reconcile' => (bool) ($data['is_tax_reconcile'] ?? $isDecember),
+            'is_tax_reconcile' => $data['run_type'] === 'regular' ? ($requestedReconcile || $isDecember) : false,
             'created_by' => $user->id,
         ]);
 
@@ -358,11 +458,62 @@ class PayrollController extends Controller
         return back()->with('success', 'Payroll disetujui & dikunci (finalized). Snapshot slip gaji & potongan kasbon telah disimpan permanen.');
     }
 
+    public function destroyRun(Request $request, PayrollRun $payrollRun): RedirectResponse
+    {
+        $this->calculator->deleteDraftRun($payrollRun, $request->user());
+
+        return redirect()
+            ->route('payroll.index', ['tab' => 'proses'])
+            ->with('success', "Draft payroll \"{$payrollRun->label}\" berhasil dihapus.");
+    }
+
+    public function storeAdjustment(Request $request, PayrollItem $payrollItem): RedirectResponse
+    {
+        $data = $request->validate([
+            'line_type' => ['required', Rule::in(['earning', 'deduction'])],
+            'label' => ['required', 'string', 'max:120'],
+            'amount' => ['required', 'integer', 'min:1', 'max:500000000'],
+            'is_taxable' => ['boolean'],
+        ]);
+
+        $this->calculator->addManualLine($payrollItem, [
+            'line_type' => $data['line_type'],
+            'label' => $data['label'],
+            'amount' => (int) $data['amount'],
+            'is_taxable' => (bool) ($data['is_taxable'] ?? true),
+        ], $request->user());
+
+        return back()->with('success', 'Penyesuaian payroll disimpan & PPh 21 diperbarui otomatis.');
+    }
+
+    public function destroyAdjustment(Request $request, PayrollItem $payrollItem, PayrollItemLine $line): RedirectResponse
+    {
+        $this->calculator->removeManualLine($payrollItem, $line, $request->user());
+
+        return back()->with('success', 'Komponen penyesuaian dihapus & total diperbarui.');
+    }
+
     public function payRun(Request $request, PayrollRun $payrollRun): RedirectResponse
     {
-        $this->calculator->markPaid($payrollRun, $request->user());
+        $data = $request->validate([
+            'paid_at' => ['nullable', 'date'],
+            'payment_reference' => ['nullable', 'string', 'max:120'],
+            'payment_notes' => ['nullable', 'string', 'max:300'],
+            'send_emails' => ['boolean'],
+        ]);
 
-        return back()->with('success', 'Payroll ditandai sudah dibayar.');
+        $this->calculator->markPaid(
+            $payrollRun,
+            $request->user(),
+            $data['paid_at'] ?? null,
+            $data['payment_reference'] ?? null,
+            $data['payment_notes'] ?? null,
+            (bool) ($data['send_emails'] ?? false),
+        );
+
+        return back()->with('success', $request->boolean('send_emails')
+            ? 'Payroll ditandai sudah dibayar & email notifikasi slip gaji dikirim.'
+            : 'Payroll ditandai sudah dibayar.');
     }
 
     public function reopenRun(Request $request, PayrollRun $payrollRun): RedirectResponse
@@ -515,12 +666,91 @@ class PayrollController extends Controller
         return back()->with('success', 'Pengajuan kasbon dibatalkan.');
     }
 
+    public function skipLoanInstallment(Request $request, LoanInstallment $installment): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:250'],
+        ]);
+
+        $this->loanService->skipInstallment($installment, $request->user(), $data['reason']);
+
+        return back()->with('success', 'Cicilan ditunda 1 bulan & otomatis dijadwalkan ulang di akhir tenor.');
+    }
+
+    public function earlyPayoffLoan(Request $request, EmployeeLoan $loan): RedirectResponse
+    {
+        $data = $request->validate([
+            'note' => ['required', 'string', 'min:3', 'max:250'],
+        ]);
+
+        $this->loanService->earlyPayoff($loan, $request->user(), $data['note']);
+
+        return back()->with('success', 'Pelunasan dini kasbon berhasil dicatat & sisa cicilan ditutup.');
+    }
+
+    public function showBupot1721A1(Request $request, int $year): Response
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $empPublicId = (string) $request->query('employee', '');
+
+        if ($empPublicId !== '') {
+            abort_unless($user->canViewCompensation() || $user->hasRole('hr_admin'), 403);
+            $employee = Employee::query()
+                ->with(['branch', 'department', 'jobPosition'])
+                ->where('public_id', $empPublicId)
+                ->firstOrFail();
+        } else {
+            $employee = $user->employee()->with(['branch', 'department', 'jobPosition'])->first();
+            abort_unless($employee !== null, 403, 'Akun Anda belum terhubung dengan profil karyawan.');
+        }
+
+        abort_if($year < 2020 || $year > 2100, 404);
+
+        $bupot = $this->calculator->buildBupot1721A1($employee, $year);
+        $company = Company::query()->first(['name', 'legal_name', 'npwp', 'address']);
+
+        $employeeOptions = ($user->canViewCompensation() || $user->hasRole('hr_admin'))
+            ? Employee::query()
+                ->where('company_id', $employee->company_id)
+                ->orderBy('nip')
+                ->get(['public_id', 'nip', 'full_name'])
+                ->map(fn (Employee $e) => [
+                    'public_id' => $e->public_id,
+                    'nip' => $e->nip,
+                    'full_name' => $e->full_name,
+                ])
+                ->all()
+            : [];
+
+        return Inertia::render('payroll/bupot-1721a1', [
+            'company' => $company,
+            'employee' => [
+                'public_id' => $employee->public_id,
+                'nip' => $employee->nip,
+                'full_name' => $employee->full_name,
+                'npwp_masked' => $employee->npwp_encrypted ? '•••'.substr($employee->npwp_encrypted, -4) : null,
+                'nik_masked' => $employee->nik_encrypted ? '•••'.substr($employee->nik_encrypted, -4) : null,
+                'address' => $employee->address,
+                'gender' => $employee->gender,
+                'branch' => $employee->branch?->name,
+                'department' => $employee->department?->name,
+                'job_position' => $employee->jobPosition?->name,
+                'tax_method' => $employee->tax_method ?? 'gross',
+            ],
+            'bupot' => $bupot,
+            'canSelectEmployee' => $user->canViewCompensation() || $user->hasRole('hr_admin'),
+            'employeeOptions' => $employeeOptions,
+        ]);
+    }
+
     public function updateSettings(Request $request): RedirectResponse
     {
         $user = $request->user();
         abort_unless($user->canViewCompensation(), 403);
 
         $data = $request->validate([
+            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
             'payday_day' => ['required', 'integer', 'between:1,31'],
             'attendance_cutoff_day' => ['required', 'integer', 'between:1,31'],
             'prorate_divisor' => ['required', 'integer', 'between:1,31'],
@@ -528,11 +758,45 @@ class PayrollController extends Controller
             'rate_per_minute' => ['required', 'integer', 'min:0'],
             'flat_per_day' => ['required', 'integer', 'min:0'],
             'absent_deduction_mode' => ['required', Rule::in(['none', 'prorate_daily', 'fixed'])],
+            'absent_fixed_amount' => ['required', 'integer', 'min:0'],
             'jkk_rate' => ['required', 'numeric', 'min:0', 'max:0.05'],
             'overtime_hourly_divisor' => ['required', 'numeric', 'min:1', 'max:300'],
+            'max_loan_ratio_pct' => ['required', 'integer', 'between:5,100'],
+            'default_bank_format' => ['required', Rule::in(PayrollExportService::BANK_FORMATS)],
+            'payroll_approver_mode' => ['required', Rule::in(['hr_or_director', 'director_only'])],
+            'prevent_self_approval' => ['boolean'],
         ]);
 
         $companyId = (int) Company::query()->value('id');
+        $branchId = ! empty($data['branch_id']) ? (int) $data['branch_id'] : null;
+
+        if ($branchId !== null) {
+            $setting = PayrollSetting::query()->firstOrNew([
+                'company_id' => $companyId,
+                'branch_id' => $branchId,
+            ]);
+            $existingCfg = $setting->late_penalty_config ?? [];
+            $setting->fill([
+                'payday_day' => $data['payday_day'],
+                'attendance_cutoff_day' => $data['attendance_cutoff_day'],
+                'prorate_divisor' => $data['prorate_divisor'],
+                'late_penalty_mode' => $data['late_penalty_mode'],
+                'late_penalty_config' => [
+                    ...$existingCfg,
+                    'rate_per_minute' => (int) $data['rate_per_minute'],
+                    'flat_per_day' => (int) $data['flat_per_day'],
+                    'absent_fixed_amount' => (int) $data['absent_fixed_amount'],
+                ],
+                'absent_deduction_mode' => $data['absent_deduction_mode'],
+                'jkk_rate' => $data['jkk_rate'],
+                'overtime_hourly_divisor' => $data['overtime_hourly_divisor'],
+            ]);
+            $setting->save();
+            AuditLogger::record('payroll.branch_settings_updated', $setting, null, $data, null, $user);
+
+            return back()->with('success', 'Pengaturan khusus cabang berhasil disimpan.');
+        }
+
         $setting = $this->calculator->getSetting($companyId);
         $setting->update([
             'payday_day' => $data['payday_day'],
@@ -543,6 +807,11 @@ class PayrollController extends Controller
                 ...($setting->late_penalty_config ?? []),
                 'rate_per_minute' => (int) $data['rate_per_minute'],
                 'flat_per_day' => (int) $data['flat_per_day'],
+                'absent_fixed_amount' => (int) $data['absent_fixed_amount'],
+                'max_loan_ratio_pct' => (int) $data['max_loan_ratio_pct'],
+                'default_bank_format' => (string) $data['default_bank_format'],
+                'payroll_approver_mode' => (string) $data['payroll_approver_mode'],
+                'prevent_self_approval' => (bool) ($data['prevent_self_approval'] ?? false),
             ],
             'absent_deduction_mode' => $data['absent_deduction_mode'],
             'jkk_rate' => $data['jkk_rate'],
@@ -554,10 +823,65 @@ class PayrollController extends Controller
         return back()->with('success', 'Pengaturan payroll berhasil disimpan.');
     }
 
+    public function destroyBranchSetting(Request $request, PayrollSetting $payrollSetting): RedirectResponse
+    {
+        abort_unless($request->user()->canViewCompensation(), 403);
+        abort_unless($payrollSetting->branch_id !== null, 403, 'Pengaturan default perusahaan tidak dapat dihapus.');
+
+        AuditLogger::record('payroll.branch_settings_reset', $payrollSetting, ['branch_id' => $payrollSetting->branch_id], null, null, $request->user());
+        $payrollSetting->delete();
+
+        return redirect()
+            ->route('payroll.index', ['tab' => 'pengaturan'])
+            ->with('success', 'Pengaturan khusus cabang dihapus dan kembali mengikuti default perusahaan.');
+    }
+
+    public function updateStatutoryRate(Request $request, StatutoryRate $statutoryRate): RedirectResponse
+    {
+        abort_unless($request->user()->hasRole('super_admin'), 403, 'Hanya Super Admin yang dapat memperbarui tarif regulasi.');
+
+        $data = $request->validate([
+            'effective_from' => ['required', 'date'],
+            'effective_to' => ['nullable', 'date', 'after_or_equal:effective_from'],
+            'reference_doc' => ['nullable', 'string', 'max:120'],
+            'wage_cap' => ['nullable', 'integer', 'min:0'],
+            'company_rate' => ['nullable', 'numeric', 'min:0', 'max:0.5'],
+            'employee_rate' => ['nullable', 'numeric', 'min:0', 'max:0.5'],
+        ]);
+
+        $payload = $statutoryRate->payload ?? [];
+        if (array_key_exists('wage_cap', $data) && $data['wage_cap'] !== null) {
+            $payload['wage_cap'] = (int) $data['wage_cap'];
+        }
+        if (array_key_exists('company_rate', $data) && $data['company_rate'] !== null) {
+            $payload['company_rate'] = (float) $data['company_rate'];
+        }
+        if (array_key_exists('employee_rate', $data) && $data['employee_rate'] !== null) {
+            $payload['employee_rate'] = (float) $data['employee_rate'];
+        }
+
+        $old = [
+            'effective_from' => $statutoryRate->effective_from->toDateString(),
+            'reference_doc' => $statutoryRate->reference_doc,
+            'wage_cap' => $statutoryRate->payload['wage_cap'] ?? null,
+        ];
+
+        $statutoryRate->update([
+            'effective_from' => $data['effective_from'],
+            'effective_to' => $data['effective_to'] ?? null,
+            'reference_doc' => $data['reference_doc'] ?? null,
+            'payload' => $payload,
+        ]);
+
+        AuditLogger::record('payroll.statutory_rate_updated', $statutoryRate, $old, $data, null, $request->user());
+
+        return back()->with('success', 'Tarif regulasi berhasil diperbarui.');
+    }
+
     /**
      * @return array<string, mixed>
      */
-    private function serializeLoan(EmployeeLoan $l, bool $includeEmployee = false, ?object $activeStats = null): array
+    private function serializeLoan(EmployeeLoan $l, bool $includeEmployee = false, ?object $activeStats = null, int $maxLoanRatioPct = 30): array
     {
         $endPeriod = Carbon::createFromFormat('Y-m-d', $l->start_period.'-01')
             ->startOfMonth()
@@ -642,7 +966,8 @@ class PayrollController extends Controller
                 'other_active_remaining' => $otherActiveRemaining,
                 'total_monthly_installment' => $totalMonthlyInstallment,
                 'installment_ratio_pct' => $ratioPct,
-                'is_high_ratio' => $ratioPct !== null && $ratioPct > 30,
+                'is_high_ratio' => $ratioPct !== null && $ratioPct > $maxLoanRatioPct,
+                'max_ratio_pct' => $maxLoanRatioPct,
                 'exceeds_contract' => $exceedsContract,
             ];
         }

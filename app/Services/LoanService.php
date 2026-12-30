@@ -124,4 +124,92 @@ class LoanService
 
         return $loan->refresh();
     }
+
+    /**
+     * Skip a scheduled monthly installment and append a replacement installment
+     * after the last period so the employee's remaining balance stays accurate.
+     */
+    public function skipInstallment(LoanInstallment $installment, User $actor, string $reason): LoanInstallment
+    {
+        abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat menunda cicilan kasbon.');
+
+        if ($installment->status !== 'scheduled') {
+            throw ValidationException::withMessages(['status' => 'Hanya cicilan berstatus Terjadwal yang dapat ditunda.']);
+        }
+
+        return DB::transaction(function () use ($installment, $actor, $reason): LoanInstallment {
+            /** @var LoanInstallment $locked */
+            $locked = LoanInstallment::query()->lockForUpdate()->findOrFail($installment->id);
+            /** @var EmployeeLoan $loan */
+            $loan = EmployeeLoan::query()->lockForUpdate()->findOrFail($locked->loan_id);
+
+            $locked->update(['status' => 'skipped']);
+
+            /** @var LoanInstallment|null $lastInst */
+            $lastInst = LoanInstallment::query()
+                ->where('loan_id', $loan->id)
+                ->orderByDesc('sequence_no')
+                ->first();
+            $nextSeq = ($lastInst?->sequence_no ?? 0) + 1;
+            $nextPeriod = Carbon::createFromFormat('Y-m-d', ($lastInst?->period_key ?? $locked->period_key).'-01')
+                ->startOfMonth()
+                ->addMonth()
+                ->format('Y-m');
+
+            LoanInstallment::query()->create([
+                'loan_id' => $loan->id,
+                'sequence_no' => $nextSeq,
+                'period_key' => $nextPeriod,
+                'amount' => $locked->amount,
+                'status' => 'scheduled',
+            ]);
+
+            AuditLogger::record('loan.installment_skipped', $locked, ['status' => 'scheduled'], [
+                'status' => 'skipped',
+                'loan_id' => $loan->id,
+                'period_key' => $locked->period_key,
+                'rescheduled_to' => $nextPeriod,
+                'amount' => $locked->amount,
+            ], $reason, $actor);
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Mark an active loan as paid off early (outside payroll) and close all remaining scheduled installments.
+     */
+    public function earlyPayoff(EmployeeLoan $loan, User $actor, string $note): EmployeeLoan
+    {
+        abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat mencatat pelunasan dini kasbon.');
+
+        if ($loan->status !== 'active') {
+            throw ValidationException::withMessages(['status' => 'Hanya kasbon berstatus Aktif yang dapat dilunasi lebih awal.']);
+        }
+
+        return DB::transaction(function () use ($loan, $actor, $note): EmployeeLoan {
+            /** @var EmployeeLoan $locked */
+            $locked = EmployeeLoan::query()->lockForUpdate()->findOrFail($loan->id);
+            $prevRemaining = $locked->remaining_amount;
+
+            $locked->installments()
+                ->whereIn('status', ['scheduled', 'deducted'])
+                ->update(['status' => 'paid', 'paid_at' => now()]);
+
+            $locked->update([
+                'remaining_amount' => 0,
+                'status' => 'paid_off',
+            ]);
+
+            AuditLogger::record('loan.early_payoff', $locked, [
+                'status' => 'active',
+                'remaining_amount' => $prevRemaining,
+            ], [
+                'status' => 'paid_off',
+                'remaining_amount' => 0,
+            ], $note, $actor);
+
+            return $locked->refresh();
+        });
+    }
 }

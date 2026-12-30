@@ -1,9 +1,11 @@
-import { router } from '@inertiajs/react';
+import { useForm, router } from '@inertiajs/react';
 import {
     AlertTriangle,
     Banknote,
     CalendarClock,
     Check,
+    CheckCircle2,
+    FastForward,
     Info,
     Search,
     X,
@@ -11,6 +13,7 @@ import {
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
+import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +32,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -36,6 +40,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { Spinner } from '@/components/ui/spinner';
 import {
     employmentStatusLabel,
     formatDateId,
@@ -87,6 +92,7 @@ export type LoanRow = {
         total_monthly_installment: number;
         installment_ratio_pct: number | null;
         is_high_ratio: boolean;
+        max_ratio_pct?: number;
         exceeds_contract: boolean;
     };
     installments: LoanInstallmentRow[];
@@ -197,7 +203,40 @@ export function LoanManagementPanel({
         loan: LoanRow;
         action: 'approve' | 'reject';
     } | null>(null);
+    const [skipTarget, setSkipTarget] = useState<LoanInstallmentRow | null>(
+        null,
+    );
+    const [payoffLoan, setPayoffLoan] = useState<LoanRow | null>(null);
     const [processing, setProcessing] = useState(false);
+
+    const skipForm = useForm({ reason: '' });
+    const payoffForm = useForm({ note: '' });
+
+    const submitSkipInstallment = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!skipTarget) return;
+        skipForm.post(`/payroll/cicilan/${skipTarget.id}/tunda`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setSkipTarget(null);
+                setDetailLoan(null);
+                skipForm.reset();
+            },
+        });
+    };
+
+    const submitEarlyPayoff = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!payoffLoan) return;
+        payoffForm.post(`/payroll/kasbon/${payoffLoan.id}/lunas-dini`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setPayoffLoan(null);
+                setDetailLoan(null);
+                payoffForm.reset();
+            },
+        });
+    };
 
     const filteredLoans = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -753,7 +792,10 @@ export function LoanManagementPanel({
                                                 detailLoan.finance_check
                                                     .installment_ratio_pct
                                             }
-                                            % dari gaji pokok (&gt; 30%)
+                                            % dari gaji pokok (&gt;{' '}
+                                            {detailLoan.finance_check
+                                                .max_ratio_pct ?? 30}
+                                            %)
                                         </Badge>
                                     )}
                                     {(detailLoan.finance_check
@@ -972,6 +1014,12 @@ export function LoanManagementPanel({
                                                     <th className="px-3 py-2 font-medium">
                                                         Tgl Potong
                                                     </th>
+                                                    {detailLoan.status ===
+                                                        'active' && (
+                                                        <th className="px-3 py-2 text-right font-medium">
+                                                            Aksi
+                                                        </th>
+                                                    )}
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-border/70">
@@ -1015,6 +1063,34 @@ export function LoanManagementPanel({
                                                                   )
                                                                 : '-'}
                                                         </td>
+                                                        {detailLoan.status ===
+                                                            'active' && (
+                                                            <td className="px-3 py-2 text-right">
+                                                                {inst.status ===
+                                                                    'scheduled' &&
+                                                                inst.id > 0 ? (
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        className="h-7 px-2 text-[11px]"
+                                                                        onClick={() =>
+                                                                            setSkipTarget(
+                                                                                inst,
+                                                                            )
+                                                                        }
+                                                                    >
+                                                                        <FastForward className="size-3" />
+                                                                        Tunda 1
+                                                                        Bln
+                                                                    </Button>
+                                                                ) : (
+                                                                    <span className="text-muted-foreground">
+                                                                        -
+                                                                    </span>
+                                                                )}
+                                                            </td>
+                                                        )}
                                                     </tr>
                                                 ))}
                                             </tbody>
@@ -1023,6 +1099,19 @@ export function LoanManagementPanel({
                                 </div>
                             )}
                         </div>
+                    )}
+
+                    {detailLoan?.status === 'active' && (
+                        <DialogFooter className="gap-2 sm:gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setPayoffLoan(detailLoan)}
+                            >
+                                <CheckCircle2 className="size-4" />
+                                Pelunasan Dini
+                            </Button>
+                        </DialogFooter>
                     )}
 
                     {detailLoan?.status === 'pending' && (
@@ -1055,6 +1144,115 @@ export function LoanManagementPanel({
                             </Button>
                         </DialogFooter>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Dialog: Tunda Cicilan 1 Bulan */}
+            <Dialog
+                open={skipTarget !== null}
+                onOpenChange={(o) => !o && setSkipTarget(null)}
+            >
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Tunda Cicilan 1 Bulan?</DialogTitle>
+                        <DialogDescription>
+                            Cicilan #{skipTarget?.sequence_no} (
+                            {skipTarget
+                                ? formatPeriodId(skipTarget.period_key)
+                                : ''}{' '}
+                            · {formatRupiah(skipTarget?.amount)}) akan dilewati
+                            dan otomatis digeser ke akhir tenor.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        onSubmit={submitSkipInstallment}
+                        className="space-y-3"
+                    >
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="skip-reason">
+                                Alasan Penundaan *
+                            </Label>
+                            <Input
+                                id="skip-reason"
+                                value={skipForm.data.reason}
+                                onChange={(e) =>
+                                    skipForm.setData('reason', e.target.value)
+                                }
+                                placeholder="Contoh: Karyawan sedang cuti tidak dibayar"
+                                required
+                            />
+                            <InputError message={skipForm.errors.reason} />
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setSkipTarget(null)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={skipForm.processing}
+                            >
+                                {skipForm.processing && <Spinner />}
+                                Tunda & Geser Tenor
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Dialog: Pelunasan Dini Kasbon */}
+            <Dialog
+                open={payoffLoan !== null}
+                onOpenChange={(o) => !o && setPayoffLoan(null)}
+            >
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Catat Pelunasan Dini?</DialogTitle>
+                        <DialogDescription>
+                            Sisa saldo sebesar{' '}
+                            <strong>
+                                {formatRupiah(payoffLoan?.remaining_amount)}
+                            </strong>{' '}
+                            akan ditutup sebagai Lunas dan seluruh sisa cicilan
+                            terjadwal dibatalkan dari payroll mendatang.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={submitEarlyPayoff} className="space-y-3">
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="payoff-note">
+                                Bukti / Catatan Pelunasan *
+                            </Label>
+                            <Input
+                                id="payoff-note"
+                                value={payoffForm.data.note}
+                                onChange={(e) =>
+                                    payoffForm.setData('note', e.target.value)
+                                }
+                                placeholder="Contoh: Transfer manual BCA 30 Des 2026"
+                                required
+                            />
+                            <InputError message={payoffForm.errors.note} />
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setPayoffLoan(null)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={payoffForm.processing}
+                            >
+                                {payoffForm.processing && <Spinner />}
+                                Konfirmasi Lunas
+                            </Button>
+                        </DialogFooter>
+                    </form>
                 </DialogContent>
             </Dialog>
 

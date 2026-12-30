@@ -107,22 +107,30 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [PayrollController::class, 'index'])->name('index');
         Route::post('/run', [PayrollController::class, 'storeRun'])->name('run.store');
         Route::post('/run/{payrollRun}/hitung', [PayrollController::class, 'calculateRun'])->name('run.calculate');
+        Route::delete('/run/{payrollRun}', [PayrollController::class, 'destroyRun'])->name('run.destroy');
         Route::post('/run/{payrollRun}/ajukan-review', [PayrollController::class, 'submitReview'])->name('run.submit-review');
         Route::post('/run/{payrollRun}/tolak-review', [PayrollController::class, 'rejectReview'])->name('run.reject-review');
         Route::post('/run/{payrollRun}/finalisasi', [PayrollController::class, 'finalizeRun'])->name('run.finalize');
         Route::post('/run/{payrollRun}/bayar', [PayrollController::class, 'payRun'])->name('run.pay');
         Route::post('/run/{payrollRun}/buka-kembali', [PayrollController::class, 'reopenRun'])->name('run.reopen');
+        Route::post('/item/{payrollItem}/penyesuaian', [PayrollController::class, 'storeAdjustment'])->name('item.adjustment.store');
+        Route::delete('/item/{payrollItem}/baris/{line}', [PayrollController::class, 'destroyAdjustment'])->name('item.adjustment.destroy');
         Route::get('/run/{payrollRun}/export-bank', [PayrollController::class, 'exportBank'])->middleware('throttle:10,1')->name('run.export-bank');
         Route::get('/run/{payrollRun}/export-statutory', [PayrollController::class, 'exportStatutory'])->middleware('throttle:10,1')->name('run.export-statutory');
         Route::get('/laporan/export', [PayrollController::class, 'exportReport'])->middleware('throttle:10,1')->name('report.export');
         Route::get('/slip/{payrollItem}', [PayrollController::class, 'showSlip'])->name('slip.show');
+        Route::get('/bupot-1721a1/{year}', [PayrollController::class, 'showBupot1721A1'])->whereNumber('year')->name('bupot.show');
 
         Route::post('/kasbon', [PayrollController::class, 'storeLoan'])->name('loan.store');
         Route::post('/kasbon/{loan}/setujui', [PayrollController::class, 'approveLoan'])->name('loan.approve');
         Route::post('/kasbon/{loan}/tolak', [PayrollController::class, 'rejectLoan'])->name('loan.reject');
         Route::post('/kasbon/{loan}/batal', [PayrollController::class, 'cancelLoan'])->name('loan.cancel');
+        Route::post('/kasbon/{loan}/lunas-dini', [PayrollController::class, 'earlyPayoffLoan'])->name('loan.early-payoff');
+        Route::post('/cicilan/{installment}/tunda', [PayrollController::class, 'skipLoanInstallment'])->name('loan.installment.skip');
 
         Route::put('/pengaturan', [PayrollController::class, 'updateSettings'])->name('settings.update');
+        Route::delete('/pengaturan/{payrollSetting}', [PayrollController::class, 'destroyBranchSetting'])->name('settings.destroy');
+        Route::put('/tarif/{statutoryRate}', [PayrollController::class, 'updateStatutoryRate'])->name('rates.update');
     });
 });
 

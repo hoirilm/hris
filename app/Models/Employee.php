@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
     'nik_encrypted', 'nik_hash', 'npwp_encrypted', 'npwp_type', 'bank_account_encrypted',
     'bank_name', 'bank_branch', 'bank_account_holder',
     'employment_status', 'work_mode', 'join_date', 'contract_end_date', 'resign_date',
-    'ptkp_status', 'bpjs_kes_active', 'bpjs_kes_number', 'bpjs_kes_faskes', 'bpjs_kes_family_count',
+    'ptkp_status', 'tax_method', 'bpjs_kes_active', 'bpjs_kes_number', 'bpjs_kes_faskes', 'bpjs_kes_family_count',
     'bpjs_tk_active', 'bpjs_tk_number', 'bpjs_tk_npp',
     'bpjs_tk_jht_active', 'bpjs_tk_jp_active', 'bpjs_tk_jkk_active', 'bpjs_tk_jkm_active',
     'is_active',

@@ -275,13 +275,25 @@ export default function PayrollSlip({ company, run, item }: Props) {
                                         <span className="print:text-slate-800">
                                             {line.label}
                                         </span>
-                                        <span
-                                            className={`shrink-0 font-medium tabular-nums ${line.amount < 0 ? 'text-emerald-600 print:text-slate-900' : 'print:text-slate-950'}`}
+                                        <div
+                                            className={`shrink-0 text-right font-medium tabular-nums ${line.amount < 0 ? 'text-emerald-600 dark:text-emerald-400 print:text-slate-900' : 'print:text-slate-950'}`}
+                                            title={
+                                                line.amount < 0
+                                                    ? 'Lebih bayar: pengembalian pajak yang menambah THP karyawan.'
+                                                    : undefined
+                                            }
                                         >
-                                            {line.amount < 0
-                                                ? `(${formatRupiah(Math.abs(line.amount))})`
-                                                : formatRupiah(line.amount)}
-                                        </span>
+                                            <div>
+                                                {line.amount < 0
+                                                    ? `(${formatRupiah(Math.abs(line.amount))})`
+                                                    : formatRupiah(line.amount)}
+                                            </div>
+                                            {line.amount < 0 && (
+                                                <div className="text-[10px] font-medium print:text-[9px] print:text-slate-600">
+                                                    Lebih bayar
+                                                </div>
+                                            )}
+                                        </div>
                                     </div>
                                 ))}
                             </div>

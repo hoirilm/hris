@@ -45,6 +45,12 @@ import type {
     EmployeeDetail,
 } from './types';
 
+const taxMethodLabel: Record<string, string> = {
+    gross: 'Gross (Potong Karyawan)',
+    gross_up: 'Gross-Up (Tunjangan Pajak)',
+    nett: 'Nett (Ditanggung Perusahaan)',
+};
+
 const ptkpOptions = [
     'TK/0',
     'TK/1',
@@ -76,6 +82,7 @@ export function PayrollDetailPanel({
 
     const payrollForm = useForm({
         ptkp_status: employee.ptkp_status ?? 'TK/0',
+        tax_method: employee.tax_method ?? 'gross',
         npwp_type: employee.npwp_type ?? 'personal',
         npwp: '',
         bank_name: employee.bank_name ?? '',
@@ -296,6 +303,13 @@ export function PayrollDetailPanel({
                             <Badge variant="outline">
                                 {employee.ptkp_status ?? '-'}
                             </Badge>
+                        </span>
+                        <span className="text-muted-foreground">
+                            Skema Pajak
+                        </span>
+                        <span className="text-xs font-medium">
+                            {taxMethodLabel[employee.tax_method ?? 'gross'] ??
+                                'Gross'}
                         </span>
                         <span className="text-muted-foreground">
                             Jenis NPWP
@@ -589,6 +603,30 @@ export function PayrollDetailPanel({
                                                     {p}
                                                 </SelectItem>
                                             ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <div className="grid gap-1.5">
+                                    <Label>Skema Pajak PPh 21</Label>
+                                    <Select
+                                        value={payrollForm.data.tax_method}
+                                        onValueChange={(v) =>
+                                            payrollForm.setData('tax_method', v)
+                                        }
+                                    >
+                                        <SelectTrigger>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="gross">
+                                                Gross (Potong Karyawan)
+                                            </SelectItem>
+                                            <SelectItem value="gross_up">
+                                                Gross-Up (Tunjangan Pajak)
+                                            </SelectItem>
+                                            <SelectItem value="nett">
+                                                Nett (Ditanggung Perusahaan)
+                                            </SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>

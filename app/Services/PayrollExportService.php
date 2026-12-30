@@ -249,6 +249,7 @@ class PayrollExportService
             $totalTk = $item->bpjs_jht_employee + $item->bpjs_jht_company
                 + $item->bpjs_jp_employee + $item->bpjs_jp_company
                 + $item->bpjs_jkk_company + $item->bpjs_jkm_company;
+            $reportedWage = $item->bpjs_basis > 0 ? $item->bpjs_basis : $item->gross_taxable;
 
             fputcsv($out, [
                 $this->safeCsvCell($run->period_key),
@@ -257,7 +258,7 @@ class PayrollExportService
                 $this->safeCsvCell($emp?->nik_encrypted ?? ''),
                 $this->safeCsvCell($emp?->nip ?? ''),
                 $this->safeCsvCell($emp?->full_name ?? ''),
-                $item->gross_taxable,
+                $reportedWage,
                 $item->bpjs_jht_employee,
                 $item->bpjs_jht_company,
                 $item->bpjs_jp_employee,
@@ -285,6 +286,7 @@ class PayrollExportService
         foreach ($items as $item) {
             $emp = $item->employee;
             $totalKes = $item->bpjs_kes_employee + $item->bpjs_kes_company;
+            $reportedWage = $item->bpjs_basis > 0 ? $item->bpjs_basis : $item->gross_taxable;
 
             fputcsv($out, [
                 $this->safeCsvCell($run->period_key),
@@ -294,7 +296,7 @@ class PayrollExportService
                 $this->safeCsvCell($emp?->full_name ?? ''),
                 $this->safeCsvCell($emp?->bpjs_kes_faskes ?? ''),
                 (int) ($emp?->bpjs_kes_family_count ?? 0),
-                $item->gross_taxable,
+                $reportedWage,
                 $item->bpjs_kes_employee,
                 $item->bpjs_kes_company,
                 $totalKes,

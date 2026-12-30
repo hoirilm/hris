@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\PayslipReleasedMail;
 use App\Models\AttendanceRecord;
 use App\Models\AuditLog;
 use App\Models\Branch;
@@ -9,16 +10,21 @@ use App\Models\Company;
 use App\Models\Employee;
 use App\Models\EmployeeCompensation;
 use App\Models\EmployeeLoan;
+use App\Models\LeaveRequest;
+use App\Models\LeaveType;
 use App\Models\LoanInstallment;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
+use App\Models\PayrollSetting;
 use App\Models\Reimbursement;
 use App\Models\ReimbursementCategory;
 use App\Models\Role;
+use App\Models\StatutoryRate;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Database\Seeders\StatutoryRateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class PayrollModuleTest extends TestCase
@@ -493,5 +499,502 @@ class PayrollModuleTest extends TestCase
             $this->assertSame($baselineDeductions, $recalcItem->total_deductions, "Deductions drift on cycle {$cycle}");
             $this->assertSame($baselineThp, $recalcItem->take_home_pay, "THP drift on cycle {$cycle}");
         }
+    }
+
+    public function test_payroll_policy_settings_control_approver_mode_and_loan_ratio(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-CFG', 10000000);
+        [$hr] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-CFG', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-CFG', 10000000);
+
+        $this->actingAs($finance)->put('/payroll/pengaturan', [
+            'payday_day' => 25,
+            'attendance_cutoff_day' => 20,
+            'prorate_divisor' => 21,
+            'late_penalty_mode' => 'flat_per_day',
+            'rate_per_minute' => 2000,
+            'flat_per_day' => 50000,
+            'absent_deduction_mode' => 'fixed',
+            'absent_fixed_amount' => 150000,
+            'jkk_rate' => 0.0024,
+            'overtime_hourly_divisor' => 173,
+            'max_loan_ratio_pct' => 20,
+            'default_bank_format' => 'bca',
+            'payroll_approver_mode' => 'director_only',
+        ])->assertRedirect();
+
+        // Loan with 25% installment ratio (2.5jt / 10jt) should now be flagged high (> 20%)
+        EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 2500000,
+            'tenor_months' => 1,
+            'installment_amount' => 2500000,
+            'remaining_amount' => 2500000,
+            'start_period' => '2026-09',
+            'reason' => 'Tes rasio',
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($finance)
+            ->get('/payroll?tab=kelola_kasbon')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('defaultBankFormat', 'bca')
+                ->where('allLoans.0.finance_check.max_ratio_pct', 20)
+                ->where('allLoans.0.finance_check.is_high_ratio', true)
+            );
+
+        // With director_only policy, HR Head cannot finalize payroll
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-09',
+            'run_type' => 'regular',
+            'label' => 'Gaji September 2026',
+            'pay_date' => '2026-09-25',
+        ])->assertRedirect();
+        $run = PayrollRun::query()->where('period_key', '2026-09')->firstOrFail();
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+        $this->actingAs($hr)->post("/payroll/run/{$run->public_id}/finalisasi")->assertForbidden();
+    }
+
+    public function test_individual_bpjs_tk_program_flags_control_calculation(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-BPJS', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-BPJS', 10000000);
+
+        // Disable JP & JKM individually while keeping JHT & JKK active
+        $emp->update([
+            'bpjs_tk_active' => true,
+            'bpjs_tk_jht_active' => true,
+            'bpjs_tk_jp_active' => false,
+            'bpjs_tk_jkk_active' => true,
+            'bpjs_tk_jkm_active' => false,
+        ]);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-10',
+            'run_type' => 'regular',
+            'label' => 'Gaji Okt 2026',
+            'pay_date' => '2026-10-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-10')->firstOrFail();
+        $item = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+
+        $this->assertGreaterThan(0, $item->bpjs_jht_employee);
+        $this->assertGreaterThan(0, $item->bpjs_jkk_company);
+        $this->assertSame(0, $item->bpjs_jp_employee);
+        $this->assertSame(0, $item->bpjs_jp_company);
+        $this->assertSame(0, $item->bpjs_jkm_company);
+    }
+
+    public function test_manual_adjustment_updates_pph21_and_survives_recalculation(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-ADJ', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-ADJ', 8000000);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-11',
+            'run_type' => 'regular',
+            'label' => 'Gaji Nov 2026',
+            'pay_date' => '2026-11-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-11')->firstOrFail();
+        $item = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+
+        $beforeEarnings = $item->total_earnings;
+        $beforePph = $item->pph21_amount;
+
+        // Add taxable bonus Rp 2.000.000
+        $this->actingAs($finance)->post("/payroll/item/{$item->public_id}/penyesuaian", [
+            'line_type' => 'earning',
+            'label' => 'Bonus Proyek',
+            'amount' => 2000000,
+            'is_taxable' => true,
+        ])->assertRedirect();
+
+        $item->refresh();
+        $this->assertSame($beforeEarnings + 2000000, $item->total_earnings);
+        $this->assertGreaterThan($beforePph, $item->pph21_amount);
+
+        // Recalculate run -> manual line must survive!
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/hitung")->assertRedirect();
+        $recalcItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertSame($beforeEarnings + 2000000, $recalcItem->total_earnings);
+        $this->assertDatabaseHas('payroll_item_lines', [
+            'payroll_item_id' => $recalcItem->id,
+            'label' => 'Bonus Proyek',
+            'amount' => 2000000,
+        ]);
+
+        // Delete manual adjustment -> totals return to baseline
+        $line = $recalcItem->lines()->where('label', 'Bonus Proyek')->firstOrFail();
+        $this->actingAs($finance)->delete("/payroll/item/{$recalcItem->public_id}/baris/{$line->id}")->assertRedirect();
+        $this->assertSame($beforeEarnings, $recalcItem->refresh()->total_earnings);
+    }
+
+    public function test_delete_draft_resets_loan_installment_and_non_december_guard_works(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-DEL', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-DEL', 8000000);
+
+        // Non-December reconcile without confirmation is blocked
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-05',
+            'run_type' => 'regular',
+            'label' => 'Gaji Mei 2026',
+            'pay_date' => '2026-05-25',
+            'is_tax_reconcile' => true,
+        ])->assertSessionHas('error');
+        $this->assertDatabaseMissing('payroll_runs', ['period_key' => '2026-05']);
+
+        // Active loan installment due 2026-05
+        $loan = EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 500000,
+            'tenor_months' => 1,
+            'installment_amount' => 500000,
+            'remaining_amount' => 500000,
+            'start_period' => '2026-05',
+            'reason' => 'Tes hapus draft',
+            'status' => 'active',
+        ]);
+        $inst = LoanInstallment::query()->create([
+            'loan_id' => $loan->id,
+            'sequence_no' => 1,
+            'period_key' => '2026-05',
+            'amount' => 500000,
+            'status' => 'scheduled',
+        ]);
+
+        // With confirmation, run is created and installment becomes 'deducted'
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-05',
+            'run_type' => 'regular',
+            'label' => 'Gaji Mei 2026',
+            'pay_date' => '2026-05-25',
+            'is_tax_reconcile' => true,
+            'confirm_non_december_reconcile' => true,
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-05')->firstOrFail();
+        $this->assertSame('deducted', $inst->refresh()->status);
+
+        // Deleting draft restores installment back to 'scheduled'
+        $this->actingAs($finance)->delete("/payroll/run/{$run->public_id}")->assertRedirect();
+        $this->assertDatabaseMissing('payroll_runs', ['id' => $run->id]);
+        $this->assertSame('scheduled', $inst->refresh()->status);
+    }
+
+    public function test_preflight_checks_variance_comparison_and_payment_reference(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-PF', 12000000);
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-PF', 10000000);
+
+        // Baseline run: 2026-01
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-01',
+            'run_type' => 'regular',
+            'label' => 'Gaji Jan 2026',
+            'pay_date' => '2026-01-25',
+        ])->assertRedirect();
+
+        // Add new employee without bank info for 2026-02
+        [, $newEmp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-NEW', 7000000);
+        $newEmp->update(['bank_name' => null, 'bank_account_encrypted' => null]);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-02',
+            'run_type' => 'regular',
+            'label' => 'Gaji Feb 2026',
+            'pay_date' => '2026-02-25',
+        ])->assertRedirect();
+
+        $febRun = PayrollRun::query()->where('period_key', '2026-02')->firstOrFail();
+
+        $this->actingAs($finance)
+            ->get("/payroll?tab=proses&run={$febRun->public_id}")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('varianceComparison.prev_period_key', '2026-01')
+                ->where('varianceComparison.new_employees.0', 'Pegawai EMP-NEW')
+                ->where('preflightChecks.0.code', 'missing_bank')
+            );
+
+        // Submit -> finalize -> mark paid with payment reference & notes
+        $this->actingAs($finance)->post("/payroll/run/{$febRun->public_id}/ajukan-review")->assertRedirect();
+        $this->actingAs($admin)->post("/payroll/run/{$febRun->public_id}/finalisasi")->assertRedirect();
+        $this->actingAs($finance)->post("/payroll/run/{$febRun->public_id}/bayar", [
+            'paid_at' => '2026-02-25',
+            'payment_reference' => 'BCA-BATCH-202602-01',
+            'payment_notes' => 'Transfer sukses via KlikBCA Bisnis',
+        ])->assertRedirect();
+
+        $febRun->refresh();
+        $this->assertSame('paid', $febRun->status);
+        $this->assertSame('BCA-BATCH-202602-01', $febRun->payment_reference);
+        $this->assertSame('Transfer sukses via KlikBCA Bisnis', $febRun->payment_notes);
+    }
+
+    public function test_loan_installment_skip_and_early_payoff(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-LN', 10000000);
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-LN', 8000000);
+
+        $loan = EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'loan',
+            'principal_amount' => 1000000,
+            'tenor_months' => 2,
+            'installment_amount' => 500000,
+            'remaining_amount' => 1000000,
+            'start_period' => '2026-03',
+            'reason' => 'Pinjaman uji',
+            'status' => 'active',
+        ]);
+        $inst1 = LoanInstallment::query()->create([
+            'loan_id' => $loan->id,
+            'sequence_no' => 1,
+            'period_key' => '2026-03',
+            'amount' => 500000,
+            'status' => 'scheduled',
+        ]);
+        LoanInstallment::query()->create([
+            'loan_id' => $loan->id,
+            'sequence_no' => 2,
+            'period_key' => '2026-04',
+            'amount' => 500000,
+            'status' => 'scheduled',
+        ]);
+
+        // Skip installment #1 -> marked skipped & replacement added at 2026-05 (#3)
+        $this->actingAs($finance)->post("/payroll/cicilan/{$inst1->id}/tunda", [
+            'reason' => 'Cuti tidak dibayar',
+        ])->assertRedirect();
+
+        $this->assertSame('skipped', $inst1->refresh()->status);
+        $this->assertDatabaseHas('loan_installments', [
+            'loan_id' => $loan->id,
+            'sequence_no' => 3,
+            'period_key' => '2026-05',
+            'amount' => 500000,
+            'status' => 'scheduled',
+        ]);
+
+        // Early payoff closes loan to paid_off / remaining 0
+        $this->actingAs($finance)->post("/payroll/kasbon/{$loan->id}/lunas-dini", [
+            'note' => 'Transfer manual BCA',
+        ])->assertRedirect();
+
+        $loan->refresh();
+        $this->assertSame('paid_off', $loan->status);
+        $this->assertSame(0, $loan->remaining_amount);
+        $this->assertSame(
+            0,
+            LoanInstallment::query()->where('loan_id', $loan->id)->where('status', 'scheduled')->count(),
+        );
+    }
+
+    public function test_proration_unpaid_leave_reimb_cutoff_and_bpjs_basis_export(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-PR', 10000000);
+        // Employee joined mid-month (16 April 2026) -> prorated salary
+        [, $newHire] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-PR1', 10000000);
+        $newHire->update(['join_date' => '2026-04-16']);
+
+        // Regular employee with approved unpaid leave (2 weekdays) & future reimbursement
+        [, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-PR2', 10000000);
+        $unpaidType = LeaveType::query()->create([
+            'company_id' => $this->company->id,
+            'code' => 'unpaid-test',
+            'name' => 'Cuti Tanpa Gaji',
+            'default_quota_days' => 12,
+            'deducts_annual' => false,
+            'is_paid' => false,
+            'requires_attachment' => false,
+            'is_active' => true,
+        ]);
+        LeaveRequest::query()->create([
+            'employee_id' => $emp->id,
+            'leave_type_id' => $unpaidType->id,
+            'start_date' => '2026-04-06', // Mon
+            'end_date' => '2026-04-07',   // Tue
+            'days_count' => 2,
+            'reason' => 'Urusan pribadi',
+            'status' => 'approved',
+        ]);
+        $cat = ReimbursementCategory::query()->create([
+            'company_id' => $this->company->id,
+            'code' => 'reimb-cut',
+            'name' => 'Klaim',
+            'requires_receipt' => false,
+            'is_active' => true,
+        ]);
+        Reimbursement::query()->create([
+            'employee_id' => $emp->id,
+            'category_id' => $cat->id,
+            'transaction_date' => '2026-05-05', // After 2026-04-30 cut-off -> must NOT be pulled!
+            'merchant' => 'Future Claim',
+            'amount' => 300000,
+            'description' => 'Bulan depan',
+            'status' => 'approved',
+            'payout_method' => 'payroll',
+        ]);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-04',
+            'run_type' => 'regular',
+            'label' => 'Gaji April Prorata',
+            'cutoff_start_date' => '2026-04-01',
+            'cutoff_end_date' => '2026-04-30',
+            'pay_date' => '2026-04-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-04')->firstOrFail();
+
+        // Mid-month hire receives prorated salary (< 10jt) & bpjs_basis stays 10jt
+        $newHireItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $newHire->id)->firstOrFail();
+        $this->assertLessThan(10000000, $newHireItem->total_earnings);
+        $this->assertGreaterThan(0, $newHireItem->total_earnings);
+        $this->assertSame(10000000, $newHireItem->bpjs_basis);
+
+        // Unpaid leave deducted & future reimbursement excluded
+        $empItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertDatabaseHas('payroll_item_lines', [
+            'payroll_item_id' => $empItem->id,
+            'component_code' => 'unpaid_leave',
+        ]);
+        $this->assertDatabaseMissing('payroll_item_lines', [
+            'payroll_item_id' => $empItem->id,
+            'component_code' => 'reimburse',
+        ]);
+
+        // BPJS TK export reports bpjs_basis (10000000), not gross_taxable
+        $csv = $this->actingAs($finance)->get(route('payroll.run.export-statutory', ['payrollRun' => $run->public_id, 'type' => 'bpjs_tk']));
+        $csv->assertOk();
+        $this->assertStringContainsString('10000000', $csv->streamedContent());
+    }
+
+    public function test_tax_methods_gross_up_and_nett(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-TM', 10000000);
+        [, $guEmp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-GU', 10000000);
+        [, $nettEmp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-NT', 10000000);
+
+        $guEmp->update(['tax_method' => 'gross_up']);
+        $nettEmp->update(['tax_method' => 'nett']);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-07',
+            'run_type' => 'regular',
+            'label' => 'Gaji Skema Pajak',
+            'pay_date' => '2026-07-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-07')->firstOrFail();
+        $guItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $guEmp->id)->firstOrFail();
+        $nettItem = PayrollItem::query()->where('payroll_run_id', $run->id)->where('employee_id', $nettEmp->id)->firstOrFail();
+
+        // Gross-up adds Tunjangan PPh 21 equal to PPh 21 amount
+        $this->assertSame('gross_up', $guItem->tax_method_snapshot);
+        $this->assertGreaterThan(0, $guItem->pph21_allowance);
+        $this->assertSame($guItem->pph21_amount, $guItem->pph21_allowance);
+
+        // Nett puts PPh 21 as company benefit (not deducted from employee)
+        $this->assertSame('nett', $nettItem->tax_method_snapshot);
+        $this->assertGreaterThan(0, $nettItem->pph21_amount);
+        $this->assertSame(
+            $nettItem->bpjs_kes_employee + $nettItem->bpjs_jht_employee + $nettItem->bpjs_jp_employee,
+            $nettItem->total_deductions,
+        );
+    }
+
+    public function test_prevent_self_approval_branch_override_statutory_rate_correction_and_1721a1(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-ENT', 12000000);
+        [$hr] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-ENT', 10000000);
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-ENT', 9000000);
+
+        // Enable prevent_self_approval
+        $this->actingAs($admin)->put('/payroll/pengaturan', [
+            'payday_day' => 25,
+            'attendance_cutoff_day' => 20,
+            'prorate_divisor' => 21,
+            'late_penalty_mode' => 'per_minute',
+            'rate_per_minute' => 2000,
+            'flat_per_day' => 25000,
+            'absent_deduction_mode' => 'prorate_daily',
+            'absent_fixed_amount' => 0,
+            'jkk_rate' => 0.0024,
+            'overtime_hourly_divisor' => 173,
+            'max_loan_ratio_pct' => 30,
+            'default_bank_format' => 'generic',
+            'payroll_approver_mode' => 'hr_or_director',
+            'prevent_self_approval' => true,
+        ])->assertRedirect();
+
+        // Create branch override for JKT
+        $this->actingAs($admin)->put('/payroll/pengaturan', [
+            'branch_id' => $this->jkt->id,
+            'payday_day' => 28,
+            'attendance_cutoff_day' => 25,
+            'prorate_divisor' => 22,
+            'late_penalty_mode' => 'none',
+            'rate_per_minute' => 0,
+            'flat_per_day' => 0,
+            'absent_deduction_mode' => 'none',
+            'absent_fixed_amount' => 0,
+            'jkk_rate' => 0.0054,
+            'overtime_hourly_divisor' => 173,
+            'max_loan_ratio_pct' => 30,
+            'default_bank_format' => 'generic',
+            'payroll_approver_mode' => 'hr_or_director',
+        ])->assertRedirect();
+        $branchSetting = PayrollSetting::query()->where('branch_id', $this->jkt->id)->firstOrFail();
+        $this->assertSame(28, $branchSetting->payday_day);
+
+        // Super Admin can edit statutory rate wage_cap
+        $kesRate = StatutoryRate::query()->where('rate_type', 'bpjs_kes_cap')->firstOrFail();
+        $this->actingAs($admin)->put("/payroll/tarif/{$kesRate->id}", [
+            'effective_from' => $kesRate->effective_from->toDateString(),
+            'reference_doc' => 'Perpres Uji 2026',
+            'wage_cap' => 12500000,
+        ])->assertRedirect();
+        $this->assertSame(12500000, $kesRate->refresh()->payload['wage_cap']);
+
+        // Off-cycle correction run created by admin
+        $this->actingAs($admin)->post('/payroll/run', [
+            'period_key' => '2026-10',
+            'run_type' => 'correction',
+            'label' => 'Koreksi Okt 2026',
+            'pay_date' => '2026-10-30',
+        ])->assertRedirect();
+
+        $corrRun = PayrollRun::query()->where('run_type', 'correction')->firstOrFail();
+        $this->actingAs($admin)->post("/payroll/run/{$corrRun->public_id}/ajukan-review")->assertRedirect();
+
+        // Self-approval blocked!
+        $this->actingAs($admin)->post("/payroll/run/{$corrRun->public_id}/finalisasi")->assertForbidden();
+
+        // Different approver (HR Head) succeeds!
+        $this->actingAs($hr)->post("/payroll/run/{$corrRun->public_id}/finalisasi")->assertRedirect();
+        $this->assertSame('finalized', $corrRun->refresh()->status);
+
+        // Mark paid with email notification
+        Mail::fake();
+        $this->actingAs($admin)->post("/payroll/run/{$corrRun->public_id}/bayar", [
+            'send_emails' => true,
+        ])->assertRedirect();
+        Mail::assertSent(PayslipReleasedMail::class);
+
+        // Employee can open their own 1721-A1 page
+        $this->actingAs($empUser)->get('/payroll/bupot-1721a1/2026')->assertOk();
+        $this->actingAs($empUser)->get("/payroll/bupot-1721a1/2026?employee={$admin->employee->public_id}")->assertForbidden();
+
+        // Reset branch override
+        $this->actingAs($admin)->delete("/payroll/pengaturan/{$branchSetting->id}")->assertRedirect();
+        $this->assertDatabaseMissing('payroll_settings', ['id' => $branchSetting->id]);
     }
 }

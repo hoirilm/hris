@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
  * @property int $employee_id
  * @property int $branch_id
  * @property string $ptkp_snapshot
+ * @property string $tax_method_snapshot
  * @property string|null $ter_category
  * @property float|null $ter_rate
  * @property int $present_days
@@ -23,6 +24,7 @@ use Illuminate\Support\Str;
  * @property int $absent_days
  * @property int $total_earnings
  * @property int $gross_taxable
+ * @property int $bpjs_basis
  * @property int $bpjs_kes_company
  * @property int $bpjs_kes_employee
  * @property int $bpjs_jht_company
@@ -32,20 +34,21 @@ use Illuminate\Support\Str;
  * @property int $bpjs_jkk_company
  * @property int $bpjs_jkm_company
  * @property int $pph21_amount
+ * @property int $pph21_allowance
  * @property int $total_deductions
  * @property int $take_home_pay
  * @property int $total_company_cost
  */
 #[Fillable([
     'public_id', 'payroll_run_id', 'employee_id', 'branch_id',
-    'ptkp_snapshot', 'ter_category', 'ter_rate',
+    'ptkp_snapshot', 'tax_method_snapshot', 'ter_category', 'ter_rate',
     'present_days', 'late_days', 'late_minutes', 'absent_days',
-    'total_earnings', 'gross_taxable',
+    'total_earnings', 'gross_taxable', 'bpjs_basis',
     'bpjs_kes_company', 'bpjs_kes_employee',
     'bpjs_jht_company', 'bpjs_jht_employee',
     'bpjs_jp_company', 'bpjs_jp_employee',
     'bpjs_jkk_company', 'bpjs_jkm_company',
-    'pph21_amount', 'total_deductions', 'take_home_pay', 'total_company_cost',
+    'pph21_amount', 'pph21_allowance', 'total_deductions', 'take_home_pay', 'total_company_cost',
 ])]
 class PayrollItem extends Model
 {
@@ -61,6 +64,7 @@ class PayrollItem extends Model
             'absent_days' => 'integer',
             'total_earnings' => 'integer',
             'gross_taxable' => 'integer',
+            'bpjs_basis' => 'integer',
             'bpjs_kes_company' => 'integer',
             'bpjs_kes_employee' => 'integer',
             'bpjs_jht_company' => 'integer',
@@ -70,6 +74,7 @@ class PayrollItem extends Model
             'bpjs_jkk_company' => 'integer',
             'bpjs_jkm_company' => 'integer',
             'pph21_amount' => 'integer',
+            'pph21_allowance' => 'integer',
             'total_deductions' => 'integer',
             'take_home_pay' => 'integer',
             'total_company_cost' => 'integer',

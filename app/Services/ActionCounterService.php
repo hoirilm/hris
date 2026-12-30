@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Models\AttendanceRecord;
+use App\Models\Company;
 use App\Models\EmployeeLoan;
 use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
 use App\Models\PayrollRun;
+use App\Models\PayrollSetting;
 use App\Models\Reimbursement;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -127,7 +129,20 @@ class ActionCounterService
         }
 
         if ($user->canApprovePayroll()) {
-            $count += PayrollRun::query()->where('status', 'review')->count();
+            $canApprove = true;
+            if (! $user->hasRole('super_admin')) {
+                $companyId = (int) Company::query()->value('id');
+                $cfg = PayrollSetting::query()
+                    ->where('company_id', $companyId)
+                    ->whereNull('branch_id')
+                    ->value('late_penalty_config');
+                $mode = is_array($cfg) ? (string) ($cfg['payroll_approver_mode'] ?? 'hr_or_director') : 'hr_or_director';
+                $canApprove = $mode !== 'director_only';
+            }
+
+            if ($canApprove) {
+                $count += PayrollRun::query()->where('status', 'review')->count();
+            }
         }
 
         return $count;
