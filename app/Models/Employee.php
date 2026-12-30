@@ -17,10 +17,12 @@ use Illuminate\Support\Str;
     'work_schedule_id', 'manager_id', 'user_id',
     'nip', 'fingerprint_pin', 'full_name', 'work_email', 'phone',
     'gender', 'birth_date', 'marital_status', 'address',
-    'nik_encrypted', 'nik_hash', 'npwp_encrypted', 'bank_account_encrypted',
-    'bank_name', 'bank_account_holder',
+    'nik_encrypted', 'nik_hash', 'npwp_encrypted', 'npwp_type', 'bank_account_encrypted',
+    'bank_name', 'bank_branch', 'bank_account_holder',
     'employment_status', 'work_mode', 'join_date', 'contract_end_date', 'resign_date',
-    'ptkp_status', 'bpjs_kes_active', 'bpjs_kes_number', 'bpjs_tk_active', 'bpjs_tk_number',
+    'ptkp_status', 'bpjs_kes_active', 'bpjs_kes_number', 'bpjs_kes_faskes', 'bpjs_kes_family_count',
+    'bpjs_tk_active', 'bpjs_tk_number', 'bpjs_tk_npp',
+    'bpjs_tk_jht_active', 'bpjs_tk_jp_active', 'bpjs_tk_jkk_active', 'bpjs_tk_jkm_active',
     'is_active',
 ])]
 #[Hidden(['nik_encrypted', 'nik_hash', 'npwp_encrypted', 'bank_account_encrypted'])]
@@ -36,7 +38,12 @@ class Employee extends Model
             'contract_end_date' => 'date',
             'resign_date' => 'date',
             'bpjs_kes_active' => 'boolean',
+            'bpjs_kes_family_count' => 'integer',
             'bpjs_tk_active' => 'boolean',
+            'bpjs_tk_jht_active' => 'boolean',
+            'bpjs_tk_jp_active' => 'boolean',
+            'bpjs_tk_jkk_active' => 'boolean',
+            'bpjs_tk_jkm_active' => 'boolean',
             'is_active' => 'boolean',
             'nik_encrypted' => 'encrypted',
             'npwp_encrypted' => 'encrypted',
@@ -128,6 +135,24 @@ class Employee extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(EmployeeDocument::class)->with('attachment')->latest();
+    }
+
+    /** @return HasMany<EmployeeFamilyMember, $this> */
+    public function familyMembers(): HasMany
+    {
+        return $this->hasMany(EmployeeFamilyMember::class)->orderBy('relationship')->orderBy('full_name');
+    }
+
+    /** @return HasMany<EmployeeEducation, $this> */
+    public function educations(): HasMany
+    {
+        return $this->hasMany(EmployeeEducation::class)->orderByDesc('end_year')->orderByDesc('id');
+    }
+
+    /** @return HasMany<EmployeeAsset, $this> */
+    public function assets(): HasMany
+    {
+        return $this->hasMany(EmployeeAsset::class)->orderByRaw("CASE status WHEN 'borrowed' THEN 0 ELSE 1 END")->orderByDesc('assigned_date');
     }
 
     /** @return HasMany<AttendanceRecord, $this> */

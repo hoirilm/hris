@@ -10,15 +10,21 @@ use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\EmployeeAsset;
 use App\Models\EmployeeCompensation;
 use App\Models\EmployeeDocument;
+use App\Models\EmployeeEducation;
+use App\Models\EmployeeFamilyMember;
+use App\Models\EmployeeLoan;
 use App\Models\JobPosition;
+use App\Models\Reimbursement;
 use App\Services\AuditLogger;
 use App\Services\SensitiveData;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
@@ -59,6 +65,7 @@ class EmployeeController extends Controller
             'fingerprint_pin' => $canManage ? $emp->fingerprint_pin : null,
             'full_name' => $emp->full_name,
             'work_email' => $emp->work_email,
+            'avatar_url' => $emp->user?->avatarUrl(),
             'phone' => $canManage ? $emp->phone : null,
             'branch' => $emp->branch ? ['id' => $emp->branch->id, 'code' => $emp->branch->code, 'name' => $emp->branch->name] : null,
             'department' => $emp->department?->name,
@@ -236,7 +243,7 @@ class EmployeeController extends Controller
     private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter, bool $includePin = true)
     {
         return Employee::query()
-            ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name'])
+            ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name', 'user:id,avatar_attachment_id', 'user.avatar:id,public_id'])
             ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
             ->when($search !== '', function ($q) use ($search, $includePin): void {
                 $like = '%'.mb_strtolower($search).'%';
@@ -288,7 +295,9 @@ class EmployeeController extends Controller
                 'address' => $data['address'] ?? null,
                 'nik_encrypted' => $data['nik'] ?? null,
                 'npwp_encrypted' => $data['npwp'] ?? null,
+                'npwp_type' => $data['npwp_type'] ?? null,
                 'bank_name' => $data['bank_name'] ?? null,
+                'bank_branch' => $data['bank_branch'] ?? null,
                 'bank_account_holder' => $data['bank_account_holder'] ?? null,
                 'bank_account_encrypted' => $data['bank_account_number'] ?? null,
                 'employment_status' => $data['employment_status'],
@@ -298,8 +307,15 @@ class EmployeeController extends Controller
                 'ptkp_status' => $data['ptkp_status'],
                 'bpjs_kes_active' => (bool) ($data['bpjs_kes_active'] ?? true),
                 'bpjs_kes_number' => $data['bpjs_kes_number'] ?? null,
+                'bpjs_kes_faskes' => $data['bpjs_kes_faskes'] ?? null,
+                'bpjs_kes_family_count' => (int) ($data['bpjs_kes_family_count'] ?? 0),
                 'bpjs_tk_active' => (bool) ($data['bpjs_tk_active'] ?? true),
                 'bpjs_tk_number' => $data['bpjs_tk_number'] ?? null,
+                'bpjs_tk_npp' => $data['bpjs_tk_npp'] ?? null,
+                'bpjs_tk_jht_active' => (bool) ($data['bpjs_tk_jht_active'] ?? true),
+                'bpjs_tk_jp_active' => (bool) ($data['bpjs_tk_jp_active'] ?? true),
+                'bpjs_tk_jkk_active' => (bool) ($data['bpjs_tk_jkk_active'] ?? true),
+                'bpjs_tk_jkm_active' => (bool) ($data['bpjs_tk_jkm_active'] ?? true),
                 'is_active' => true,
             ]);
 
@@ -346,6 +362,8 @@ class EmployeeController extends Controller
             'department:id,name',
             'jobPosition:id,name,level_name',
             'manager:id,public_id,full_name,nip',
+            'user:id,avatar_attachment_id',
+            'user.avatar:id,public_id',
             'documents.attachment:id,public_id,original_name,mime_type,size_bytes,created_at',
         ]);
 
@@ -353,6 +371,209 @@ class EmployeeController extends Controller
         $canViewComp = $user->canViewCompensation() || $isSelf;
         $canEditComp = $user->canViewCompensation();
         $canViewPrivate = $canManage || $isSelf || $canEditComp;
+        $canEditPayrollInfo = $canManage || $canEditComp;
+
+        $tz = (string) ($employee->branch?->timezone ?? config('hris.default_timezone', 'Asia/Jakarta'));
+        $nowTz = Carbon::now($tz);
+        $currentYear = $nowTz->year;
+        $monthStart = $nowTz->copy()->startOfMonth()->toDateString();
+        $monthEnd = $nowTz->copy()->endOfMonth()->toDateString();
+
+        $familyMembers = [];
+        $educations = [];
+        $assets = [];
+        $timeManagement = null;
+        $financeSummary = null;
+
+        if ($canViewPrivate) {
+            $familyMembers = $employee->familyMembers()
+                ->get()
+                ->map(fn (EmployeeFamilyMember $f) => [
+                    'id' => $f->id,
+                    'full_name' => $f->full_name,
+                    'relationship' => $f->relationship,
+                    'birth_date' => $f->birth_date?->toDateString(),
+                    'nik_masked' => SensitiveData::mask($f->nik_encrypted, 4, 4),
+                    'phone' => $f->phone,
+                    'is_emergency_contact' => $f->is_emergency_contact,
+                    'is_bpjs_dependent' => $f->is_bpjs_dependent,
+                    'notes' => $f->notes,
+                ])->all();
+
+            $educations = $employee->educations()
+                ->get()
+                ->map(fn (EmployeeEducation $e) => [
+                    'id' => $e->id,
+                    'degree' => $e->degree,
+                    'institution' => $e->institution,
+                    'major' => $e->major,
+                    'start_year' => $e->start_year,
+                    'end_year' => $e->end_year,
+                    'gpa' => $e->gpa,
+                    'notes' => $e->notes,
+                ])->all();
+
+            $assets = $employee->assets()
+                ->get()
+                ->map(fn (EmployeeAsset $a) => [
+                    'id' => $a->id,
+                    'asset_name' => $a->asset_name,
+                    'category' => $a->category,
+                    'asset_code' => $a->asset_code,
+                    'assigned_date' => $a->assigned_date->toDateString(),
+                    'returned_date' => $a->returned_date?->toDateString(),
+                    'condition' => $a->condition,
+                    'status' => $a->status,
+                    'notes' => $a->notes,
+                ])->all();
+
+            $monthAttendance = $employee->attendanceRecords()
+                ->whereBetween('work_date', [$monthStart, $monthEnd])
+                ->get(['status', 'late_minutes', 'work_minutes']);
+
+            $attendanceRecords = $employee->attendanceRecords()
+                ->limit(30)
+                ->get()
+                ->map(fn ($rec) => [
+                    'id' => $rec->id,
+                    'work_date' => $rec->work_date->toDateString(),
+                    'work_mode' => $rec->work_mode,
+                    'status' => $rec->status,
+                    'clock_in_at' => $rec->clock_in_at?->setTimezone($tz)->format('H:i'),
+                    'clock_out_at' => $rec->clock_out_at?->setTimezone($tz)->format('H:i'),
+                    'late_minutes' => $rec->late_minutes,
+                    'work_minutes' => $rec->work_minutes,
+                    'needs_review' => $rec->needs_review,
+                    'notes' => $rec->notes,
+                ])->all();
+
+            $overtimeRequests = $employee->overtimeRequests()
+                ->with(['managerApprover:id,name', 'hrApprover:id,name'])
+                ->limit(20)
+                ->get()
+                ->map(fn ($ot) => [
+                    'id' => $ot->id,
+                    'work_date' => $ot->work_date->toDateString(),
+                    'start_time' => $ot->start_time,
+                    'end_time' => $ot->end_time,
+                    'duration_minutes' => $ot->duration_minutes,
+                    'approved_minutes' => $ot->approved_minutes,
+                    'effective_minutes' => $ot->effectiveMinutes(),
+                    'reason' => $ot->reason,
+                    'status' => $ot->status,
+                    'approver_name' => $ot->hrApprover?->name ?? $ot->managerApprover?->name,
+                ])->all();
+
+            $approvedOtMinutesMonth = (int) $employee->overtimeRequests()
+                ->where('status', 'approved')
+                ->whereBetween('work_date', [$monthStart, $monthEnd])
+                ->get()
+                ->sum(fn ($ot) => $ot->effectiveMinutes());
+
+            $leaveBalances = $employee->leaveBalances()
+                ->with('leaveType:id,code,name')
+                ->where('year', $currentYear)
+                ->get()
+                ->map(fn ($lb) => [
+                    'id' => $lb->id,
+                    'leave_type_name' => $lb->leaveType?->name ?? '-',
+                    'quota_days' => (float) $lb->quota_days,
+                    'carry_over' => (float) $lb->carry_over,
+                    'used_days' => (float) $lb->used_days,
+                    'remaining_days' => $lb->remainingDays(),
+                ])->all();
+
+            $leaveRequests = $employee->leaveRequests()
+                ->with(['leaveType:id,code,name', 'managerApprover:id,name', 'hrApprover:id,name'])
+                ->limit(20)
+                ->get()
+                ->map(fn ($lr) => [
+                    'id' => $lr->id,
+                    'leave_type_name' => $lr->leaveType?->name ?? '-',
+                    'start_date' => $lr->start_date->toDateString(),
+                    'end_date' => $lr->end_date->toDateString(),
+                    'days_count' => (float) $lr->days_count,
+                    'reason' => $lr->reason,
+                    'status' => $lr->status,
+                    'approver_name' => $lr->hrApprover?->name ?? $lr->managerApprover?->name,
+                ])->all();
+
+            $timeManagement = [
+                'month_label' => $nowTz->translatedFormat('F Y'),
+                'year' => $currentYear,
+                'summary' => [
+                    'present_days' => $monthAttendance->whereIn('status', ['present', 'late', 'wfa'])->count(),
+                    'late_days' => $monthAttendance->where('status', 'late')->count(),
+                    'late_minutes' => (int) $monthAttendance->sum('late_minutes'),
+                    'absent_days' => $monthAttendance->where('status', 'absent')->count(),
+                    'approved_overtime_minutes' => $approvedOtMinutesMonth,
+                    'total_leave_remaining' => (float) collect($leaveBalances)->sum('remaining_days'),
+                ],
+                'attendance_records' => $attendanceRecords,
+                'overtime_requests' => $overtimeRequests,
+                'leave_balances' => $leaveBalances,
+                'leave_requests' => $leaveRequests,
+            ];
+        }
+
+        if ($canViewComp) {
+            $loans = $employee->loans()
+                ->with(['approver:id,name', 'installments'])
+                ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'active' THEN 1 WHEN 'paid_off' THEN 2 ELSE 3 END")
+                ->orderByDesc('id')
+                ->limit(30)
+                ->get()
+                ->map(fn (EmployeeLoan $l) => [
+                    'id' => $l->id,
+                    'loan_type' => $l->loan_type,
+                    'principal_amount' => $l->principal_amount,
+                    'remaining_amount' => $l->remaining_amount,
+                    'tenor_months' => $l->tenor_months,
+                    'installment_amount' => $l->installment_amount,
+                    'start_period' => $l->start_period,
+                    'reason' => $l->reason,
+                    'status' => $l->status,
+                    'approver_name' => $l->approver?->name,
+                    'paid_installments_count' => $l->installments->whereIn('status', ['deducted', 'paid'])->count(),
+                    'created_at' => $l->created_at?->toISOString(),
+                ])->all();
+
+            $reimbursements = $employee->reimbursements()
+                ->with(['category:id,name,code', 'financeApprover:id,name', 'managerApprover:id,name'])
+                ->orderByDesc('transaction_date')
+                ->orderByDesc('id')
+                ->limit(30)
+                ->get()
+                ->map(fn (Reimbursement $r) => [
+                    'public_id' => $r->public_id,
+                    'category_name' => $r->category?->name ?? '-',
+                    'transaction_date' => $r->transaction_date->toDateString(),
+                    'merchant' => $r->merchant,
+                    'amount' => $r->amount,
+                    'approved_amount' => $r->approved_amount,
+                    'effective_amount' => $r->effectiveAmount(),
+                    'payout_method' => $r->payout_method,
+                    'status' => $r->status,
+                    'approver_name' => $r->financeApprover?->name ?? $r->managerApprover?->name,
+                    'paid_at' => $r->paid_at?->toISOString(),
+                ])->all();
+
+            $allEmpLoans = EmployeeLoan::query()->where('employee_id', $employee->id);
+            $allEmpReimb = Reimbursement::query()->where('employee_id', $employee->id);
+
+            $financeSummary = [
+                'summary' => [
+                    'active_loan_count' => (int) (clone $allEmpLoans)->where('status', 'active')->count(),
+                    'active_loan_remaining' => (int) (clone $allEmpLoans)->where('status', 'active')->sum('remaining_amount'),
+                    'paid_off_loan_count' => (int) (clone $allEmpLoans)->where('status', 'paid_off')->count(),
+                    'paid_off_loan_amount' => (int) (clone $allEmpLoans)->where('status', 'paid_off')->sum('principal_amount'),
+                    'pending_reimb_count' => (int) (clone $allEmpReimb)->whereIn('status', ['pending_manager', 'pending_finance', 'approved'])->count(),
+                    'paid_reimb_amount' => (int) (clone $allEmpReimb)->where('status', 'paid')->get(['amount', 'approved_amount'])->sum(fn ($r) => $r->effectiveAmount()),
+                ],
+                'loans' => $loans,
+                'reimbursements' => $reimbursements,
+            ];
+        }
 
         return Inertia::render('karyawan/show', [
             'employee' => [
@@ -361,6 +582,7 @@ class EmployeeController extends Controller
                 'fingerprint_pin' => $canViewPrivate ? $employee->fingerprint_pin : null,
                 'full_name' => $employee->full_name,
                 'work_email' => $employee->work_email,
+                'avatar_url' => $employee->user?->avatarUrl(),
                 'phone' => $canViewPrivate ? $employee->phone : null,
                 'gender' => $canViewPrivate ? $employee->gender : null,
                 'birth_date' => $canViewPrivate ? $employee->birth_date?->toDateString() : null,
@@ -368,7 +590,9 @@ class EmployeeController extends Controller
                 'address' => $canViewPrivate ? $employee->address : null,
                 'nik_masked' => $canViewPrivate ? SensitiveData::mask($employee->nik_encrypted, 4, 4) : null,
                 'npwp_masked' => $canViewPrivate ? SensitiveData::mask($employee->npwp_encrypted, 4, 3) : null,
+                'npwp_type' => $canViewPrivate ? $employee->npwp_type : null,
                 'bank_name' => $canViewPrivate ? $employee->bank_name : null,
+                'bank_branch' => $canViewPrivate ? $employee->bank_branch : null,
                 'bank_account_holder' => $canViewPrivate ? $employee->bank_account_holder : null,
                 'bank_account_masked' => $canViewPrivate ? SensitiveData::mask($employee->bank_account_encrypted, 3, 4) : null,
                 'employment_status' => $canViewPrivate ? $employee->employment_status : null,
@@ -379,14 +603,26 @@ class EmployeeController extends Controller
                 'ptkp_status' => $canViewPrivate ? $employee->ptkp_status : null,
                 'bpjs_kes_active' => $canViewPrivate ? $employee->bpjs_kes_active : null,
                 'bpjs_kes_number' => $canViewPrivate ? $employee->bpjs_kes_number : null,
+                'bpjs_kes_faskes' => $canViewPrivate ? $employee->bpjs_kes_faskes : null,
+                'bpjs_kes_family_count' => $canViewPrivate ? $employee->bpjs_kes_family_count : null,
                 'bpjs_tk_active' => $canViewPrivate ? $employee->bpjs_tk_active : null,
                 'bpjs_tk_number' => $canViewPrivate ? $employee->bpjs_tk_number : null,
+                'bpjs_tk_npp' => $canViewPrivate ? $employee->bpjs_tk_npp : null,
+                'bpjs_tk_jht_active' => $canViewPrivate ? $employee->bpjs_tk_jht_active : null,
+                'bpjs_tk_jp_active' => $canViewPrivate ? $employee->bpjs_tk_jp_active : null,
+                'bpjs_tk_jkk_active' => $canViewPrivate ? $employee->bpjs_tk_jkk_active : null,
+                'bpjs_tk_jkm_active' => $canViewPrivate ? $employee->bpjs_tk_jkm_active : null,
                 'is_active' => $employee->is_active,
                 'branch' => $employee->branch,
                 'department' => $employee->department,
                 'job_position' => $employee->jobPosition,
                 'manager' => $employee->manager,
             ],
+            'familyMembers' => $familyMembers,
+            'educations' => $educations,
+            'assets' => $assets,
+            'timeManagement' => $timeManagement,
+            'financeSummary' => $financeSummary,
             'compensations' => $canViewComp
                 ? $employee->compensations()->get()->map(fn (EmployeeCompensation $c) => [
                     'id' => $c->id,
@@ -418,10 +654,13 @@ class EmployeeController extends Controller
                 : [],
             'abilities' => [
                 'edit' => $canManage,
+                'edit_personal' => $canManage || $isSelf,
                 'view_private' => $canViewPrivate,
                 'view_compensation' => $canViewComp,
                 'edit_compensation' => $canEditComp,
+                'edit_payroll_info' => $canEditPayrollInfo,
                 'upload_document' => $canManage,
+                'manage_assets' => $canManage,
             ],
         ]);
     }
@@ -451,7 +690,9 @@ class EmployeeController extends Controller
                 'address' => $employee->address,
                 'nik_masked' => SensitiveData::mask($employee->nik_encrypted, 4, 4),
                 'npwp_masked' => SensitiveData::mask($employee->npwp_encrypted, 4, 3),
+                'npwp_type' => $employee->npwp_type,
                 'bank_name' => $employee->bank_name,
+                'bank_branch' => $employee->bank_branch,
                 'bank_account_holder' => $employee->bank_account_holder,
                 'bank_account_masked' => SensitiveData::mask($employee->bank_account_encrypted, 3, 4),
                 'employment_status' => $employee->employment_status,
@@ -462,8 +703,15 @@ class EmployeeController extends Controller
                 'ptkp_status' => $employee->ptkp_status,
                 'bpjs_kes_active' => $employee->bpjs_kes_active,
                 'bpjs_kes_number' => $employee->bpjs_kes_number,
+                'bpjs_kes_faskes' => $employee->bpjs_kes_faskes,
+                'bpjs_kes_family_count' => $employee->bpjs_kes_family_count,
                 'bpjs_tk_active' => $employee->bpjs_tk_active,
                 'bpjs_tk_number' => $employee->bpjs_tk_number,
+                'bpjs_tk_npp' => $employee->bpjs_tk_npp,
+                'bpjs_tk_jht_active' => $employee->bpjs_tk_jht_active,
+                'bpjs_tk_jp_active' => $employee->bpjs_tk_jp_active,
+                'bpjs_tk_jkk_active' => $employee->bpjs_tk_jkk_active,
+                'bpjs_tk_jkm_active' => $employee->bpjs_tk_jkm_active,
                 'is_active' => $employee->is_active,
             ],
             'options' => $this->formOptions($allowed, $employee->id),
@@ -489,7 +737,9 @@ class EmployeeController extends Controller
             'birth_date' => $data['birth_date'] ?? null,
             'marital_status' => $data['marital_status'] ?? null,
             'address' => $data['address'] ?? null,
+            'npwp_type' => $data['npwp_type'] ?? null,
             'bank_name' => $data['bank_name'] ?? null,
+            'bank_branch' => $data['bank_branch'] ?? null,
             'bank_account_holder' => $data['bank_account_holder'] ?? null,
             'employment_status' => $data['employment_status'],
             'work_mode' => $data['work_mode'],
@@ -499,8 +749,15 @@ class EmployeeController extends Controller
             'ptkp_status' => $data['ptkp_status'],
             'bpjs_kes_active' => (bool) ($data['bpjs_kes_active'] ?? true),
             'bpjs_kes_number' => $data['bpjs_kes_number'] ?? null,
+            'bpjs_kes_faskes' => $data['bpjs_kes_faskes'] ?? null,
+            'bpjs_kes_family_count' => (int) ($data['bpjs_kes_family_count'] ?? 0),
             'bpjs_tk_active' => (bool) ($data['bpjs_tk_active'] ?? true),
             'bpjs_tk_number' => $data['bpjs_tk_number'] ?? null,
+            'bpjs_tk_npp' => $data['bpjs_tk_npp'] ?? null,
+            'bpjs_tk_jht_active' => (bool) ($data['bpjs_tk_jht_active'] ?? true),
+            'bpjs_tk_jp_active' => (bool) ($data['bpjs_tk_jp_active'] ?? true),
+            'bpjs_tk_jkk_active' => (bool) ($data['bpjs_tk_jkk_active'] ?? true),
+            'bpjs_tk_jkm_active' => (bool) ($data['bpjs_tk_jkm_active'] ?? true),
             'is_active' => (bool) ($data['is_active'] ?? true),
         ];
 
@@ -576,7 +833,7 @@ class EmployeeController extends Controller
         abort_unless($allowed === null || in_array((int) $employee->branch_id, $allowed, true), 403);
 
         $data = $request->validate([
-            'doc_type' => ['required', 'in:ktp,npwp,pkwt,pkwtt,bpjs,certificate,other'],
+            'doc_type' => ['required', 'in:ktp,kk,npwp,ijazah,pkwt,pkwtt,sk,bpjs,sim,certificate,other'],
             'title' => ['required', 'string', 'max:150'],
             'expires_at' => ['nullable', 'date'],
             'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
@@ -676,6 +933,262 @@ class EmployeeController extends Controller
         AuditLogger::record('employee.archived', $employee, ['is_active' => true], ['is_active' => false], actor: $user);
 
         return redirect()->route('karyawan.index')->with('success', "Data {$employee->full_name} telah diarsipkan.");
+    }
+
+    public function updatePayrollInfo(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
+        abort_unless($canManage || $user->canViewCompensation(), 403);
+
+        $data = $request->validate([
+            'ptkp_status' => ['required', Rule::in(['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'])],
+            'npwp_type' => ['nullable', Rule::in(['personal', 'joint', 'none'])],
+            'npwp' => ['nullable', 'string', 'max:40'],
+            'bank_name' => ['nullable', 'string', 'max:60'],
+            'bank_branch' => ['nullable', 'string', 'max:120'],
+            'bank_account_holder' => ['nullable', 'string', 'max:160'],
+            'bank_account_number' => ['nullable', 'string', 'max:60'],
+            'bpjs_kes_active' => ['boolean'],
+            'bpjs_kes_number' => ['nullable', 'string', 'max:40'],
+            'bpjs_kes_faskes' => ['nullable', 'string', 'max:120'],
+            'bpjs_kes_family_count' => ['nullable', 'integer', 'min:0', 'max:10'],
+            'bpjs_tk_active' => ['boolean'],
+            'bpjs_tk_number' => ['nullable', 'string', 'max:40'],
+            'bpjs_tk_npp' => ['nullable', 'string', 'max:60'],
+            'bpjs_tk_jht_active' => ['boolean'],
+            'bpjs_tk_jp_active' => ['boolean'],
+            'bpjs_tk_jkk_active' => ['boolean'],
+            'bpjs_tk_jkm_active' => ['boolean'],
+        ]);
+
+        $payload = [
+            'ptkp_status' => $data['ptkp_status'],
+            'npwp_type' => $data['npwp_type'] ?? null,
+            'bank_name' => $data['bank_name'] ?? null,
+            'bank_branch' => $data['bank_branch'] ?? null,
+            'bank_account_holder' => $data['bank_account_holder'] ?? null,
+            'bpjs_kes_active' => (bool) ($data['bpjs_kes_active'] ?? false),
+            'bpjs_kes_number' => $data['bpjs_kes_number'] ?? null,
+            'bpjs_kes_faskes' => $data['bpjs_kes_faskes'] ?? null,
+            'bpjs_kes_family_count' => (int) ($data['bpjs_kes_family_count'] ?? 0),
+            'bpjs_tk_active' => (bool) ($data['bpjs_tk_active'] ?? false),
+            'bpjs_tk_number' => $data['bpjs_tk_number'] ?? null,
+            'bpjs_tk_npp' => $data['bpjs_tk_npp'] ?? null,
+            'bpjs_tk_jht_active' => (bool) ($data['bpjs_tk_jht_active'] ?? false),
+            'bpjs_tk_jp_active' => (bool) ($data['bpjs_tk_jp_active'] ?? false),
+            'bpjs_tk_jkk_active' => (bool) ($data['bpjs_tk_jkk_active'] ?? false),
+            'bpjs_tk_jkm_active' => (bool) ($data['bpjs_tk_jkm_active'] ?? false),
+        ];
+
+        if (! empty($data['npwp'])) {
+            $payload['npwp_encrypted'] = $data['npwp'];
+        }
+        if (! empty($data['bank_account_number'])) {
+            $payload['bank_account_encrypted'] = $data['bank_account_number'];
+        }
+
+        $employee->update($payload);
+
+        AuditLogger::record('employee.payroll_info_updated', $employee, null, [
+            'ptkp_status' => $employee->ptkp_status,
+            'bpjs_kes_active' => $employee->bpjs_kes_active,
+            'bpjs_tk_active' => $employee->bpjs_tk_active,
+            'bank_name' => $employee->bank_name,
+        ], actor: $user);
+
+        return back()->with('success', 'Detail BPJS, NPWP, dan rekening bank berhasil diperbarui.');
+    }
+
+    public function storeFamily(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        $isSelf = $user->employee?->id === $employee->id;
+        $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
+        abort_unless($canManage || $isSelf, 403);
+
+        $data = $request->validate([
+            'full_name' => ['required', 'string', 'max:160'],
+            'relationship' => ['required', Rule::in(['spouse', 'child', 'parent', 'sibling', 'other'])],
+            'birth_date' => ['nullable', 'date'],
+            'nik' => ['nullable', 'string', 'max:32'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'is_emergency_contact' => ['boolean'],
+            'is_bpjs_dependent' => ['boolean'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $member = $employee->familyMembers()->create([
+            'full_name' => $data['full_name'],
+            'relationship' => $data['relationship'],
+            'birth_date' => $data['birth_date'] ?? null,
+            'nik_encrypted' => ! empty($data['nik']) ? $data['nik'] : null,
+            'phone' => $data['phone'] ?? null,
+            'is_emergency_contact' => (bool) ($data['is_emergency_contact'] ?? false),
+            'is_bpjs_dependent' => (bool) ($data['is_bpjs_dependent'] ?? false),
+            'notes' => $data['notes'] ?? null,
+        ]);
+
+        AuditLogger::record('employee.family_added', $member, null, [
+            'employee_nip' => $employee->nip,
+            'relationship' => $member->relationship,
+        ], actor: $user);
+
+        return back()->with('success', 'Data anggota keluarga berhasil ditambahkan.');
+    }
+
+    public function destroyFamily(Request $request, Employee $employee, EmployeeFamilyMember $family): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        $isSelf = $user->employee?->id === $employee->id;
+        $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
+        abort_unless(($canManage || $isSelf) && (int) $family->employee_id === (int) $employee->id, 403);
+
+        $family->delete();
+
+        AuditLogger::record('employee.family_removed', $employee, null, [
+            'family_id' => $family->id,
+        ], actor: $user);
+
+        return back()->with('success', 'Data anggota keluarga dihapus.');
+    }
+
+    public function storeEducation(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        $isSelf = $user->employee?->id === $employee->id;
+        $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
+        abort_unless($canManage || $isSelf, 403);
+
+        $data = $request->validate([
+            'degree' => ['required', Rule::in(['sd', 'smp', 'sma', 'd1', 'd2', 'd3', 'd4', 's1', 's2', 's3', 'other'])],
+            'institution' => ['required', 'string', 'max:160'],
+            'major' => ['nullable', 'string', 'max:120'],
+            'start_year' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'end_year' => ['nullable', 'integer', 'min:1950', 'max:2100'],
+            'gpa' => ['nullable', 'string', 'max:20'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $edu = $employee->educations()->create($data);
+
+        AuditLogger::record('employee.education_added', $edu, null, [
+            'employee_nip' => $employee->nip,
+            'degree' => $edu->degree,
+            'institution' => $edu->institution,
+        ], actor: $user);
+
+        return back()->with('success', 'Riwayat pendidikan berhasil ditambahkan.');
+    }
+
+    public function destroyEducation(Request $request, Employee $employee, EmployeeEducation $education): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        $isSelf = $user->employee?->id === $employee->id;
+        $canManage = $user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true));
+        abort_unless(($canManage || $isSelf) && (int) $education->employee_id === (int) $employee->id, 403);
+
+        $education->delete();
+
+        AuditLogger::record('employee.education_removed', $employee, null, [
+            'education_id' => $education->id,
+        ], actor: $user);
+
+        return back()->with('success', 'Riwayat pendidikan dihapus.');
+    }
+
+    public function storeAsset(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        abort_unless($user->canManageEmployees() && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true)), 403);
+
+        $data = $request->validate([
+            'asset_name' => ['required', 'string', 'max:160'],
+            'category' => ['required', Rule::in(['laptop', 'phone', 'monitor', 'peripheral', 'vehicle', 'access_card', 'uniform', 'other'])],
+            'asset_code' => ['nullable', 'string', 'max:60'],
+            'assigned_date' => ['required', 'date'],
+            'condition' => ['required', Rule::in(['good', 'fair', 'damaged', 'lost'])],
+            'notes' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $asset = $employee->assets()->create([
+            ...$data,
+            'status' => 'borrowed',
+            'created_by' => $user->id,
+        ]);
+
+        AuditLogger::record('employee.asset_assigned', $asset, null, [
+            'employee_nip' => $employee->nip,
+            'asset_name' => $asset->asset_name,
+            'asset_code' => $asset->asset_code,
+        ], actor: $user);
+
+        return back()->with('success', 'Aset kantor berhasil dicatat pada karyawan.');
+    }
+
+    public function updateAsset(Request $request, Employee $employee, EmployeeAsset $asset): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        abort_unless(
+            $user->canManageEmployees()
+                && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true))
+                && (int) $asset->employee_id === (int) $employee->id,
+            403
+        );
+
+        $data = $request->validate([
+            'status' => ['required', Rule::in(['borrowed', 'returned', 'damaged', 'lost'])],
+            'condition' => ['required', Rule::in(['good', 'fair', 'damaged', 'lost'])],
+            'returned_date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $returnedDate = $data['status'] === 'returned'
+            ? ($data['returned_date'] ?? now()->toDateString())
+            : $data['returned_date'] ?? null;
+
+        $asset->update([
+            'status' => $data['status'],
+            'condition' => $data['condition'],
+            'returned_date' => $returnedDate,
+            'notes' => $data['notes'] ?? $asset->notes,
+        ]);
+
+        AuditLogger::record('employee.asset_updated', $asset, null, [
+            'employee_nip' => $employee->nip,
+            'status' => $asset->status,
+            'condition' => $asset->condition,
+        ], actor: $user);
+
+        return back()->with('success', 'Status aset berhasil diperbarui.');
+    }
+
+    public function destroyAsset(Request $request, Employee $employee, EmployeeAsset $asset): RedirectResponse
+    {
+        $user = $request->user();
+        $allowed = $user->accessibleBranchIds();
+        abort_unless(
+            $user->canManageEmployees()
+                && ($allowed === null || in_array((int) $employee->branch_id, $allowed, true))
+                && (int) $asset->employee_id === (int) $employee->id,
+            403
+        );
+
+        $asset->delete();
+
+        AuditLogger::record('employee.asset_removed', $employee, null, [
+            'asset_id' => $asset->id,
+            'asset_name' => $asset->asset_name,
+        ], actor: $user);
+
+        return back()->with('success', 'Data aset berhasil dihapus.');
     }
 
     /**

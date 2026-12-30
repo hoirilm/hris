@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { TableSkeleton } from '@/components/table-skeleton';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -37,11 +38,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    employmentStatusLabel,
-    formatDateId,
-    workModeLabel,
-} from '@/lib/format';
+import { useInitials } from '@/hooks/use-initials';
+import { employmentStatusLabel, formatDateId } from '@/lib/format';
 
 type EmployeeRow = {
     public_id: string;
@@ -49,6 +47,7 @@ type EmployeeRow = {
     fingerprint_pin: string | null;
     full_name: string;
     work_email: string;
+    avatar_url: string | null;
     phone: string | null;
     branch: { id: number; code: string; name: string } | null;
     department: string | null;
@@ -81,25 +80,18 @@ type Props = {
     };
 };
 
-type ColumnKey =
-    | 'branch'
-    | 'department'
-    | 'status'
-    | 'work_mode'
-    | 'pin'
-    | 'join_date';
+type ColumnKey = 'branch' | 'department' | 'status' | 'join_date';
 
 const columnMeta: Array<{ key: ColumnKey; label: string }> = [
     { key: 'branch', label: 'Cabang' },
     { key: 'department', label: 'Departemen / Jabatan' },
     { key: 'status', label: 'Status' },
-    { key: 'work_mode', label: 'Mode Kerja' },
-    { key: 'pin', label: 'PIN Mesin' },
     { key: 'join_date', label: 'Bergabung' },
 ];
 
 export default function KaryawanIndex({ employees, filters, options }: Props) {
     const { auth } = usePage().props;
+    const getInitials = useInitials();
     const canManage = Boolean(auth.user.permissions?.manage_employees);
 
     const [q, setQ] = useState(filters.q);
@@ -113,17 +105,12 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
         branch: true,
         department: true,
         status: canManage,
-        work_mode: true,
-        pin: canManage,
         join_date: canManage,
     });
     const availableColumns = canManage
         ? columnMeta
         : columnMeta.filter(
-              (col) =>
-                  col.key === 'branch' ||
-                  col.key === 'department' ||
-                  col.key === 'work_mode',
+              (col) => col.key === 'branch' || col.key === 'department',
           );
 
     useEffect(() => {
@@ -233,7 +220,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                         </h1>
                         <p className="text-sm text-muted-foreground">
                             {canManage
-                                ? `Direktori aktif, penempatan cabang, dan PIN mesin fingerprint (${employees.total} data).`
+                                ? `Direktori aktif dan penempatan cabang (${employees.total} data).`
                                 : `Direktori rekan kerja aktif dan bagan organisasi (${employees.total} orang).`}
                         </p>
                     </div>
@@ -469,15 +456,30 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                     <div className="flex items-start justify-between gap-2">
                                         <Link
                                             href={`/karyawan/${emp.public_id}`}
-                                            className="min-w-0 flex-1"
+                                            className="flex min-w-0 flex-1 items-center gap-3"
                                         >
-                                            <div className="truncate text-sm font-semibold hover:text-primary">
-                                                {emp.full_name}
-                                            </div>
-                                            <div className="truncate text-xs text-muted-foreground">
-                                                {emp.nip} ·{' '}
-                                                {emp.job_position ??
-                                                    'Tanpa jabatan'}
+                                            <Avatar className="size-10 shrink-0 overflow-hidden rounded-full ring-1 ring-border">
+                                                <AvatarImage
+                                                    src={
+                                                        emp.avatar_url ??
+                                                        undefined
+                                                    }
+                                                    alt={emp.full_name}
+                                                    className="object-cover"
+                                                />
+                                                <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+                                                    {getInitials(emp.full_name)}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="truncate text-sm font-semibold hover:text-primary">
+                                                    {emp.full_name}
+                                                </div>
+                                                <div className="truncate text-xs text-muted-foreground">
+                                                    {emp.nip} ·{' '}
+                                                    {emp.job_position ??
+                                                        'Tanpa jabatan'}
+                                                </div>
                                             </div>
                                         </Link>
                                         {emp.employment_status && (
@@ -505,10 +507,6 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                 {emp.branch.code}
                                             </Badge>
                                         )}
-                                        <Badge variant="outline">
-                                            {workModeLabel[emp.work_mode] ??
-                                                emp.work_mode}
-                                        </Badge>
                                         {emp.department && (
                                             <span className="text-muted-foreground">
                                                 {emp.department}
@@ -582,12 +580,6 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                 {sortIcon('employment_status')}
                                             </button>
                                         </th>
-                                    )}
-                                    {visibleCols.work_mode && (
-                                        <th className="px-4 py-3">Mode</th>
-                                    )}
-                                    {visibleCols.pin && (
-                                        <th className="px-4 py-3">PIN Mesin</th>
                                     )}
                                     {visibleCols.join_date && (
                                         <th className="px-4 py-3">
@@ -667,22 +659,45 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                     </td>
                                                 )}
                                                 <td className="px-4 py-3">
-                                                    <div className="flex items-center gap-2">
-                                                        <Link
-                                                            href={`/karyawan/${emp.public_id}`}
-                                                            className="font-medium hover:text-primary hover:underline"
-                                                        >
-                                                            {emp.full_name}
-                                                        </Link>
-                                                        {!emp.is_active && (
-                                                            <Badge variant="outline">
-                                                                Nonaktif
-                                                            </Badge>
-                                                        )}
-                                                    </div>
-                                                    <div className="text-xs text-muted-foreground">
-                                                        {emp.nip} ·{' '}
-                                                        {emp.work_email}
+                                                    <div className="flex items-center gap-3">
+                                                        <Avatar className="size-9 shrink-0 overflow-hidden rounded-full ring-1 ring-border">
+                                                            <AvatarImage
+                                                                src={
+                                                                    emp.avatar_url ??
+                                                                    undefined
+                                                                }
+                                                                alt={
+                                                                    emp.full_name
+                                                                }
+                                                                className="object-cover"
+                                                            />
+                                                            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+                                                                {getInitials(
+                                                                    emp.full_name,
+                                                                )}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="min-w-0">
+                                                            <div className="flex items-center gap-2">
+                                                                <Link
+                                                                    href={`/karyawan/${emp.public_id}`}
+                                                                    className="truncate font-medium hover:text-primary hover:underline"
+                                                                >
+                                                                    {
+                                                                        emp.full_name
+                                                                    }
+                                                                </Link>
+                                                                {!emp.is_active && (
+                                                                    <Badge variant="outline">
+                                                                        Nonaktif
+                                                                    </Badge>
+                                                                )}
+                                                            </div>
+                                                            <div className="truncate text-xs text-muted-foreground">
+                                                                {emp.nip} ·{' '}
+                                                                {emp.work_email}
+                                                            </div>
+                                                        </div>
                                                     </div>
                                                 </td>
                                                 {visibleCols.branch && (
@@ -746,21 +761,6 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                             </Badge>
                                                         </td>
                                                     )}
-                                                {visibleCols.work_mode && (
-                                                    <td className="px-4 py-3">
-                                                        <Badge variant="outline">
-                                                            {workModeLabel[
-                                                                emp.work_mode
-                                                            ] ?? emp.work_mode}
-                                                        </Badge>
-                                                    </td>
-                                                )}
-                                                {visibleCols.pin && (
-                                                    <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                                                        {emp.fingerprint_pin ??
-                                                            '-'}
-                                                    </td>
-                                                )}
                                                 {visibleCols.join_date && (
                                                     <td className="px-4 py-3 text-muted-foreground tabular-nums">
                                                         {formatDateId(

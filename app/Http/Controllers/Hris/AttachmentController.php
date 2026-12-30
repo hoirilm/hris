@@ -64,7 +64,8 @@ class AttachmentController extends Controller
             $emp = $avatarOwner->employee;
             $isSelf = (int) $user->id === (int) $avatarOwner->id;
             $isManager = $emp !== null && $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
-            $allowed = $isSelf || $isManager || $user->hasRole(['super_admin', 'hr_admin', 'branch_admin', 'payroll_finance']);
+            $sameBranchOrScope = $emp !== null && ($branchIds === null || in_array((int) $emp->branch_id, $branchIds, true));
+            $allowed = $isSelf || $isManager || $sameBranchOrScope || $user->hasRole(['super_admin', 'hr_admin', 'branch_admin', 'payroll_finance']);
         } elseif ($import = AttendanceImport::query()->where('attachment_id', $attachment->id)->first()) {
             $allowed = $user->canManageAttendance() && ($branchIds === null || in_array((int) $import->branch_id, $branchIds, true));
         } elseif ($user->hasRole(['super_admin', 'hr_admin', 'payroll_finance'])) {

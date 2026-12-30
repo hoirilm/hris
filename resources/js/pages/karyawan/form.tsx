@@ -31,6 +31,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { npwpTypeLabel } from '@/lib/format';
 
 type OptionItem = {
     id: number;
@@ -57,7 +58,9 @@ type EmployeeEdit = {
     address: string | null;
     nik_masked: string | null;
     npwp_masked: string | null;
+    npwp_type: string | null;
     bank_name: string | null;
+    bank_branch: string | null;
     bank_account_holder: string | null;
     bank_account_masked: string | null;
     employment_status: string;
@@ -68,8 +71,15 @@ type EmployeeEdit = {
     ptkp_status: string;
     bpjs_kes_active: boolean;
     bpjs_kes_number: string | null;
+    bpjs_kes_faskes: string | null;
+    bpjs_kes_family_count: number | null;
     bpjs_tk_active: boolean;
     bpjs_tk_number: string | null;
+    bpjs_tk_npp: string | null;
+    bpjs_tk_jht_active: boolean | null;
+    bpjs_tk_jp_active: boolean | null;
+    bpjs_tk_jkk_active: boolean | null;
+    bpjs_tk_jkm_active: boolean | null;
     is_active: boolean;
 };
 
@@ -125,6 +135,7 @@ export default function KaryawanForm({ employee, options }: Props) {
                     'employment_status',
                     'join_date',
                     'contract_end_date',
+                    'resign_date',
                 ],
             },
             {
@@ -135,10 +146,17 @@ export default function KaryawanForm({ employee, options }: Props) {
                 fields: [
                     'nik',
                     'npwp',
+                    'npwp_type',
                     'ptkp_status',
                     'bank_name',
+                    'bank_branch',
                     'bank_account_holder',
                     'bank_account_number',
+                    'bpjs_kes_number',
+                    'bpjs_kes_faskes',
+                    'bpjs_kes_family_count',
+                    'bpjs_tk_number',
+                    'bpjs_tk_npp',
                 ],
             },
         ];
@@ -186,18 +204,28 @@ export default function KaryawanForm({ employee, options }: Props) {
         address: employee?.address ?? '',
         nik: '',
         npwp: '',
+        npwp_type: employee?.npwp_type ?? 'personal',
         bank_name: employee?.bank_name ?? '',
+        bank_branch: employee?.bank_branch ?? '',
         bank_account_holder: employee?.bank_account_holder ?? '',
         bank_account_number: '',
         employment_status: employee?.employment_status ?? 'pkwtt',
         work_mode: employee?.work_mode ?? 'hybrid',
         join_date: employee?.join_date ?? new Date().toISOString().slice(0, 10),
         contract_end_date: employee?.contract_end_date ?? '',
+        resign_date: employee?.resign_date ?? '',
         ptkp_status: employee?.ptkp_status ?? 'TK/0',
         bpjs_kes_active: employee?.bpjs_kes_active ?? true,
         bpjs_kes_number: employee?.bpjs_kes_number ?? '',
+        bpjs_kes_faskes: employee?.bpjs_kes_faskes ?? '',
+        bpjs_kes_family_count: String(employee?.bpjs_kes_family_count ?? 0),
         bpjs_tk_active: employee?.bpjs_tk_active ?? true,
         bpjs_tk_number: employee?.bpjs_tk_number ?? '',
+        bpjs_tk_npp: employee?.bpjs_tk_npp ?? '',
+        bpjs_tk_jht_active: employee?.bpjs_tk_jht_active ?? true,
+        bpjs_tk_jp_active: employee?.bpjs_tk_jp_active ?? true,
+        bpjs_tk_jkk_active: employee?.bpjs_tk_jkk_active ?? true,
+        bpjs_tk_jkm_active: employee?.bpjs_tk_jkm_active ?? true,
         is_active: employee?.is_active ?? true,
         base_salary: '',
         fixed_allowance: '0',
@@ -278,8 +306,16 @@ export default function KaryawanForm({ employee, options }: Props) {
         };
 
         if (isEdit && employee) {
+            form.transform((d) => ({
+                ...d,
+                bpjs_kes_family_count: Number(d.bpjs_kes_family_count || 0),
+            }));
             form.put(`/karyawan/${employee.public_id}`, opts);
         } else {
+            form.transform((d) => ({
+                ...d,
+                bpjs_kes_family_count: Number(d.bpjs_kes_family_count || 0),
+            }));
             form.post('/karyawan', opts);
         }
     };
@@ -778,6 +814,27 @@ export default function KaryawanForm({ employee, options }: Props) {
                                     message={getError('contract_end_date')}
                                 />
                             </div>
+                            {isEdit && (
+                                <div className="grid gap-2">
+                                    <Label htmlFor="resign_date">
+                                        Tanggal Resign (Opsional)
+                                    </Label>
+                                    <Input
+                                        id="resign_date"
+                                        type="date"
+                                        value={form.data.resign_date}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'resign_date',
+                                                e.target.value,
+                                            )
+                                        }
+                                    />
+                                    <InputError
+                                        message={getError('resign_date')}
+                                    />
+                                </div>
+                            )}
                         </CardContent>
                     </Card>
                 )}
@@ -836,6 +893,28 @@ export default function KaryawanForm({ employee, options }: Props) {
                                 <InputError message={getError('npwp')} />
                             </div>
                             <div className="grid gap-2">
+                                <Label>Jenis NPWP</Label>
+                                <Select
+                                    value={form.data.npwp_type || 'personal'}
+                                    onValueChange={(v) =>
+                                        form.setData('npwp_type', v)
+                                    }
+                                >
+                                    <SelectTrigger>
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {Object.entries(npwpTypeLabel).map(
+                                            ([k, v]) => (
+                                                <SelectItem key={k} value={k}>
+                                                    {v}
+                                                </SelectItem>
+                                            ),
+                                        )}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="grid gap-2">
                                 <Label>Status PTKP *</Label>
                                 <Select
                                     value={form.data.ptkp_status}
@@ -879,6 +958,22 @@ export default function KaryawanForm({ employee, options }: Props) {
                                 />
                             </div>
                             <div className="grid gap-2">
+                                <Label htmlFor="bank_branch">
+                                    Kantor Cabang Bank
+                                </Label>
+                                <Input
+                                    id="bank_branch"
+                                    value={form.data.bank_branch}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'bank_branch',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="KCP Sudirman"
+                                />
+                            </div>
+                            <div className="grid gap-2">
                                 <Label htmlFor="bank_account_holder">
                                     Atas Nama Rekening
                                 </Label>
@@ -911,35 +1006,195 @@ export default function KaryawanForm({ employee, options }: Props) {
                                     }
                                 />
                             </div>
-                            <div className="flex items-center space-x-2">
-                                <Checkbox
-                                    id="bpjs_kes"
-                                    checked={form.data.bpjs_kes_active}
-                                    onCheckedChange={(v) =>
-                                        form.setData(
-                                            'bpjs_kes_active',
-                                            Boolean(v),
-                                        )
-                                    }
-                                />
-                                <Label htmlFor="bpjs_kes">
-                                    Peserta BPJS Kesehatan
-                                </Label>
+
+                            {/* Detail BPJS Kesehatan */}
+                            <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5 sm:col-span-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        BPJS Kesehatan
+                                    </span>
+                                    <label className="flex items-center gap-2 text-sm">
+                                        <Checkbox
+                                            id="bpjs_kes"
+                                            checked={form.data.bpjs_kes_active}
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'bpjs_kes_active',
+                                                    Boolean(v),
+                                                )
+                                            }
+                                        />
+                                        Peserta Aktif
+                                    </label>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="bpjs_kes_number">
+                                            No. Kartu BPJS Kes
+                                        </Label>
+                                        <Input
+                                            id="bpjs_kes_number"
+                                            value={form.data.bpjs_kes_number}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'bpjs_kes_number',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="000xxxxxxxxxx"
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="bpjs_kes_faskes">
+                                            Faskes Tingkat 1
+                                        </Label>
+                                        <Input
+                                            id="bpjs_kes_faskes"
+                                            value={form.data.bpjs_kes_faskes}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'bpjs_kes_faskes',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="Klinik / Puskesmas"
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="bpjs_kes_family_count">
+                                            Jumlah Tanggungan
+                                        </Label>
+                                        <Input
+                                            id="bpjs_kes_family_count"
+                                            type="number"
+                                            min={0}
+                                            max={10}
+                                            value={
+                                                form.data.bpjs_kes_family_count
+                                            }
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'bpjs_kes_family_count',
+                                                    e.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                </div>
                             </div>
-                            <div className="flex items-center space-x-2">
-                                <Checkbox
-                                    id="bpjs_tk"
-                                    checked={form.data.bpjs_tk_active}
-                                    onCheckedChange={(v) =>
-                                        form.setData(
-                                            'bpjs_tk_active',
-                                            Boolean(v),
-                                        )
-                                    }
-                                />
-                                <Label htmlFor="bpjs_tk">
-                                    Peserta BPJS Ketenagakerjaan
-                                </Label>
+
+                            {/* Detail BPJS Ketenagakerjaan */}
+                            <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5 sm:col-span-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                        BPJS Ketenagakerjaan
+                                    </span>
+                                    <label className="flex items-center gap-2 text-sm">
+                                        <Checkbox
+                                            id="bpjs_tk"
+                                            checked={form.data.bpjs_tk_active}
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'bpjs_tk_active',
+                                                    Boolean(v),
+                                                )
+                                            }
+                                        />
+                                        Peserta Aktif
+                                    </label>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="bpjs_tk_number">
+                                            No. KPJ / Peserta
+                                        </Label>
+                                        <Input
+                                            id="bpjs_tk_number"
+                                            value={form.data.bpjs_tk_number}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'bpjs_tk_number',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="11 digit KPJ"
+                                        />
+                                    </div>
+                                    <div className="grid gap-1.5">
+                                        <Label htmlFor="bpjs_tk_npp">
+                                            NPP Perusahaan
+                                        </Label>
+                                        <Input
+                                            id="bpjs_tk_npp"
+                                            value={form.data.bpjs_tk_npp}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'bpjs_tk_npp',
+                                                    e.target.value,
+                                                )
+                                            }
+                                            placeholder="Opsional"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="flex flex-wrap gap-4 pt-1 text-sm">
+                                    <label className="flex items-center gap-2">
+                                        <Checkbox
+                                            checked={
+                                                form.data.bpjs_tk_jht_active
+                                            }
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'bpjs_tk_jht_active',
+                                                    Boolean(v),
+                                                )
+                                            }
+                                        />
+                                        JHT
+                                    </label>
+                                    <label className="flex items-center gap-2">
+                                        <Checkbox
+                                            checked={
+                                                form.data.bpjs_tk_jp_active
+                                            }
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'bpjs_tk_jp_active',
+                                                    Boolean(v),
+                                                )
+                                            }
+                                        />
+                                        JP
+                                    </label>
+                                    <label className="flex items-center gap-2">
+                                        <Checkbox
+                                            checked={
+                                                form.data.bpjs_tk_jkk_active
+                                            }
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'bpjs_tk_jkk_active',
+                                                    Boolean(v),
+                                                )
+                                            }
+                                        />
+                                        JKK
+                                    </label>
+                                    <label className="flex items-center gap-2">
+                                        <Checkbox
+                                            checked={
+                                                form.data.bpjs_tk_jkm_active
+                                            }
+                                            onCheckedChange={(v) =>
+                                                form.setData(
+                                                    'bpjs_tk_jkm_active',
+                                                    Boolean(v),
+                                                )
+                                            }
+                                        />
+                                        JKM
+                                    </label>
+                                </div>
                             </div>
                         </CardContent>
                     </Card>

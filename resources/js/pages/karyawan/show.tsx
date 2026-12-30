@@ -1,26 +1,21 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
-    Download,
+    Clock,
     Eye,
     EyeOff,
-    FileUp,
+    FolderOpen,
     Lock,
     Pencil,
-    Plus,
+    Receipt,
     Trash2,
+    UserRound,
+    Wallet,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import InputError from '@/components/input-error';
-import { RupiahInput } from '@/components/rupiah-input';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Dialog,
     DialogContent,
@@ -32,90 +27,58 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { useInitials } from '@/hooks/use-initials';
 import {
-    docTypeLabel,
     employmentStatusLabel,
-    formatDateId,
-    formatRupiah,
     getXsrfToken,
     workModeLabel,
 } from '@/lib/format';
+import { DocumentsAssetsPanel } from './profile-tabs/documents-assets-panel';
+import { FinancePanel } from './profile-tabs/finance-panel';
+import { GeneralInfoPanel } from './profile-tabs/general-info-panel';
+import { PayrollDetailPanel } from './profile-tabs/payroll-panel';
+import { TimeManagementPanel } from './profile-tabs/time-management-panel';
+import type {
+    AssetRow,
+    CompensationRow,
+    DocumentRow,
+    EducationRow,
+    EmployeeAbilities,
+    EmployeeDetail,
+    FamilyMemberRow,
+    FinanceSummaryData,
+    TimeManagementData,
+} from './profile-tabs/types';
 
 type Props = {
-    employee: {
-        public_id: string;
-        nip: string;
-        fingerprint_pin: string | null;
-        full_name: string;
-        work_email: string;
-        phone: string | null;
-        nik_masked: string | null;
-        npwp_masked: string | null;
-        bank_name: string | null;
-        bank_account_holder: string | null;
-        bank_account_masked: string | null;
-        employment_status: string | null;
-        work_mode: string;
-        join_date: string | null;
-        contract_end_date: string | null;
-        ptkp_status: string | null;
-        bpjs_kes_active: boolean | null;
-        bpjs_tk_active: boolean | null;
-        is_active: boolean;
-        branch: {
-            code: string;
-            name: string;
-            city: string | null;
-            timezone: string;
-        } | null;
-        department: { name: string } | null;
-        job_position: { name: string; level_name: string } | null;
-        manager: { public_id: string; full_name: string; nip: string } | null;
-    };
-    compensations: Array<{
-        id: number;
-        effective_from: string | null;
-        effective_to: string | null;
-        base_salary: number;
-        fixed_allowance: number;
-        daily_meal_allowance: number;
-        daily_transport_allow: number;
-        notes: string | null;
-    }>;
-    documents: Array<{
-        id: number;
-        doc_type: string;
-        title: string;
-        expires_at: string | null;
-        file_name: string | null;
-        size_bytes: number | null;
-        download_url: string | null;
-    }>;
-    abilities: {
-        edit: boolean;
-        view_private: boolean;
-        view_compensation: boolean;
-        edit_compensation: boolean;
-        upload_document: boolean;
-    };
+    employee: EmployeeDetail;
+    familyMembers: FamilyMemberRow[];
+    educations: EducationRow[];
+    assets: AssetRow[];
+    timeManagement: TimeManagementData | null;
+    financeSummary: FinanceSummaryData | null;
+    compensations: CompensationRow[];
+    documents: DocumentRow[];
+    abilities: EmployeeAbilities;
 };
+
+type TabKey = 'umum' | 'payroll' | 'time' | 'finance' | 'dokumen';
 
 export default function KaryawanShow({
     employee,
+    familyMembers,
+    educations,
+    assets,
+    timeManagement,
+    financeSummary,
     compensations,
     documents,
     abilities,
 }: Props) {
-    const [compOpen, setCompOpen] = useState(false);
-    const [docOpen, setDocOpen] = useState(false);
+    const getInitials = useInitials();
+    const [activeTab, setActiveTab] = useState<TabKey>('umum');
+    const [avatarOpen, setAvatarOpen] = useState(false);
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [revealTarget, setRevealTarget] = useState<
         'nik' | 'npwp' | 'bank_account_number' | null
@@ -200,7 +163,7 @@ export default function KaryawanShow({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-9 shrink-0 sm:size-8"
+                                className="size-8 shrink-0"
                                 aria-label={`Sembunyikan ${label}`}
                                 onClick={() =>
                                     setRevealed((prev) => {
@@ -217,7 +180,7 @@ export default function KaryawanShow({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-9 shrink-0 sm:size-8"
+                                className="size-8 shrink-0"
                                 aria-label={`Tampilkan ${label}`}
                                 title="Tampilkan (wajib kata sandi & tercatat di audit log)"
                                 onClick={() => {
@@ -235,80 +198,89 @@ export default function KaryawanShow({
         );
     };
 
-    const compForm = useForm({
-        effective_from: new Date().toISOString().slice(0, 10),
-        base_salary: String(compensations[0]?.base_salary ?? 0),
-        fixed_allowance: String(compensations[0]?.fixed_allowance ?? 0),
-        daily_meal_allowance: String(
-            compensations[0]?.daily_meal_allowance ?? 35000,
-        ),
-        daily_transport_allow: String(
-            compensations[0]?.daily_transport_allow ?? 25000,
-        ),
-        notes: '',
-    });
-
-    const docForm = useForm<{
-        doc_type: string;
-        title: string;
-        expires_at: string;
-        file: File | null;
-    }>({
-        doc_type: 'pkwt',
-        title: '',
-        expires_at: '',
-        file: null,
-    });
-
-    const submitComp = (e: React.FormEvent) => {
-        e.preventDefault();
-        compForm.post(`/karyawan/${employee.public_id}/kompensasi`, {
-            onSuccess: () => {
-                setCompOpen(false);
-                compForm.setData('notes', '');
-            },
-        });
-    };
-
-    const submitDoc = (e: React.FormEvent) => {
-        e.preventDefault();
-        docForm.post(`/karyawan/${employee.public_id}/dokumen`, {
-            forceFormData: true,
-            onSuccess: () => {
-                setDocOpen(false);
-                docForm.reset();
-            },
-        });
-    };
+    const tabs: Array<{
+        key: TabKey;
+        label: string;
+        icon: typeof UserRound;
+        count?: number;
+    }> = [
+        { key: 'umum', label: 'Umum', icon: UserRound },
+        { key: 'payroll', label: 'Payroll & BPJS', icon: Wallet },
+        { key: 'time', label: 'Time Management', icon: Clock },
+        ...(abilities.view_compensation && financeSummary
+            ? [
+                  {
+                      key: 'finance' as const,
+                      label: 'Finance',
+                      icon: Receipt,
+                      count:
+                          financeSummary.summary.active_loan_count +
+                          financeSummary.summary.pending_reimb_count,
+                  },
+              ]
+            : []),
+        {
+            key: 'dokumen',
+            label: 'Dokumen & Aset',
+            icon: FolderOpen,
+            count: documents.length + assets.length,
+        },
+    ];
 
     return (
         <>
             <Head title={employee.full_name} />
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-4 md:p-6">
+            <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
+                {/* Profile Header */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h1 className="text-2xl font-semibold tracking-tight">
-                                {employee.full_name}
-                            </h1>
-                            {employee.employment_status && (
-                                <Badge>
-                                    {employmentStatusLabel[
-                                        employee.employment_status
-                                    ] ?? employee.employment_status}
-                                </Badge>
+                    <div className="flex items-start gap-4">
+                        <button
+                            type="button"
+                            onClick={() => setAvatarOpen(true)}
+                            aria-label={`Lihat foto ${employee.full_name}`}
+                            className="group relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                            title="Klik untuk melihat detail foto"
+                        >
+                            <Avatar className="size-14 overflow-hidden rounded-full ring-2 ring-border transition-all group-hover:ring-primary sm:size-16">
+                                <AvatarImage
+                                    src={employee.avatar_url ?? undefined}
+                                    alt={employee.full_name}
+                                    className="object-cover"
+                                />
+                                <AvatarFallback className="bg-primary/10 text-lg font-semibold text-primary">
+                                    {getInitials(employee.full_name)}
+                                </AvatarFallback>
+                            </Avatar>
+                            {employee.avatar_url && (
+                                <span className="pointer-events-none absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground opacity-90 shadow-sm transition-transform group-hover:scale-110">
+                                    <Eye className="size-2.5" />
+                                </span>
                             )}
-                            <Badge variant="outline">
-                                {workModeLabel[employee.work_mode] ??
-                                    employee.work_mode}
-                            </Badge>
+                        </button>
+                        <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h1 className="text-2xl font-semibold tracking-tight">
+                                    {employee.full_name}
+                                </h1>
+                                {employee.employment_status && (
+                                    <Badge>
+                                        {employmentStatusLabel[
+                                            employee.employment_status
+                                        ] ?? employee.employment_status}
+                                    </Badge>
+                                )}
+                                <Badge variant="outline">
+                                    {workModeLabel[employee.work_mode] ??
+                                        employee.work_mode}
+                                </Badge>
+                            </div>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                {employee.nip} ·{' '}
+                                {employee.job_position?.name ?? 'Tanpa jabatan'}{' '}
+                                · {employee.department?.name ?? '-'} ·{' '}
+                                {employee.branch?.name ?? '-'}
+                            </p>
                         </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {employee.nip} ·{' '}
-                            {employee.job_position?.name ?? 'Tanpa jabatan'} ·{' '}
-                            {employee.department?.name ?? '-'} ·{' '}
-                            {employee.branch?.name ?? '-'}
-                        </p>
                     </div>
                     {abilities.edit && (
                         <div className="flex items-center gap-2">
@@ -368,18 +340,15 @@ export default function KaryawanShow({
                     )}
                 </div>
 
-                <div
-                    className={`grid gap-4 ${abilities.view_private ? 'md:grid-cols-2' : 'grid-cols-1'}`}
-                >
+                {/* Colleague view (non-private) vs full tabbed profile */}
+                {!abilities.view_private ? (
                     <Card>
                         <CardHeader>
                             <CardTitle className="text-base">
-                                {abilities.view_private
-                                    ? 'Informasi Kepegawaian'
-                                    : 'Profil Direktori Tim'}
+                                Profil Direktori Tim
                             </CardTitle>
                         </CardHeader>
-                        <CardContent className="grid grid-cols-2 gap-y-3 text-sm">
+                        <CardContent className="grid grid-cols-2 gap-y-3 text-sm sm:max-w-lg">
                             <span className="text-muted-foreground">
                                 Email Kerja
                             </span>
@@ -405,7 +374,7 @@ export default function KaryawanShow({
                                 {employee.manager ? (
                                     <Link
                                         href={`/karyawan/${employee.manager.public_id}`}
-                                        className="hover:underline"
+                                        className="text-primary hover:underline"
                                     >
                                         {employee.manager.full_name}
                                     </Link>
@@ -413,574 +382,201 @@ export default function KaryawanShow({
                                     '-'
                                 )}
                             </span>
-                            {abilities.view_private && (
-                                <>
-                                    <span className="text-muted-foreground">
-                                        No. HP
-                                    </span>
-                                    <span>{employee.phone ?? '-'}</span>
-                                    <span className="text-muted-foreground">
-                                        PIN Fingerprint
-                                    </span>
-                                    <span className="font-mono">
-                                        {employee.fingerprint_pin ?? '-'}
-                                    </span>
-                                    <span className="text-muted-foreground">
-                                        Tanggal Bergabung
-                                    </span>
-                                    <span>
-                                        {formatDateId(employee.join_date)}
-                                    </span>
-                                    <span className="text-muted-foreground">
-                                        Berakhir Kontrak
-                                    </span>
-                                    <span>
-                                        {formatDateId(
-                                            employee.contract_end_date,
-                                        )}
-                                    </span>
-                                    <span className="text-muted-foreground">
-                                        Status PTKP
-                                    </span>
-                                    <span>
-                                        <Badge variant="outline">
-                                            {employee.ptkp_status ?? '-'}
-                                        </Badge>
-                                    </span>
-                                </>
-                            )}
                         </CardContent>
                     </Card>
-
-                    {abilities.view_private && (
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2 text-base">
-                                    <Lock className="size-4" />
-                                    Identitas Sensitif & Rekening
-                                </CardTitle>
-                                <CardDescription>
-                                    Tersimpan terenkripsi, ditampilkan tersamar
-                                    untuk keamanan.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="grid grid-cols-2 items-center gap-y-3 text-sm">
-                                {renderPiiRow(
-                                    'NIK',
-                                    'nik',
-                                    employee.nik_masked,
-                                )}
-                                {renderPiiRow(
-                                    'NPWP',
-                                    'npwp',
-                                    employee.npwp_masked,
-                                )}
-                                <span className="text-muted-foreground">
-                                    Bank
-                                </span>
-                                <span>{employee.bank_name ?? '-'}</span>
-                                {renderPiiRow(
-                                    'No. Rekening',
-                                    'bank_account_number',
-                                    employee.bank_account_masked,
-                                )}
-                                <span className="text-muted-foreground">
-                                    BPJS Kesehatan
-                                </span>
-                                <span>
-                                    {employee.bpjs_kes_active
-                                        ? 'Aktif'
-                                        : 'Nonaktif'}
-                                </span>
-                                <span className="text-muted-foreground">
-                                    BPJS TK
-                                </span>
-                                <span>
-                                    {employee.bpjs_tk_active
-                                        ? 'Aktif'
-                                        : 'Nonaktif'}
-                                </span>
-                            </CardContent>
-                        </Card>
-                    )}
-
-                    <Dialog
-                        open={revealTarget !== null}
-                        onOpenChange={(o) => !o && setRevealTarget(null)}
-                    >
-                        <DialogContent className="max-w-md">
-                            <DialogHeader>
-                                <DialogTitle className="flex items-center gap-2">
-                                    <Lock className="size-4 text-primary" />
-                                    Konfirmasi Pembukaan Data Sensitif
-                                </DialogTitle>
-                                <DialogDescription>
-                                    Akses ini akan tercatat permanen di audit
-                                    log. Nilai asli otomatis disembunyikan
-                                    kembali dalam 20 detik.
-                                </DialogDescription>
-                            </DialogHeader>
-                            <form
-                                onSubmit={submitReveal}
-                                className="grid gap-3"
-                            >
-                                <div className="grid gap-1.5">
-                                    <Label htmlFor="reveal-password">
-                                        Kata Sandi Anda *
-                                    </Label>
-                                    <Input
-                                        id="reveal-password"
-                                        type="password"
-                                        value={revealPassword}
-                                        onChange={(e) =>
-                                            setRevealPassword(e.target.value)
-                                        }
-                                        placeholder="Masukkan kata sandi akun Anda"
-                                        required
-                                        autoFocus
-                                    />
-                                </div>
-                                <div className="grid gap-1.5">
-                                    <Label htmlFor="reveal-reason">
-                                        Alasan Akses (Opsional)
-                                    </Label>
-                                    <Input
-                                        id="reveal-reason"
-                                        value={revealReason}
-                                        onChange={(e) =>
-                                            setRevealReason(e.target.value)
-                                        }
-                                        placeholder="Contoh: Verifikasi pajak / BPJS"
-                                    />
-                                </div>
-                                {revealError && (
-                                    <p className="text-xs text-destructive">
-                                        {revealError}
-                                    </p>
-                                )}
-                                <DialogFooter>
-                                    <Button
+                ) : (
+                    <>
+                        {/* Tab Navigation */}
+                        <div
+                            role="tablist"
+                            aria-label="Bagian Profil Karyawan"
+                            className="flex gap-1.5 overflow-x-auto rounded-2xl border border-border/80 bg-card/60 p-1.5"
+                        >
+                            {tabs.map((tab) => {
+                                const Icon = tab.icon;
+                                const active = activeTab === tab.key;
+                                return (
+                                    <button
+                                        key={tab.key}
                                         type="button"
-                                        variant="outline"
-                                        onClick={() => setRevealTarget(null)}
+                                        role="tab"
+                                        aria-selected={active}
+                                        onClick={() => setActiveTab(tab.key)}
+                                        className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
+                                            active
+                                                ? 'bg-primary text-primary-foreground shadow-sm'
+                                                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                                        }`}
                                     >
-                                        Batal
-                                    </Button>
-                                    <Button type="submit" disabled={revealing}>
-                                        {revealing && <Spinner />}
-                                        Tampilkan Data
-                                    </Button>
-                                </DialogFooter>
-                            </form>
-                        </DialogContent>
-                    </Dialog>
-                </div>
-
-                {abilities.view_compensation && (
-                    <Card>
-                        <CardHeader className="flex flex-row items-center justify-between">
-                            <div>
-                                <CardTitle className="text-base">
-                                    Riwayat Kompensasi
-                                </CardTitle>
-                                <CardDescription>
-                                    Berbasis tanggal berlaku agar slip gaji lama
-                                    tidak berubah.
-                                </CardDescription>
-                            </div>
-                            {abilities.edit_compensation && (
-                                <Dialog
-                                    open={compOpen}
-                                    onOpenChange={setCompOpen}
-                                >
-                                    <DialogTrigger asChild>
-                                        <Button size="sm" variant="outline">
-                                            <Plus className="mr-1.5 size-4" />
-                                            Penyesuaian Baru
-                                        </Button>
-                                    </DialogTrigger>
-                                    <DialogContent>
-                                        <DialogHeader>
-                                            <DialogTitle>
-                                                Catat Penyesuaian Gaji
-                                            </DialogTitle>
-                                            <DialogDescription>
-                                                Otomatis menutup periode lama
-                                                dan mencatat jejak di audit log.
-                                            </DialogDescription>
-                                        </DialogHeader>
-                                        <form
-                                            onSubmit={submitComp}
-                                            className="grid gap-3"
-                                        >
-                                            <div className="grid gap-1.5">
-                                                <Label>Berlaku Mulai</Label>
-                                                <Input
-                                                    type="date"
-                                                    value={
-                                                        compForm.data
-                                                            .effective_from
-                                                    }
-                                                    onChange={(e) =>
-                                                        compForm.setData(
-                                                            'effective_from',
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    required
-                                                />
-                                            </div>
-                                            <div className="grid grid-cols-2 gap-3">
-                                                <div className="grid gap-1.5">
-                                                    <Label>
-                                                        Gaji Pokok (Rp)
-                                                    </Label>
-                                                    <RupiahInput
-                                                        value={
-                                                            compForm.data
-                                                                .base_salary
-                                                        }
-                                                        onValueChange={(v) =>
-                                                            compForm.setData(
-                                                                'base_salary',
-                                                                v,
-                                                            )
-                                                        }
-                                                        required
-                                                    />
-                                                </div>
-                                                <div className="grid gap-1.5">
-                                                    <Label>
-                                                        Tunjangan Tetap
-                                                    </Label>
-                                                    <RupiahInput
-                                                        value={
-                                                            compForm.data
-                                                                .fixed_allowance
-                                                        }
-                                                        onValueChange={(v) =>
-                                                            compForm.setData(
-                                                                'fixed_allowance',
-                                                                v,
-                                                            )
-                                                        }
-                                                        required
-                                                    />
-                                                </div>
-                                                <div className="grid gap-1.5">
-                                                    <Label>
-                                                        Uang Makan/Hari
-                                                    </Label>
-                                                    <RupiahInput
-                                                        value={
-                                                            compForm.data
-                                                                .daily_meal_allowance
-                                                        }
-                                                        onValueChange={(v) =>
-                                                            compForm.setData(
-                                                                'daily_meal_allowance',
-                                                                v,
-                                                            )
-                                                        }
-                                                        required
-                                                    />
-                                                </div>
-                                                <div className="grid gap-1.5">
-                                                    <Label>
-                                                        Transport/Hari
-                                                    </Label>
-                                                    <RupiahInput
-                                                        value={
-                                                            compForm.data
-                                                                .daily_transport_allow
-                                                        }
-                                                        onValueChange={(v) =>
-                                                            compForm.setData(
-                                                                'daily_transport_allow',
-                                                                v,
-                                                            )
-                                                        }
-                                                        required
-                                                    />
-                                                </div>
-                                            </div>
-                                            <div className="grid gap-1.5">
-                                                <Label>Catatan / Alasan</Label>
-                                                <Input
-                                                    value={compForm.data.notes}
-                                                    onChange={(e) =>
-                                                        compForm.setData(
-                                                            'notes',
-                                                            e.target.value,
-                                                        )
-                                                    }
-                                                    placeholder="Contoh: Penyesuaian tahunan 2027"
-                                                />
-                                            </div>
-                                            <DialogFooter className="mt-2">
-                                                <Button
-                                                    type="submit"
-                                                    disabled={
-                                                        compForm.processing
-                                                    }
+                                        <Icon className="size-4" />
+                                        {tab.label}
+                                        {typeof tab.count === 'number' &&
+                                            tab.count > 0 && (
+                                                <span
+                                                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums ${
+                                                        active
+                                                            ? 'bg-primary-foreground/20 text-primary-foreground'
+                                                            : 'bg-muted text-muted-foreground'
+                                                    }`}
                                                 >
-                                                    {compForm.processing && (
-                                                        <Spinner />
-                                                    )}
-                                                    Simpan
-                                                </Button>
-                                            </DialogFooter>
-                                        </form>
-                                    </DialogContent>
-                                </Dialog>
+                                                    {tab.count}
+                                                </span>
+                                            )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Active Panel */}
+                        {activeTab === 'umum' && (
+                            <GeneralInfoPanel
+                                employee={employee}
+                                familyMembers={familyMembers}
+                                educations={educations}
+                                abilities={abilities}
+                                renderPiiRow={renderPiiRow}
+                            />
+                        )}
+
+                        {activeTab === 'payroll' && (
+                            <PayrollDetailPanel
+                                employee={employee}
+                                compensations={compensations}
+                                abilities={abilities}
+                                renderPiiRow={renderPiiRow}
+                            />
+                        )}
+
+                        {activeTab === 'time' && timeManagement && (
+                            <TimeManagementPanel data={timeManagement} />
+                        )}
+
+                        {activeTab === 'finance' &&
+                            abilities.view_compensation &&
+                            financeSummary && (
+                                <FinancePanel data={financeSummary} />
                             )}
-                        </CardHeader>
-                        <CardContent className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead className="border-b text-left text-xs text-muted-foreground">
-                                    <tr>
-                                        <th className="py-2 pr-4">Berlaku</th>
-                                        <th className="py-2 pr-4">
-                                            Gaji Pokok
-                                        </th>
-                                        <th className="py-2 pr-4">
-                                            Tunjangan Tetap
-                                        </th>
-                                        <th className="py-2 pr-4">
-                                            Makan / Hari
-                                        </th>
-                                        <th className="py-2 pr-4">
-                                            Transport / Hari
-                                        </th>
-                                        <th className="py-2">Catatan</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y">
-                                    {compensations.length === 0 ? (
-                                        <tr>
-                                            <td
-                                                colSpan={6}
-                                                className="py-6 text-center text-muted-foreground"
-                                            >
-                                                Belum ada data kompensasi.
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        compensations.map((c) => (
-                                            <tr key={c.id}>
-                                                <td className="py-2.5 pr-4 whitespace-nowrap">
-                                                    {formatDateId(
-                                                        c.effective_from,
-                                                    )}{' '}
-                                                    -{' '}
-                                                    {c.effective_to
-                                                        ? formatDateId(
-                                                              c.effective_to,
-                                                          )
-                                                        : 'Aktif'}
-                                                </td>
-                                                <td className="py-2.5 pr-4 font-medium tabular-nums">
-                                                    {formatRupiah(
-                                                        c.base_salary,
-                                                    )}
-                                                </td>
-                                                <td className="py-2.5 pr-4 tabular-nums">
-                                                    {formatRupiah(
-                                                        c.fixed_allowance,
-                                                    )}
-                                                </td>
-                                                <td className="py-2.5 pr-4 tabular-nums">
-                                                    {formatRupiah(
-                                                        c.daily_meal_allowance,
-                                                    )}
-                                                </td>
-                                                <td className="py-2.5 pr-4 tabular-nums">
-                                                    {formatRupiah(
-                                                        c.daily_transport_allow,
-                                                    )}
-                                                </td>
-                                                <td className="py-2.5 text-muted-foreground">
-                                                    {c.notes ?? '-'}
-                                                </td>
-                                            </tr>
-                                        ))
-                                    )}
-                                </tbody>
-                            </table>
-                        </CardContent>
-                    </Card>
+
+                        {activeTab === 'dokumen' && (
+                            <DocumentsAssetsPanel
+                                employee={employee}
+                                documents={documents}
+                                assets={assets}
+                                abilities={abilities}
+                            />
+                        )}
+                    </>
                 )}
 
-                <Card>
-                    <CardHeader className="flex flex-row items-center justify-between">
-                        <div>
-                            <CardTitle className="text-base">
-                                Dokumen Karyawan (Privat)
-                            </CardTitle>
-                            <CardDescription>
-                                File disimpan di disk privat dan hanya bisa
-                                diunduh oleh peran berwenang.
-                            </CardDescription>
+                {/* Avatar Detail Lightbox */}
+                <Dialog open={avatarOpen} onOpenChange={setAvatarOpen}>
+                    <DialogContent className="max-w-md">
+                        <DialogHeader>
+                            <DialogTitle className="text-base">
+                                {employee.full_name}
+                            </DialogTitle>
+                            <DialogDescription>
+                                {employee.nip}
+                                {employee.job_position?.name
+                                    ? ` · ${employee.job_position.name}`
+                                    : ''}
+                                {employee.branch?.name
+                                    ? ` · ${employee.branch.name}`
+                                    : ''}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="flex items-center justify-center rounded-xl border bg-muted/30 p-4">
+                            {employee.avatar_url ? (
+                                <img
+                                    src={employee.avatar_url}
+                                    alt={`Foto profil ${employee.full_name}`}
+                                    className="max-h-[65vh] w-full rounded-lg object-contain"
+                                />
+                            ) : (
+                                <div className="flex flex-col items-center gap-3 py-8 text-center">
+                                    <Avatar className="size-28 rounded-full ring-2 ring-border">
+                                        <AvatarFallback className="bg-primary/10 text-3xl font-semibold text-primary">
+                                            {getInitials(employee.full_name)}
+                                        </AvatarFallback>
+                                    </Avatar>
+                                    <p className="text-xs text-muted-foreground">
+                                        Karyawan ini belum mengunggah foto
+                                        profil.
+                                    </p>
+                                </div>
+                            )}
                         </div>
-                        {abilities.upload_document && (
-                            <Dialog open={docOpen} onOpenChange={setDocOpen}>
-                                <DialogTrigger asChild>
-                                    <Button size="sm" variant="outline">
-                                        <FileUp className="mr-1.5 size-4" />
-                                        Unggah Dokumen
-                                    </Button>
-                                </DialogTrigger>
-                                <DialogContent>
-                                    <DialogHeader>
-                                        <DialogTitle>
-                                            Unggah Dokumen Privat
-                                        </DialogTitle>
-                                        <DialogDescription>
-                                            Format PDF, JPG, atau PNG maksimal 5
-                                            MB.
-                                        </DialogDescription>
-                                    </DialogHeader>
-                                    <form
-                                        onSubmit={submitDoc}
-                                        className="grid gap-3"
-                                    >
-                                        <div className="grid gap-1.5">
-                                            <Label>Jenis Dokumen</Label>
-                                            <Select
-                                                value={docForm.data.doc_type}
-                                                onValueChange={(v) =>
-                                                    docForm.setData(
-                                                        'doc_type',
-                                                        v,
-                                                    )
-                                                }
-                                            >
-                                                <SelectTrigger>
-                                                    <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    {Object.entries(
-                                                        docTypeLabel,
-                                                    ).map(([k, v]) => (
-                                                        <SelectItem
-                                                            key={k}
-                                                            value={k}
-                                                        >
-                                                            {v}
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="grid gap-1.5">
-                                            <Label>Judul Dokumen</Label>
-                                            <Input
-                                                value={docForm.data.title}
-                                                onChange={(e) =>
-                                                    docForm.setData(
-                                                        'title',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                                placeholder="Contoh: Kontrak PKWT 2026"
-                                                required
-                                            />
-                                            <InputError
-                                                message={docForm.errors.title}
-                                            />
-                                        </div>
-                                        <div className="grid gap-1.5">
-                                            <Label>
-                                                Tanggal Kadaluarsa (Opsional)
-                                            </Label>
-                                            <Input
-                                                type="date"
-                                                value={docForm.data.expires_at}
-                                                onChange={(e) =>
-                                                    docForm.setData(
-                                                        'expires_at',
-                                                        e.target.value,
-                                                    )
-                                                }
-                                            />
-                                        </div>
-                                        <div className="grid gap-1.5">
-                                            <Label>Pilih File</Label>
-                                            <Input
-                                                type="file"
-                                                accept=".pdf,.jpg,.jpeg,.png"
-                                                onChange={(e) =>
-                                                    docForm.setData(
-                                                        'file',
-                                                        e.target.files?.[0] ??
-                                                            null,
-                                                    )
-                                                }
-                                                required
-                                            />
-                                            <InputError
-                                                message={docForm.errors.file}
-                                            />
-                                        </div>
-                                        <DialogFooter className="mt-2">
-                                            <Button
-                                                type="submit"
-                                                disabled={docForm.processing}
-                                            >
-                                                {docForm.processing && (
-                                                    <Spinner />
-                                                )}
-                                                Unggah
-                                            </Button>
-                                        </DialogFooter>
-                                    </form>
-                                </DialogContent>
-                            </Dialog>
-                        )}
-                    </CardHeader>
-                    <CardContent>
-                        {documents.length === 0 ? (
-                            <p className="py-4 text-sm text-muted-foreground">
-                                Belum ada dokumen tersimpan.
-                            </p>
-                        ) : (
-                            <div className="divide-y">
-                                {documents.map((d) => (
-                                    <div
-                                        key={d.id}
-                                        className="flex items-center justify-between gap-3 py-3 text-sm"
-                                    >
-                                        <div>
-                                            <div className="font-medium">
-                                                {d.title}
-                                            </div>
-                                            <div className="text-xs text-muted-foreground">
-                                                {docTypeLabel[d.doc_type] ??
-                                                    d.doc_type}{' '}
-                                                · {d.file_name}
-                                                {d.expires_at
-                                                    ? ` · Berlaku s.d. ${formatDateId(d.expires_at)}`
-                                                    : ''}
-                                            </div>
-                                        </div>
-                                        {d.download_url && (
-                                            <Button
-                                                asChild
-                                                size="sm"
-                                                variant="outline"
-                                            >
-                                                <a href={d.download_url}>
-                                                    <Download className="mr-1.5 size-4" />
-                                                    Unduh
-                                                </a>
-                                            </Button>
-                                        )}
-                                    </div>
-                                ))}
+                    </DialogContent>
+                </Dialog>
+
+                {/* PII Reveal Modal */}
+                <Dialog
+                    open={revealTarget !== null}
+                    onOpenChange={(o) => !o && setRevealTarget(null)}
+                >
+                    <DialogContent className="max-w-md">
+                        <DialogHeader>
+                            <DialogTitle className="flex items-center gap-2">
+                                <Lock className="size-4 text-primary" />
+                                Konfirmasi Pembukaan Data Sensitif
+                            </DialogTitle>
+                            <DialogDescription>
+                                Akses ini akan tercatat permanen di audit log.
+                                Nilai asli otomatis disembunyikan kembali dalam
+                                20 detik.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <form onSubmit={submitReveal} className="grid gap-3">
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="reveal-password">
+                                    Kata Sandi Anda *
+                                </Label>
+                                <Input
+                                    id="reveal-password"
+                                    type="password"
+                                    value={revealPassword}
+                                    onChange={(e) =>
+                                        setRevealPassword(e.target.value)
+                                    }
+                                    placeholder="Masukkan kata sandi akun Anda"
+                                    required
+                                    autoFocus
+                                />
                             </div>
-                        )}
-                    </CardContent>
-                </Card>
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="reveal-reason">
+                                    Alasan Akses (Opsional)
+                                </Label>
+                                <Input
+                                    id="reveal-reason"
+                                    value={revealReason}
+                                    onChange={(e) =>
+                                        setRevealReason(e.target.value)
+                                    }
+                                    placeholder="Contoh: Verifikasi pajak / BPJS"
+                                />
+                            </div>
+                            {revealError && (
+                                <p className="text-xs text-destructive">
+                                    {revealError}
+                                </p>
+                            )}
+                            <DialogFooter>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setRevealTarget(null)}
+                                >
+                                    Batal
+                                </Button>
+                                <Button type="submit" disabled={revealing}>
+                                    {revealing && <Spinner />}
+                                    Tampilkan Data
+                                </Button>
+                            </DialogFooter>
+                        </form>
+                    </DialogContent>
+                </Dialog>
             </div>
         </>
     );

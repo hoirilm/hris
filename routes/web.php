@@ -35,8 +35,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/{employee}', [EmployeeController::class, 'update'])->name('update');
         Route::delete('/{employee}', [EmployeeController::class, 'destroy'])->name('destroy');
         Route::post('/{employee}/ungkap-pii', [EmployeeController::class, 'revealPii'])->middleware('throttle:10,1')->name('pii.reveal');
+        Route::put('/{employee}/payroll-info', [EmployeeController::class, 'updatePayrollInfo'])->name('payroll-info.update');
         Route::post('/{employee}/kompensasi', [EmployeeController::class, 'storeCompensation'])->name('compensation.store');
         Route::post('/{employee}/dokumen', [EmployeeController::class, 'storeDocument'])->name('document.store');
+        Route::post('/{employee}/keluarga', [EmployeeController::class, 'storeFamily'])->name('family.store');
+        Route::delete('/{employee}/keluarga/{family}', [EmployeeController::class, 'destroyFamily'])->name('family.destroy');
+        Route::post('/{employee}/edukasi', [EmployeeController::class, 'storeEducation'])->name('education.store');
+        Route::delete('/{employee}/edukasi/{education}', [EmployeeController::class, 'destroyEducation'])->name('education.destroy');
+        Route::post('/{employee}/aset', [EmployeeController::class, 'storeAsset'])->name('asset.store');
+        Route::put('/{employee}/aset/{asset}', [EmployeeController::class, 'updateAsset'])->name('asset.update');
+        Route::delete('/{employee}/aset/{asset}', [EmployeeController::class, 'destroyAsset'])->name('asset.destroy');
     });
 
     // Unduh file privat terotorisasi (dan endpoint signed URL sementara 15 menit)

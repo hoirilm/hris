@@ -56,12 +56,78 @@ export const workModeLabel: Record<string, string> = {
 
 export const docTypeLabel: Record<string, string> = {
     ktp: 'KTP',
+    kk: 'Kartu Keluarga (KK)',
     npwp: 'NPWP',
+    ijazah: 'Ijazah / Transkrip',
     pkwt: 'Kontrak PKWT',
     pkwtt: 'SK PKWTT',
+    sk: 'Surat Keputusan (SK)',
     bpjs: 'Kartu BPJS',
+    sim: 'SIM',
     certificate: 'Sertifikat',
     other: 'Lainnya',
+};
+
+export const familyRelationshipLabel: Record<string, string> = {
+    spouse: 'Suami / Istri',
+    child: 'Anak',
+    parent: 'Orang Tua',
+    sibling: 'Saudara Kandung',
+    other: 'Lainnya',
+};
+
+export const educationDegreeLabel: Record<string, string> = {
+    sd: 'SD',
+    smp: 'SMP',
+    sma: 'SMA / SMK',
+    d1: 'D1',
+    d2: 'D2',
+    d3: 'D3',
+    d4: 'D4',
+    s1: 'S1',
+    s2: 'S2',
+    s3: 'S3',
+    other: 'Lainnya',
+};
+
+export const assetCategoryLabel: Record<string, string> = {
+    laptop: 'Laptop',
+    phone: 'HP / Tablet',
+    monitor: 'Monitor',
+    peripheral: 'Aksesoris IT',
+    vehicle: 'Kendaraan',
+    access_card: 'Kartu Akses',
+    uniform: 'Seragam',
+    other: 'Lainnya',
+};
+
+export const assetConditionLabel: Record<string, string> = {
+    good: 'Baik',
+    fair: 'Cukup',
+    damaged: 'Rusak',
+    lost: 'Hilang',
+};
+
+export const assetStatusLabel: Record<string, string> = {
+    borrowed: 'Dipinjam',
+    returned: 'Dikembalikan',
+    damaged: 'Rusak',
+    lost: 'Hilang',
+};
+
+export const npwpTypeLabel: Record<string, string> = {
+    personal: 'Pribadi',
+    joint: 'Gabung Suami/Istri',
+    none: 'Belum Punya NPWP',
+};
+
+export const reimbursementStatusLabel: Record<string, string> = {
+    pending_manager: 'Menunggu Atasan',
+    pending_finance: 'Menunggu Finance',
+    approved: 'Disetujui (Siap Cair)',
+    paid: 'Dibayar',
+    rejected: 'Ditolak',
+    cancelled: 'Dibatalkan',
 };
 
 export const attendanceStatusLabel: Record<string, string> = {
