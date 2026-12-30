@@ -61,6 +61,8 @@ class ReimbursementController extends Controller
                 'transaction_date' => $c->transaction_date->toDateString(),
                 'merchant' => $c->merchant,
                 'amount' => $c->amount,
+                'approved_amount' => $c->approved_amount,
+                'effective_amount' => $c->effectiveAmount(),
                 'description' => $c->description,
                 'payout_method' => $c->payout_method,
                 'status' => $c->status,

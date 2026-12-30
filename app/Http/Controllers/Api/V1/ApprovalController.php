@@ -61,6 +61,7 @@ class ApprovalController extends Controller
                     'employee.branch:id,code,name,timezone',
                     'employee.manager:id,full_name',
                     'employee.workSchedule',
+                    'attachment:id,public_id,mime_type,original_name',
                     'managerApprover:id,name',
                 ])
                 ->whereIn('status', ['pending_manager', 'pending_hr'])
@@ -132,7 +133,11 @@ class ApprovalController extends Controller
                     'start_time' => substr((string) $ot->start_time, 0, 5),
                     'end_time' => substr((string) $ot->end_time, 0, 5),
                     'duration_minutes' => $ot->duration_minutes,
+                    'approved_minutes' => $ot->approved_minutes,
                     'reason' => $ot->reason,
+                    'attachment_id' => $ot->attachment?->public_id,
+                    'attachment_mime' => $ot->attachment?->mime_type,
+                    'attachment_name' => $ot->attachment?->original_name,
                     'manager_approver_name' => $ot->managerApprover?->name,
                     'expected_manager_name' => $emp?->manager?->full_name,
                     'status' => $ot->status,
@@ -203,6 +208,7 @@ class ApprovalController extends Controller
                     'merchant' => $c->merchant,
                     'transaction_date' => $c->transaction_date->toDateString(),
                     'amount' => $c->amount,
+                    'approved_amount' => $c->approved_amount,
                     'description' => $c->description,
                     'payout_method' => $c->payout_method,
                     'manager_approver_name' => $c->managerApprover?->name,
@@ -246,9 +252,16 @@ class ApprovalController extends Controller
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject'])],
             'decision_note' => ['nullable', 'string', 'max:500'],
+            'approved_minutes' => ['nullable', 'integer', 'min:1', 'max:720'],
         ]);
 
-        $updated = $this->overtimeService->decide($overtimeRequest, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+        $updated = $this->overtimeService->decide(
+            $overtimeRequest,
+            $request->user(),
+            $data['decision'],
+            $data['decision_note'] ?? null,
+            isset($data['approved_minutes']) ? (int) $data['approved_minutes'] : null,
+        );
 
         return response()->json([
             'message' => 'Keputusan lembur berhasil disimpan.',
@@ -262,6 +275,7 @@ class ApprovalController extends Controller
             'decision' => ['required', Rule::in(['approve', 'reject'])],
             'decision_note' => ['nullable', 'string', 'max:500'],
             'payout_method' => ['nullable', Rule::in(['separate', 'payroll'])],
+            'approved_amount' => ['nullable', 'integer', 'min:1000'],
         ]);
 
         $updated = $this->reimbursementService->decide(
@@ -270,6 +284,7 @@ class ApprovalController extends Controller
             $data['decision'],
             $data['decision_note'] ?? null,
             $data['payout_method'] ?? null,
+            isset($data['approved_amount']) ? (int) $data['approved_amount'] : null,
         );
 
         return response()->json([
