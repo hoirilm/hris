@@ -64,6 +64,9 @@ class ReimbursementController extends Controller
                 'description' => $c->description,
                 'payout_method' => $c->payout_method,
                 'status' => $c->status,
+                'receipt_id' => $c->receipt?->public_id,
+                'receipt_mime' => $c->receipt?->mime_type,
+                'receipt_name' => $c->receipt?->original_name,
                 'receipt_url' => $c->receipt !== null
                     ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $c->receipt->public_id])
                     : null,
