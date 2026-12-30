@@ -514,12 +514,61 @@ class PayrollCalculatorService
         });
     }
 
+    public function submitForReview(PayrollRun $run, User $actor): PayrollRun
+    {
+        abort_unless($actor->canViewCompensation(), 403, 'Hanya Tim Finance/Super Admin yang dapat mengajukan review payroll.');
+
+        if ($run->status !== 'draft') {
+            throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus draft yang dapat diajukan untuk persetujuan.']);
+        }
+
+        if ($run->items()->count() === 0) {
+            throw ValidationException::withMessages(['status' => 'Jalankan hitung payroll terlebih dahulu sebelum mengajukan persetujuan.']);
+        }
+
+        $run->update([
+            'status' => 'review',
+            'submitted_by' => $actor->id,
+            'submitted_at' => now(),
+            'rejection_reason' => null,
+        ]);
+
+        AuditLogger::record('payroll.submitted_for_review', $run, ['status' => 'draft'], [
+            'status' => 'review',
+            'period_key' => $run->period_key,
+            'total_thp' => (int) $run->items()->sum('take_home_pay'),
+        ], null, $actor);
+
+        return $run->refresh();
+    }
+
+    public function rejectReview(PayrollRun $run, User $actor, string $reason): PayrollRun
+    {
+        abort_unless($actor->canApprovePayroll(), 403, 'Hanya Direktur (Super Admin) atau HR Head yang dapat mengembalikan review payroll.');
+
+        if ($run->status !== 'review') {
+            throw ValidationException::withMessages(['status' => 'Hanya payroll yang sedang menunggu persetujuan yang dapat dikembalikan.']);
+        }
+
+        $run->update([
+            'status' => 'draft',
+            'rejection_reason' => $reason,
+        ]);
+
+        AuditLogger::record('payroll.review_rejected', $run, ['status' => 'review'], [
+            'status' => 'draft',
+            'period_key' => $run->period_key,
+        ], $reason, $actor);
+
+        return $run->refresh();
+    }
+
     public function finalizeRun(PayrollRun $run, User $actor): PayrollRun
     {
-        abort_unless($actor->canViewCompensation(), 403);
+        abort_unless($actor->canApprovePayroll(), 403, 'Hanya Direktur (Super Admin) atau HR Head yang dapat menyetujui & mengunci payroll.');
 
-        if (! in_array($run->status, ['draft', 'review'], true)) {
-            throw ValidationException::withMessages(['status' => 'Run ini sudah difinalisasi.']);
+        if ($run->status !== 'review') {
+            throw ValidationException::withMessages(['status' => 'Payroll harus diajukan ke tahap Menunggu Approval (review) terlebih dahulu sebelum disetujui & dikunci.']);
         }
 
         if ($run->items()->count() === 0) {
@@ -571,8 +620,11 @@ class PayrollCalculatorService
 
             $run->update([
                 'status' => 'finalized',
+                'approved_by' => $actor->id,
+                'approved_at' => now(),
                 'finalized_by' => $actor->id,
                 'finalized_at' => now(),
+                'rejection_reason' => null,
             ]);
 
             AuditLogger::record('payroll.finalized', $run, ['status' => 'review'], [
@@ -633,6 +685,11 @@ class PayrollCalculatorService
 
             $run->update([
                 'status' => 'draft',
+                'submitted_by' => null,
+                'submitted_at' => null,
+                'approved_by' => null,
+                'approved_at' => null,
+                'rejection_reason' => null,
                 'finalized_by' => null,
                 'finalized_at' => null,
                 'paid_at' => null,

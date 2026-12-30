@@ -167,25 +167,40 @@
 
 @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 14mm 15mm;
 }
 
 @media print {
+    :root,
+    .dark,
     html,
     body {
+        color-scheme: light !important;
         background: #ffffff !important;
+        background-color: #ffffff !important;
         color: #0f172a !important;
+        --background: #ffffff;
+        --foreground: #0f172a;
+        --card: #ffffff;
+        --card-foreground: #0f172a;
+        --muted: #f8fafc;
+        --muted-foreground: #475569;
+        --border: #cbd5e1;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
     }
 
+    #app,
     [data-slot='sidebar-wrapper'],
     [data-slot='sidebar-inset'],
     main {
         background: #ffffff !important;
+        background-color: #ffffff !important;
+        color: #0f172a !important;
         margin: 0 !important;
         padding: 0 !important;
         min-height: 0 !important;
+        width: 100% !important;
         border: 0 !important;
         border-radius: 0 !important;
         box-shadow: none !important;

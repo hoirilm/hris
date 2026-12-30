@@ -107,10 +107,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [PayrollController::class, 'index'])->name('index');
         Route::post('/run', [PayrollController::class, 'storeRun'])->name('run.store');
         Route::post('/run/{payrollRun}/hitung', [PayrollController::class, 'calculateRun'])->name('run.calculate');
+        Route::post('/run/{payrollRun}/ajukan-review', [PayrollController::class, 'submitReview'])->name('run.submit-review');
+        Route::post('/run/{payrollRun}/tolak-review', [PayrollController::class, 'rejectReview'])->name('run.reject-review');
         Route::post('/run/{payrollRun}/finalisasi', [PayrollController::class, 'finalizeRun'])->name('run.finalize');
         Route::post('/run/{payrollRun}/bayar', [PayrollController::class, 'payRun'])->name('run.pay');
         Route::post('/run/{payrollRun}/buka-kembali', [PayrollController::class, 'reopenRun'])->name('run.reopen');
         Route::get('/run/{payrollRun}/export-bank', [PayrollController::class, 'exportBank'])->middleware('throttle:10,1')->name('run.export-bank');
+        Route::get('/run/{payrollRun}/export-statutory', [PayrollController::class, 'exportStatutory'])->middleware('throttle:10,1')->name('run.export-statutory');
+        Route::get('/laporan/export', [PayrollController::class, 'exportReport'])->middleware('throttle:10,1')->name('report.export');
         Route::get('/slip/{payrollItem}', [PayrollController::class, 'showSlip'])->name('slip.show');
 
         Route::post('/kasbon', [PayrollController::class, 'storeLoan'])->name('loan.store');

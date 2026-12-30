@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
-#[Fillable(['actor_id', 'action', 'entity_type', 'entity_id', 'old_values', 'new_values', 'reason', 'ip_address', 'user_agent'])]
+#[Fillable(['actor_id', 'action', 'entity_type', 'entity_id', 'old_values', 'new_values', 'reason', 'ip_address', 'source', 'latitude', 'longitude', 'user_agent'])]
 class AuditLog extends Model
 {
     public const UPDATED_AT = null;
@@ -17,6 +17,8 @@ class AuditLog extends Model
         return [
             'old_values' => 'array',
             'new_values' => 'array',
+            'latitude' => 'float',
+            'longitude' => 'float',
             'created_at' => 'datetime',
         ];
     }

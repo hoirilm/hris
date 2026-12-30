@@ -25,11 +25,17 @@ use Illuminate\Support\Str;
  * @property Carbon|null $finalized_at
  * @property Carbon|null $paid_at
  * @property int|null $created_by
+ * @property int|null $submitted_by
+ * @property Carbon|null $submitted_at
+ * @property int|null $approved_by
+ * @property Carbon|null $approved_at
+ * @property string|null $rejection_reason
  */
 #[Fillable([
     'public_id', 'company_id', 'period_key', 'run_type', 'label',
     'cutoff_start_date', 'cutoff_end_date', 'pay_date', 'status',
     'is_tax_reconcile', 'finalized_by', 'finalized_at', 'paid_at', 'created_by',
+    'submitted_by', 'submitted_at', 'approved_by', 'approved_at', 'rejection_reason',
 ])]
 class PayrollRun extends Model
 {
@@ -44,6 +50,8 @@ class PayrollRun extends Model
             'is_tax_reconcile' => 'boolean',
             'finalized_at' => 'datetime',
             'paid_at' => 'datetime',
+            'submitted_at' => 'datetime',
+            'approved_at' => 'datetime',
         ];
     }
 
@@ -83,5 +91,17 @@ class PayrollRun extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 }

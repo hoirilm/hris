@@ -12,6 +12,8 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\LoanService;
 use App\Services\PayrollCalculatorService;
+use App\Services\PayrollExportService;
+use App\Services\PayrollReportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -25,6 +27,8 @@ class PayrollController extends Controller
     public function __construct(
         private readonly PayrollCalculatorService $calculator,
         private readonly LoanService $loanService,
+        private readonly PayrollExportService $exporter,
+        private readonly PayrollReportService $reporter,
     ) {}
 
     public function index(Request $request): Response
@@ -36,16 +40,21 @@ class PayrollController extends Controller
         $companyId = (int) Company::query()->value('id');
         $employee = $user->employee;
         $canFinance = $user->canViewCompensation();
+        $canApprovePayroll = $user->canApprovePayroll();
+        $canViewRuns = $canFinance || $canApprovePayroll;
         $isSuperAdmin = $user->hasRole('super_admin');
 
         $allowedTabs = ['slip', 'kasbon'];
-        if ($canFinance) {
+        if ($canViewRuns) {
             $allowedTabs[] = 'proses';
+        }
+        if ($canFinance) {
             $allowedTabs[] = 'kelola_kasbon';
+            $allowedTabs[] = 'laporan';
             $allowedTabs[] = 'pengaturan';
         }
 
-        $activeTab = (string) $request->query('tab', $canFinance ? 'proses' : 'slip');
+        $activeTab = (string) $request->query('tab', $canViewRuns ? 'proses' : 'slip');
         if (! in_array($activeTab, $allowedTabs, true)) {
             $activeTab = 'slip';
         }
@@ -85,14 +94,16 @@ class PayrollController extends Controller
         $runs = [];
         $allLoans = [];
         $loanStats = null;
+        $report = null;
         $selectedRun = null;
         $selectedRunItems = [];
         $setting = null;
         $statutorySummary = [];
 
-        if ($canFinance) {
+        if ($canViewRuns) {
             $runModels = PayrollRun::query()
                 ->where('company_id', $companyId)
+                ->with(['creator:id,name', 'submitter:id,name', 'approver:id,name'])
                 ->withCount('items')
                 ->withSum('items', 'take_home_pay')
                 ->withSum('items', 'total_company_cost')
@@ -131,6 +142,12 @@ class PayrollController extends Controller
                     'pay_date' => $runTarget->pay_date->toDateString(),
                     'status' => $runTarget->status,
                     'is_tax_reconcile' => $runTarget->is_tax_reconcile,
+                    'creator_name' => $runTarget->creator?->name,
+                    'submitted_by_name' => $runTarget->submitter?->name,
+                    'submitted_at' => $runTarget->submitted_at?->toISOString(),
+                    'approved_by_name' => $runTarget->approver?->name,
+                    'approved_at' => $runTarget->approved_at?->toISOString(),
+                    'rejection_reason' => $runTarget->rejection_reason,
                 ];
 
                 $selectedRunItems = PayrollItem::query()
@@ -158,6 +175,9 @@ class PayrollController extends Controller
                     ])
                     ->all();
             }
+        }
+
+        if ($canFinance) {
 
             $activeLoanStatsByEmployee = EmployeeLoan::query()
                 ->where('status', 'active')
@@ -225,12 +245,23 @@ class PayrollController extends Controller
                     'complete' => (bool) ($r->payload['complete'] ?? true),
                 ])
                 ->all();
+
+            if ($activeTab === 'laporan') {
+                $report = $this->reporter->build(
+                    $companyId,
+                    (string) $request->query('year', Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y')),
+                    (string) $request->query('run', ''),
+                    (string) $request->query('branch_id', ''),
+                    (string) $request->query('department_id', ''),
+                );
+            }
         }
 
         return Inertia::render('payroll/index', [
             'activeTab' => $activeTab,
             'hasEmployeeProfile' => $employee !== null,
             'canFinance' => $canFinance,
+            'canApprovePayroll' => $canApprovePayroll,
             'isSuperAdmin' => $isSuperAdmin,
             'defaultPeriod' => Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y-m'),
             'myPayslips' => $myPayslips,
@@ -240,6 +271,7 @@ class PayrollController extends Controller
             'selectedRunItems' => $selectedRunItems,
             'allLoans' => $allLoans,
             'loanStats' => $loanStats,
+            'report' => $report,
             'setting' => $setting,
             'statutorySummary' => $statutorySummary,
         ]);
@@ -301,11 +333,29 @@ class PayrollController extends Controller
         return back()->with('success', 'Perhitungan payroll diperbarui.');
     }
 
+    public function submitReview(Request $request, PayrollRun $payrollRun): RedirectResponse
+    {
+        $this->calculator->submitForReview($payrollRun, $request->user());
+
+        return back()->with('success', 'Payroll diajukan untuk persetujuan Direktur / HR Head.');
+    }
+
+    public function rejectReview(Request $request, PayrollRun $payrollRun): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:300'],
+        ]);
+
+        $this->calculator->rejectReview($payrollRun, $request->user(), $data['reason']);
+
+        return back()->with('success', 'Payroll dikembalikan ke draft untuk diperbaiki.');
+    }
+
     public function finalizeRun(Request $request, PayrollRun $payrollRun): RedirectResponse
     {
         $this->calculator->finalizeRun($payrollRun, $request->user());
 
-        return back()->with('success', 'Payroll dikunci (finalized). Snapshot slip gaji & potongan kasbon telah disimpan permanen.');
+        return back()->with('success', 'Payroll disetujui & dikunci (finalized). Snapshot slip gaji & potongan kasbon telah disimpan permanen.');
     }
 
     public function payRun(Request $request, PayrollRun $payrollRun): RedirectResponse
@@ -386,46 +436,43 @@ class PayrollController extends Controller
     {
         $user = $request->user();
         abort_unless($user->canViewCompensation(), 403);
+        abort_unless(
+            in_array($payrollRun->status, ['finalized', 'paid'], true) || $user->hasRole('super_admin'),
+            403,
+            'CSV transfer bank hanya dapat diekspor setelah payroll disetujui & dikunci (finalized).'
+        );
 
-        $items = PayrollItem::query()
-            ->with(['employee'])
-            ->where('payroll_run_id', $payrollRun->id)
-            ->orderBy('branch_id')
-            ->orderBy('employee_id')
-            ->get();
+        $format = (string) $request->query('format', 'generic');
 
-        // Log export WITHOUT plaintext bank account numbers
-        AuditLogger::record('payroll.bank_exported', $payrollRun, null, [
-            'period_key' => $payrollRun->period_key,
-            'count' => $items->count(),
-            'total_thp' => (int) $items->sum('take_home_pay'),
-        ], null, $user);
+        return $this->exporter->exportBankCsv($payrollRun, $format, $user);
+    }
 
-        return response()->streamDownload(function () use ($items, $payrollRun): void {
-            $out = fopen('php://output', 'w');
-            if ($out === false) {
-                return;
-            }
-            fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['NIP', 'Nama Karyawan', 'Bank', 'Atas Nama', 'No. Rekening', 'Take Home Pay (Rp)', 'Keterangan']);
-            foreach ($items as $item) {
-                $emp = $item->employee;
-                fputcsv($out, [
-                    $emp?->nip ?? '',
-                    $emp?->full_name ?? '',
-                    $emp?->bank_name ?? '',
-                    $emp?->bank_account_holder ?? $emp?->full_name ?? '',
-                    $emp?->bank_account_encrypted ?? '',
-                    $item->take_home_pay,
-                    $payrollRun->label,
-                ]);
-            }
-            fclose($out);
-        }, "transfer-bank-{$payrollRun->period_key}-{$payrollRun->run_type}.csv", [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, no-store, max-age=0',
-        ]);
+    public function exportStatutory(Request $request, PayrollRun $payrollRun): StreamedResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canViewCompensation(), 403);
+
+        $type = (string) $request->query('type', 'coretax');
+
+        return $this->exporter->exportStatutoryCsv($payrollRun, $type, $user);
+    }
+
+    public function exportReport(Request $request): StreamedResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canViewCompensation(), 403);
+
+        $companyId = (int) Company::query()->value('id');
+        $year = (string) $request->query('year', Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y'));
+
+        return $this->reporter->exportCsv(
+            $companyId,
+            $year,
+            (string) $request->query('run', ''),
+            (string) $request->query('branch_id', ''),
+            (string) $request->query('department_id', ''),
+            $user,
+        );
     }
 
     public function storeLoan(Request $request): RedirectResponse

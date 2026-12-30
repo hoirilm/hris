@@ -161,6 +161,10 @@ class PayrollModuleTest extends TestCase
         $this->assertSame('A', $item->ter_category);
         $this->assertGreaterThan(0, $item->pph21_amount);
 
+        // Multi-stage approval: submit for review before finalizing
+        $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+        $this->assertSame('review', $run->refresh()->status);
+
         // Finalize locks run, pays installment, reduces loan balance & pays reimbursement
         $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/finalisasi")->assertRedirect();
         $this->assertSame('finalized', $run->refresh()->status);
@@ -284,5 +288,112 @@ class PayrollModuleTest extends TestCase
                 ->where('allLoans', [])
                 ->where('loanStats', null)
             );
+    }
+
+    public function test_payroll_approval_workflow_and_bank_statutory_csv_exports(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-WF', 10000000);
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-WF', 10000000);
+        [$hr] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-WF', 10000000);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-06',
+            'run_type' => 'regular',
+            'label' => 'Gaji Juni 2026',
+            'pay_date' => '2026-06-25',
+        ])->assertRedirect();
+
+        $run = PayrollRun::query()->where('period_key', '2026-06')->firstOrFail();
+
+        // Finance cannot finalize directly or export bank CSV before approval
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/finalisasi")->assertForbidden();
+        $this->actingAs($finance)->get(route('payroll.run.export-bank', ['payrollRun' => $run->public_id, 'format' => 'bca']))->assertForbidden();
+
+        // Finance submits for review
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+        $this->assertSame('review', $run->refresh()->status);
+
+        // HR Head can reject review back to draft with reason
+        $this->actingAs($hr)->post("/payroll/run/{$run->public_id}/tolak-review", [
+            'reason' => 'Perlu cek lembur',
+        ])->assertRedirect();
+        $this->assertSame('draft', $run->refresh()->status);
+        $this->assertSame('Perlu cek lembur', $run->rejection_reason);
+
+        // Resubmit and approve by HR Head
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+        $this->actingAs($hr)->post("/payroll/run/{$run->public_id}/finalisasi")->assertRedirect();
+        $this->assertSame('finalized', $run->refresh()->status);
+        $this->assertSame($hr->id, $run->approved_by);
+
+        // Bank CSV templates (BCA, Mandiri, BNI, BRI)
+        $bca = $this->actingAs($finance)->get(route('payroll.run.export-bank', ['payrollRun' => $run->public_id, 'format' => 'bca']));
+        $bca->assertOk();
+        $this->assertStringContainsString('No. Rekening', $bca->streamedContent());
+
+        $mandiri = $this->actingAs($finance)->get(route('payroll.run.export-bank', ['payrollRun' => $run->public_id, 'format' => 'mandiri']));
+        $mandiri->assertOk();
+        $this->assertStringContainsString('Account No', $mandiri->streamedContent());
+
+        $bni = $this->actingAs($finance)->get(route('payroll.run.export-bank', ['payrollRun' => $run->public_id, 'format' => 'bni']));
+        $bni->assertOk();
+        $this->assertStringContainsString('Record Type', $bni->streamedContent());
+
+        $bri = $this->actingAs($finance)->get(route('payroll.run.export-bank', ['payrollRun' => $run->public_id, 'format' => 'bri']));
+        $bri->assertOk();
+        $this->assertStringContainsString('NO_REKENING', $bri->streamedContent());
+
+        // Statutory CSV exports (Coretax e-Bupot 21, SIPP BPJS TK, Edabu BPJS Kes)
+        $coretax = $this->actingAs($finance)->get(route('payroll.run.export-statutory', ['payrollRun' => $run->public_id, 'type' => 'coretax']));
+        $coretax->assertOk();
+        $this->assertStringContainsString('Masa Pajak', $coretax->streamedContent());
+
+        $bpjsTk = $this->actingAs($finance)->get(route('payroll.run.export-statutory', ['payrollRun' => $run->public_id, 'type' => 'bpjs_tk']));
+        $bpjsTk->assertOk();
+        $this->assertStringContainsString('No. KPJ', $bpjsTk->streamedContent());
+
+        $bpjsKes = $this->actingAs($finance)->get(route('payroll.run.export-statutory', ['payrollRun' => $run->public_id, 'type' => 'bpjs_kes']));
+        $bpjsKes->assertOk();
+        $this->assertStringContainsString('Faskes Tingkat 1', $bpjsKes->streamedContent());
+
+        // Audit logs NEVER contain plaintext account/NIK/NPWP numbers
+        $logs = AuditLog::query()->whereIn('action', ['payroll.bank_exported', 'payroll.statutory_exported'])->get();
+        $this->assertStringNotContainsString('5270999888', json_encode($logs->toArray()));
+        $this->assertNotNull($admin);
+    }
+
+    public function test_payroll_report_and_csv_export_are_scoped_to_finance(): void
+    {
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-RP', 10000000);
+        [$empUser] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-RP', 6000000);
+
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2026-07',
+            'run_type' => 'regular',
+            'label' => 'Gaji Juli 2026',
+            'pay_date' => '2026-07-25',
+        ])->assertRedirect();
+
+        $this->actingAs($finance)
+            ->get('/payroll?tab=laporan&year=2026')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('activeTab', 'laporan')
+                ->where('report.summary.employees_count', 2)
+                ->where('report.monthly_trend.0.period_key', '2026-07')
+                ->has('report.earning_components')
+                ->has('report.deduction_components')
+                ->has('report.by_branch')
+            );
+
+        $csv = $this->actingAs($finance)->get('/payroll/laporan/export?year=2026');
+        $csv->assertOk();
+        $this->assertStringContainsString('Total Biaya Perusahaan (Rp)', $csv->streamedContent());
+
+        // Non-finance employee cannot access report export
+        $this->actingAs($empUser)->get('/payroll/laporan/export?year=2026')->assertForbidden();
+        $this->actingAs($empUser)->get('/payroll?tab=laporan')->assertOk()->assertInertia(
+            fn ($page) => $page->where('activeTab', 'slip')->where('report', null)
+        );
     }
 }

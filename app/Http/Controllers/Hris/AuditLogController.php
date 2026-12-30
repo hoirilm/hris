@@ -15,10 +15,12 @@ class AuditLogController extends Controller
         abort_unless($request->user()->canViewAuditLogs(), 403);
 
         $action = trim((string) $request->query('action', ''));
+        $source = trim((string) $request->query('source', ''));
 
         $logs = AuditLog::query()
             ->with('actor:id,name,email')
             ->when($action !== '', fn ($q) => $q->where('action', 'like', $action.'%'))
+            ->when(in_array($source, ['web', 'mobile', 'system'], true), fn ($q) => $q->where('source', $source))
             ->latest('id')
             ->paginate(25)
             ->withQueryString()
@@ -33,12 +35,19 @@ class AuditLogController extends Controller
                 'new_values' => $log->new_values,
                 'reason' => $log->reason,
                 'ip_address' => $log->ip_address,
+                'source' => $log->source ?? 'web',
+                'latitude' => $log->latitude,
+                'longitude' => $log->longitude,
+                'user_agent' => $log->user_agent,
                 'created_at' => $log->created_at?->toISOString(),
             ]);
 
         return Inertia::render('pengaturan/audit-log', [
             'logs' => $logs,
-            'filters' => ['action' => $action],
+            'filters' => [
+                'action' => $action,
+                'source' => $source,
+            ],
         ]);
     }
 }

@@ -1,18 +1,25 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Banknote,
+    BarChart3,
     Calculator,
+    CheckCircle2,
+    ChevronDown,
     Download,
+    FileSpreadsheet,
     FileText,
     Lock,
     Plus,
     ReceiptText,
+    RotateCcw,
+    Send,
     Settings,
     Unlock,
     Wallet,
     X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
@@ -37,6 +44,14 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -55,6 +70,10 @@ import {
     type LoanRow,
     type LoanStats,
 } from './loan-management-panel';
+import {
+    PayrollReportPanel,
+    type PayrollReportData,
+} from './payroll-report-panel';
 
 type PayslipRow = {
     public_id: string;
@@ -104,6 +123,7 @@ type Props = {
     activeTab: string;
     hasEmployeeProfile: boolean;
     canFinance: boolean;
+    canApprovePayroll: boolean;
     isSuperAdmin: boolean;
     defaultPeriod: string;
     myPayslips: PayslipRow[];
@@ -117,10 +137,17 @@ type Props = {
         pay_date: string;
         status: string;
         is_tax_reconcile: boolean;
+        creator_name: string | null;
+        submitted_by_name: string | null;
+        submitted_at: string | null;
+        approved_by_name: string | null;
+        approved_at: string | null;
+        rejection_reason: string | null;
     } | null;
     selectedRunItems: RunItemRow[];
     allLoans: LoanRow[];
     loanStats: LoanStats | null;
+    report: PayrollReportData | null;
     setting: {
         payday_day: number;
         attendance_cutoff_day: number;
@@ -143,6 +170,13 @@ type Props = {
     }>;
 };
 
+const runStatusLabel: Record<string, string> = {
+    draft: 'Draft',
+    review: 'Menunggu Approval',
+    finalized: 'Terkunci (Final)',
+    paid: 'Dibayar',
+};
+
 const runStatusVariant = (
     status: string,
 ): 'success' | 'info' | 'warning' | 'outline' => {
@@ -158,11 +192,30 @@ const runStatusVariant = (
     }
 };
 
+const bankTemplates = [
+    { key: 'generic', label: 'CSV Standar (Ringkasan)' },
+    { key: 'bca', label: 'KlikBCA Bisnis (Payroll)' },
+    { key: 'mandiri', label: 'Mandiri MCM / Kopra' },
+    { key: 'bni', label: 'BNI Direct (Mass Payment)' },
+    { key: 'bri', label: 'BRI CMS / Qlola' },
+];
+
+const statutoryReports = [
+    { key: 'coretax', label: 'PPh 21 (Coretax / e-Bupot 21)' },
+    { key: 'bpjs_tk', label: 'BPJS Ketenagakerjaan (SIPP)' },
+    { key: 'bpjs_kes', label: 'BPJS Kesehatan (Edabu)' },
+];
+
 export default function PayrollIndex(props: Props) {
+    const canViewRuns = props.canFinance || props.canApprovePayroll;
     const [newRunOpen, setNewRunOpen] = useState(false);
     const [reopenOpen, setReopenOpen] = useState(false);
+    const [rejectReviewOpen, setRejectReviewOpen] = useState(false);
     const [finalizeOpen, setFinalizeOpen] = useState(false);
     const [cancelLoanId, setCancelLoanId] = useState<number | null>(null);
+    const [runYearFilter, setRunYearFilter] = useState<string>('all');
+    const [runStatusFilter, setRunStatusFilter] = useState<string>('all');
+    const [showAllRuns, setShowAllRuns] = useState(false);
 
     const runForm = useForm({
         period_key: props.defaultPeriod,
@@ -175,6 +228,7 @@ export default function PayrollIndex(props: Props) {
     });
 
     const reopenForm = useForm({ reason: '' });
+    const rejectReviewForm = useForm({ reason: '' });
 
     const loanForm = useForm({
         loan_type: 'kasbon' as 'kasbon' | 'loan',
@@ -213,26 +267,46 @@ export default function PayrollIndex(props: Props) {
         },
         {
             id: 'management',
-            label: 'Finance',
+            label: props.canFinance ? 'Finance' : 'Approval Payroll',
             tone: 'management',
-            items: props.canFinance
-                ? [
-                      {
-                          id: 'proses',
-                          label: 'Proses Payroll',
-                          icon: Calculator,
-                      },
-                      {
-                          id: 'kelola_kasbon',
-                          label: 'Kelola Kasbon',
-                          icon: Banknote,
-                          badge: props.allLoans.filter(
-                              (l) => l.status === 'pending',
-                          ).length,
-                      },
-                      { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
-                  ]
-                : [],
+            items: [
+                ...(canViewRuns
+                    ? [
+                          {
+                              id: 'proses',
+                              label: 'Proses Payroll',
+                              icon: Calculator,
+                              badge: props.canApprovePayroll
+                                  ? props.runs.filter(
+                                        (r) => r.status === 'review',
+                                    ).length
+                                  : 0,
+                          },
+                      ]
+                    : []),
+                ...(props.canFinance
+                    ? [
+                          {
+                              id: 'kelola_kasbon',
+                              label: 'Kelola Kasbon',
+                              icon: Banknote,
+                              badge: props.allLoans.filter(
+                                  (l) => l.status === 'pending',
+                              ).length,
+                          },
+                          {
+                              id: 'laporan',
+                              label: 'Laporan',
+                              icon: BarChart3,
+                          },
+                          {
+                              id: 'pengaturan',
+                              label: 'Pengaturan',
+                              icon: Settings,
+                          },
+                      ]
+                    : []),
+            ],
         },
     ];
 
@@ -265,6 +339,20 @@ export default function PayrollIndex(props: Props) {
         );
     };
 
+    const submitRejectReview = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!props.selectedRun) return;
+        rejectReviewForm.post(
+            `/payroll/run/${props.selectedRun.public_id}/tolak-review`,
+            {
+                onSuccess: () => {
+                    setRejectReviewOpen(false);
+                    rejectReviewForm.reset();
+                },
+            },
+        );
+    };
+
     const submitLoan = (e: React.FormEvent) => {
         e.preventDefault();
         loanForm.post('/payroll/kasbon', {
@@ -282,11 +370,71 @@ export default function PayrollIndex(props: Props) {
         (r) => r.public_id === props.selectedRun?.public_id,
     );
 
+    const availableYears = useMemo(
+        () =>
+            Array.from(
+                new Set(props.runs.map((r) => r.period_key.slice(0, 4))),
+            ).sort((a, b) => b.localeCompare(a)),
+        [props.runs],
+    );
+
+    const filteredRuns = useMemo(() => {
+        const statusPriority: Record<string, number> = {
+            review: 0,
+            draft: 1,
+            finalized: 2,
+            paid: 3,
+        };
+        return props.runs
+            .filter((r) => {
+                if (
+                    runYearFilter !== 'all' &&
+                    !r.period_key.startsWith(runYearFilter)
+                ) {
+                    return false;
+                }
+                if (runStatusFilter !== 'all' && r.status !== runStatusFilter) {
+                    return false;
+                }
+                return true;
+            })
+            .sort((a, b) => {
+                const pa = statusPriority[a.status] ?? 9;
+                const pb = statusPriority[b.status] ?? 9;
+                if (pa !== pb) return pa - pb;
+                return b.period_key.localeCompare(a.period_key);
+            });
+    }, [props.runs, runYearFilter, runStatusFilter]);
+
+    const topRuns = useMemo(() => {
+        const slice = filteredRuns.slice(0, 3);
+        if (
+            props.selectedRun &&
+            !slice.some((r) => r.public_id === props.selectedRun?.public_id)
+        ) {
+            const activeItem = filteredRuns.find(
+                (r) => r.public_id === props.selectedRun?.public_id,
+            );
+            if (activeItem) {
+                return [activeItem, ...slice.slice(0, 2)];
+            }
+        }
+        return slice;
+    }, [filteredRuns, props.selectedRun]);
+
+    const selectRun = (publicId: string) => {
+        router.get(
+            '/payroll',
+            { tab: 'proses', run: publicId },
+            { preserveState: true },
+        );
+    };
+
     return (
         <>
             <Head title="Payroll" />
-            <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 print:gap-0 print:p-0">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
                     <div>
                         <h1 className="text-2xl font-semibold tracking-tight">
                             Payroll
@@ -305,15 +453,17 @@ export default function PayrollIndex(props: Props) {
                     )}
                 </div>
 
-                <GroupedTabBar
-                    groups={tabGroups}
-                    activeTab={props.activeTab}
-                    onSelect={switchTab}
-                    ariaLabel="Menu Payroll"
-                />
+                <div className="print:hidden">
+                    <GroupedTabBar
+                        groups={tabGroups}
+                        activeTab={props.activeTab}
+                        onSelect={switchTab}
+                        ariaLabel="Menu Payroll"
+                    />
+                </div>
 
-                {/* TAB: Proses Payroll (Finance) */}
-                {props.activeTab === 'proses' && props.canFinance && (
+                {/* TAB: Proses Payroll (Finance & Approver) */}
+                {props.activeTab === 'proses' && canViewRuns && (
                     <div className="space-y-5">
                         {props.runs.length === 0 ? (
                             <Card>
@@ -338,196 +488,678 @@ export default function PayrollIndex(props: Props) {
                             </Card>
                         ) : (
                             <>
-                                {/* Run Selector Cards */}
-                                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                                    {props.runs.map((r) => {
-                                        const active =
-                                            props.selectedRun?.public_id ===
-                                            r.public_id;
-                                        return (
-                                            <button
-                                                key={r.public_id}
-                                                type="button"
-                                                onClick={() =>
-                                                    router.get(
-                                                        '/payroll',
-                                                        {
-                                                            tab: 'proses',
-                                                            run: r.public_id,
-                                                        },
-                                                        { preserveState: true },
-                                                    )
-                                                }
-                                                className={`rounded-2xl border bg-card p-4 text-left transition-all ${
-                                                    active
-                                                        ? 'border-primary ring-2 ring-primary/20'
-                                                        : 'border-border/80 hover:border-primary/40'
-                                                }`}
+                                {/* Run Selector Controls & Top 3 Priority Cards */}
+                                <div className="space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Select
+                                                value={runYearFilter}
+                                                onValueChange={setRunYearFilter}
                                             >
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <div>
-                                                        <div className="font-semibold">
-                                                            {r.label}
-                                                        </div>
-                                                        <div className="text-xs text-muted-foreground">
-                                                            {r.period_key} ·{' '}
-                                                            {r.run_type.toUpperCase()}
-                                                            {r.is_tax_reconcile
-                                                                ? ' · Pasal 17'
-                                                                : ''}
-                                                        </div>
-                                                    </div>
-                                                    <Badge
-                                                        variant={runStatusVariant(
-                                                            r.status,
+                                                <SelectTrigger className="h-9 w-36 text-xs">
+                                                    <SelectValue placeholder="Semua Tahun" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="all">
+                                                        Semua Tahun
+                                                    </SelectItem>
+                                                    {availableYears.map((y) => (
+                                                        <SelectItem
+                                                            key={y}
+                                                            value={y}
+                                                        >
+                                                            Tahun {y}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <Select
+                                                value={runStatusFilter}
+                                                onValueChange={
+                                                    setRunStatusFilter
+                                                }
+                                            >
+                                                <SelectTrigger className="h-9 w-44 text-xs">
+                                                    <SelectValue placeholder="Semua Status" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="all">
+                                                        Semua Status
+                                                    </SelectItem>
+                                                    <SelectItem value="review">
+                                                        Menunggu Approval
+                                                    </SelectItem>
+                                                    <SelectItem value="draft">
+                                                        Draft
+                                                    </SelectItem>
+                                                    <SelectItem value="finalized">
+                                                        Terkunci (Final)
+                                                    </SelectItem>
+                                                    <SelectItem value="paid">
+                                                        Dibayar
+                                                    </SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            {props.runs.length > 3 && (
+                                                <Select
+                                                    value={
+                                                        props.selectedRun
+                                                            ?.public_id ?? ''
+                                                    }
+                                                    onValueChange={selectRun}
+                                                >
+                                                    <SelectTrigger className="h-9 w-52 text-xs">
+                                                        <SelectValue placeholder="Loncat ke periode..." />
+                                                    </SelectTrigger>
+                                                    <SelectContent>
+                                                        {props.runs.map((r) => (
+                                                            <SelectItem
+                                                                key={
+                                                                    r.public_id
+                                                                }
+                                                                value={
+                                                                    r.public_id
+                                                                }
+                                                            >
+                                                                {r.label} (
+                                                                {runStatusLabel[
+                                                                    r.status
+                                                                ] ?? r.status}
+                                                                )
+                                                            </SelectItem>
+                                                        ))}
+                                                    </SelectContent>
+                                                </Select>
+                                            )}
+                                            {filteredRuns.length > 3 && (
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() =>
+                                                        setShowAllRuns(
+                                                            (prev) => !prev,
+                                                        )
+                                                    }
+                                                >
+                                                    {showAllRuns
+                                                        ? 'Ringkas (3 terbaru)'
+                                                        : `Lihat Semua (${filteredRuns.length})`}
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {topRuns.length === 0 ? (
+                                        <div className="rounded-2xl border border-dashed p-5 text-center text-xs text-muted-foreground">
+                                            Tidak ada payroll run yang cocok
+                                            dengan filter tahun/status.
+                                        </div>
+                                    ) : showAllRuns ? (
+                                        <Card className="overflow-hidden py-0">
+                                            <div className="max-h-72 overflow-y-auto">
+                                                <table className="w-full text-sm">
+                                                    <thead className="sticky top-0 border-b bg-muted/80 text-left text-xs text-muted-foreground backdrop-blur">
+                                                        <tr>
+                                                            <th className="px-4 py-2.5 font-medium">
+                                                                Payroll Run
+                                                            </th>
+                                                            <th className="px-4 py-2.5 font-medium">
+                                                                Tipe
+                                                            </th>
+                                                            <th className="px-4 py-2.5 font-medium">
+                                                                Status
+                                                            </th>
+                                                            <th className="px-4 py-2.5 text-right font-medium">
+                                                                Karyawan
+                                                            </th>
+                                                            <th className="px-4 py-2.5 text-right font-medium">
+                                                                Total THP
+                                                            </th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-border/70">
+                                                        {filteredRuns.map(
+                                                            (r) => {
+                                                                const active =
+                                                                    props
+                                                                        .selectedRun
+                                                                        ?.public_id ===
+                                                                    r.public_id;
+                                                                return (
+                                                                    <tr
+                                                                        key={
+                                                                            r.public_id
+                                                                        }
+                                                                        onClick={() =>
+                                                                            selectRun(
+                                                                                r.public_id,
+                                                                            )
+                                                                        }
+                                                                        className={`cursor-pointer transition-colors hover:bg-muted/40 ${
+                                                                            active
+                                                                                ? 'bg-primary/8'
+                                                                                : ''
+                                                                        }`}
+                                                                    >
+                                                                        <td className="px-4 py-2.5">
+                                                                            <div className="font-medium">
+                                                                                {
+                                                                                    r.label
+                                                                                }
+                                                                            </div>
+                                                                            <div className="text-[11px] text-muted-foreground">
+                                                                                {
+                                                                                    r.period_key
+                                                                                }
+                                                                            </div>
+                                                                        </td>
+                                                                        <td className="px-4 py-2.5 text-xs text-muted-foreground uppercase">
+                                                                            {
+                                                                                r.run_type
+                                                                            }
+                                                                            {r.is_tax_reconcile
+                                                                                ? ' · Pasal 17'
+                                                                                : ''}
+                                                                        </td>
+                                                                        <td className="px-4 py-2.5">
+                                                                            <Badge
+                                                                                variant={runStatusVariant(
+                                                                                    r.status,
+                                                                                )}
+                                                                            >
+                                                                                {runStatusLabel[
+                                                                                    r
+                                                                                        .status
+                                                                                ] ??
+                                                                                    r.status}
+                                                                            </Badge>
+                                                                        </td>
+                                                                        <td className="px-4 py-2.5 text-right text-xs tabular-nums">
+                                                                            {
+                                                                                r.items_count
+                                                                            }{' '}
+                                                                            org
+                                                                        </td>
+                                                                        <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap tabular-nums">
+                                                                            {formatRupiah(
+                                                                                r.total_thp,
+                                                                            )}
+                                                                        </td>
+                                                                    </tr>
+                                                                );
+                                                            },
                                                         )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </Card>
+                                    ) : (
+                                        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                                            {topRuns.map((r) => {
+                                                const active =
+                                                    props.selectedRun
+                                                        ?.public_id ===
+                                                    r.public_id;
+                                                return (
+                                                    <button
+                                                        key={r.public_id}
+                                                        type="button"
+                                                        onClick={() =>
+                                                            selectRun(
+                                                                r.public_id,
+                                                            )
+                                                        }
+                                                        className={`rounded-2xl border bg-card p-4 text-left transition-all ${
+                                                            active
+                                                                ? 'border-primary ring-2 ring-primary/20'
+                                                                : 'border-border/80 hover:border-primary/40'
+                                                        }`}
                                                     >
-                                                        {r.status}
-                                                    </Badge>
-                                                </div>
-                                                <div className="mt-3 flex items-baseline justify-between">
-                                                    <span className="text-lg font-semibold tabular-nums">
-                                                        {formatRupiah(
-                                                            r.total_thp,
-                                                        )}
-                                                    </span>
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {r.items_count} orang
-                                                    </span>
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div>
+                                                                <div className="font-semibold">
+                                                                    {r.label}
+                                                                </div>
+                                                                <div className="text-xs text-muted-foreground">
+                                                                    {
+                                                                        r.period_key
+                                                                    }{' '}
+                                                                    ·{' '}
+                                                                    {r.run_type.toUpperCase()}
+                                                                    {r.is_tax_reconcile
+                                                                        ? ' · Pasal 17'
+                                                                        : ''}
+                                                                </div>
+                                                            </div>
+                                                            <Badge
+                                                                variant={runStatusVariant(
+                                                                    r.status,
+                                                                )}
+                                                            >
+                                                                {runStatusLabel[
+                                                                    r.status
+                                                                ] ?? r.status}
+                                                            </Badge>
+                                                        </div>
+                                                        <div className="mt-3 flex items-baseline justify-between">
+                                                            <span className="text-lg font-semibold tabular-nums">
+                                                                {formatRupiah(
+                                                                    r.total_thp,
+                                                                )}
+                                                            </span>
+                                                            <span className="text-xs text-muted-foreground">
+                                                                {r.items_count}{' '}
+                                                                orang
+                                                            </span>
+                                                        </div>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
 
                                 {/* Selected Run Detail */}
                                 {props.selectedRun && (
                                     <Card>
-                                        <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                                            <div>
-                                                <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                                                    {props.selectedRun.label}
-                                                    <Badge
-                                                        variant={runStatusVariant(
-                                                            props.selectedRun
-                                                                .status,
-                                                        )}
-                                                    >
+                                        <CardHeader className="space-y-4">
+                                            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                                                <div>
+                                                    <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                                                         {
                                                             props.selectedRun
-                                                                .status
+                                                                .label
                                                         }
-                                                    </Badge>
-                                                    {props.selectedRun
-                                                        .is_tax_reconcile && (
-                                                        <Badge variant="warning">
-                                                            Rekonsiliasi Des
+                                                        <Badge
+                                                            variant={runStatusVariant(
+                                                                props
+                                                                    .selectedRun
+                                                                    .status,
+                                                            )}
+                                                        >
+                                                            {runStatusLabel[
+                                                                props
+                                                                    .selectedRun
+                                                                    .status
+                                                            ] ??
+                                                                props
+                                                                    .selectedRun
+                                                                    .status}
                                                         </Badge>
+                                                        {props.selectedRun
+                                                            .is_tax_reconcile && (
+                                                            <Badge variant="warning">
+                                                                Rekonsiliasi Des
+                                                            </Badge>
+                                                        )}
+                                                    </CardTitle>
+                                                    <CardDescription>
+                                                        Tanggal bayar:{' '}
+                                                        {formatDateId(
+                                                            props.selectedRun
+                                                                .pay_date,
+                                                        )}{' '}
+                                                        · PPh 21:{' '}
+                                                        {formatRupiah(
+                                                            selectedSummary?.total_pph21,
+                                                        )}{' '}
+                                                        · Biaya Perusahaan:{' '}
+                                                        {formatRupiah(
+                                                            selectedSummary?.total_company_cost,
+                                                        )}
+                                                    </CardDescription>
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    {props.selectedRun
+                                                        .status === 'draft' &&
+                                                        props.canFinance && (
+                                                            <>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    onClick={() =>
+                                                                        router.post(
+                                                                            `/payroll/run/${props.selectedRun?.public_id}/hitung`,
+                                                                            {},
+                                                                            {
+                                                                                preserveScroll: true,
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Calculator className="size-4" />
+                                                                    Hitung Ulang
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={() =>
+                                                                        router.post(
+                                                                            `/payroll/run/${props.selectedRun?.public_id}/ajukan-review`,
+                                                                            {},
+                                                                            {
+                                                                                preserveScroll: true,
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Send className="size-4" />
+                                                                    Ajukan
+                                                                    Approval
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    {props.selectedRun
+                                                        .status === 'review' &&
+                                                        props.canApprovePayroll && (
+                                                            <>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    className="text-destructive hover:text-destructive"
+                                                                    onClick={() =>
+                                                                        setRejectReviewOpen(
+                                                                            true,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <RotateCcw className="size-4" />
+                                                                    Kembalikan
+                                                                    Draft
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    onClick={() =>
+                                                                        setFinalizeOpen(
+                                                                            true,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Lock className="size-4" />
+                                                                    Setujui &
+                                                                    Kunci
+                                                                </Button>
+                                                            </>
+                                                        )}
+                                                    {props.selectedRun
+                                                        .status ===
+                                                        'finalized' &&
+                                                        props.canFinance && (
+                                                            <Button
+                                                                size="sm"
+                                                                onClick={() =>
+                                                                    router.post(
+                                                                        `/payroll/run/${props.selectedRun?.public_id}/bayar`,
+                                                                        {},
+                                                                        {
+                                                                            preserveScroll: true,
+                                                                        },
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Banknote className="size-4" />
+                                                                Tandai Dibayar
+                                                            </Button>
+                                                        )}
+
+                                                    {props.canFinance && (
+                                                        <>
+                                                            <DropdownMenu>
+                                                                <DropdownMenuTrigger
+                                                                    asChild
+                                                                >
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        disabled={
+                                                                            ![
+                                                                                'finalized',
+                                                                                'paid',
+                                                                            ].includes(
+                                                                                props
+                                                                                    .selectedRun
+                                                                                    .status,
+                                                                            ) &&
+                                                                            !props.isSuperAdmin
+                                                                        }
+                                                                        title={
+                                                                            ![
+                                                                                'finalized',
+                                                                                'paid',
+                                                                            ].includes(
+                                                                                props
+                                                                                    .selectedRun
+                                                                                    .status,
+                                                                            ) &&
+                                                                            !props.isSuperAdmin
+                                                                                ? 'Tersedia setelah payroll disetujui & dikunci'
+                                                                                : 'Unduh file transfer bank'
+                                                                        }
+                                                                    >
+                                                                        <Download className="size-4" />
+                                                                        CSV Bank
+                                                                        <ChevronDown className="size-3.5 opacity-60" />
+                                                                    </Button>
+                                                                </DropdownMenuTrigger>
+                                                                <DropdownMenuContent
+                                                                    align="end"
+                                                                    className="w-56"
+                                                                >
+                                                                    <DropdownMenuLabel>
+                                                                        Template
+                                                                        Transfer
+                                                                        Bank
+                                                                    </DropdownMenuLabel>
+                                                                    <DropdownMenuSeparator />
+                                                                    {bankTemplates.map(
+                                                                        (
+                                                                            tpl,
+                                                                        ) => (
+                                                                            <DropdownMenuItem
+                                                                                key={
+                                                                                    tpl.key
+                                                                                }
+                                                                                asChild
+                                                                            >
+                                                                                <a
+                                                                                    href={`/payroll/run/${props.selectedRun?.public_id}/export-bank?format=${tpl.key}`}
+                                                                                >
+                                                                                    <Download className="size-3.5" />
+                                                                                    {
+                                                                                        tpl.label
+                                                                                    }
+                                                                                </a>
+                                                                            </DropdownMenuItem>
+                                                                        ),
+                                                                    )}
+                                                                </DropdownMenuContent>
+                                                            </DropdownMenu>
+
+                                                            <DropdownMenu>
+                                                                <DropdownMenuTrigger
+                                                                    asChild
+                                                                >
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                    >
+                                                                        <FileSpreadsheet className="size-4" />
+                                                                        Pajak &
+                                                                        BPJS
+                                                                        <ChevronDown className="size-3.5 opacity-60" />
+                                                                    </Button>
+                                                                </DropdownMenuTrigger>
+                                                                <DropdownMenuContent
+                                                                    align="end"
+                                                                    className="w-64"
+                                                                >
+                                                                    <DropdownMenuLabel>
+                                                                        Rekap
+                                                                        Lapor
+                                                                        Regulasi
+                                                                    </DropdownMenuLabel>
+                                                                    <DropdownMenuSeparator />
+                                                                    {statutoryReports.map(
+                                                                        (
+                                                                            rep,
+                                                                        ) => (
+                                                                            <DropdownMenuItem
+                                                                                key={
+                                                                                    rep.key
+                                                                                }
+                                                                                asChild
+                                                                            >
+                                                                                <a
+                                                                                    href={`/payroll/run/${props.selectedRun?.public_id}/export-statutory?type=${rep.key}`}
+                                                                                >
+                                                                                    <FileSpreadsheet className="size-3.5" />
+                                                                                    {
+                                                                                        rep.label
+                                                                                    }
+                                                                                </a>
+                                                                            </DropdownMenuItem>
+                                                                        ),
+                                                                    )}
+                                                                </DropdownMenuContent>
+                                                            </DropdownMenu>
+                                                        </>
                                                     )}
-                                                </CardTitle>
-                                                <CardDescription>
-                                                    Tanggal bayar:{' '}
-                                                    {formatDateId(
-                                                        props.selectedRun
-                                                            .pay_date,
-                                                    )}{' '}
-                                                    · PPh 21:{' '}
-                                                    {formatRupiah(
-                                                        selectedSummary?.total_pph21,
-                                                    )}{' '}
-                                                    · Biaya Perusahaan:{' '}
-                                                    {formatRupiah(
-                                                        selectedSummary?.total_company_cost,
-                                                    )}
-                                                </CardDescription>
+
+                                                    {props.isSuperAdmin &&
+                                                        [
+                                                            'finalized',
+                                                            'paid',
+                                                        ].includes(
+                                                            props.selectedRun
+                                                                .status,
+                                                        ) && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="text-destructive hover:text-destructive"
+                                                                onClick={() =>
+                                                                    setReopenOpen(
+                                                                        true,
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Unlock className="size-4" />
+                                                                Buka Kembali
+                                                            </Button>
+                                                        )}
+                                                </div>
                                             </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                {['draft', 'review'].includes(
-                                                    props.selectedRun.status,
-                                                ) && (
-                                                    <>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            onClick={() =>
-                                                                router.post(
-                                                                    `/payroll/run/${props.selectedRun?.public_id}/hitung`,
-                                                                    {},
-                                                                    {
-                                                                        preserveScroll: true,
-                                                                    },
-                                                                )
-                                                            }
-                                                        >
-                                                            <Calculator className="size-4" />
-                                                            Hitung Ulang
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            onClick={() =>
-                                                                setFinalizeOpen(
-                                                                    true,
-                                                                )
-                                                            }
-                                                        >
-                                                            <Lock className="size-4" />
-                                                            Finalisasi & Kunci
-                                                        </Button>
-                                                    </>
-                                                )}
-                                                {props.selectedRun.status ===
-                                                    'finalized' && (
-                                                    <Button
-                                                        size="sm"
-                                                        onClick={() =>
-                                                            router.post(
-                                                                `/payroll/run/${props.selectedRun?.public_id}/bayar`,
-                                                                {},
-                                                                {
-                                                                    preserveScroll: true,
-                                                                },
-                                                            )
+
+                                            {/* Approval Flow Stepper */}
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-muted/25 px-3.5 py-2.5 text-xs">
+                                                {[
+                                                    {
+                                                        key: 'draft',
+                                                        label: '1. Draft',
+                                                        actor: props.selectedRun
+                                                            .creator_name,
+                                                        done: [
+                                                            'review',
+                                                            'finalized',
+                                                            'paid',
+                                                        ].includes(
+                                                            props.selectedRun
+                                                                .status,
+                                                        ),
+                                                        active:
+                                                            props.selectedRun
+                                                                .status ===
+                                                            'draft',
+                                                    },
+                                                    {
+                                                        key: 'review',
+                                                        label: '2. Menunggu Approval',
+                                                        actor: props.selectedRun
+                                                            .submitted_by_name,
+                                                        done: [
+                                                            'finalized',
+                                                            'paid',
+                                                        ].includes(
+                                                            props.selectedRun
+                                                                .status,
+                                                        ),
+                                                        active:
+                                                            props.selectedRun
+                                                                .status ===
+                                                            'review',
+                                                    },
+                                                    {
+                                                        key: 'finalized',
+                                                        label: '3. Disetujui & Terkunci',
+                                                        actor: props.selectedRun
+                                                            .approved_by_name,
+                                                        done:
+                                                            props.selectedRun
+                                                                .status ===
+                                                            'paid',
+                                                        active:
+                                                            props.selectedRun
+                                                                .status ===
+                                                            'finalized',
+                                                    },
+                                                    {
+                                                        key: 'paid',
+                                                        label: '4. Dibayar',
+                                                        actor: null,
+                                                        done: false,
+                                                        active:
+                                                            props.selectedRun
+                                                                .status ===
+                                                            'paid',
+                                                    },
+                                                ].map((step) => (
+                                                    <div
+                                                        key={step.key}
+                                                        className={`flex items-center gap-1.5 ${
+                                                            step.done
+                                                                ? 'text-emerald-600 dark:text-emerald-400'
+                                                                : step.active
+                                                                  ? 'font-semibold text-foreground'
+                                                                  : 'text-muted-foreground'
+                                                        }`}
+                                                    >
+                                                        <CheckCircle2
+                                                            className={`size-3.5 ${
+                                                                step.done ||
+                                                                step.active
+                                                                    ? 'opacity-100'
+                                                                    : 'opacity-40'
+                                                            }`}
+                                                        />
+                                                        <span>
+                                                            {step.label}
+                                                            {step.actor
+                                                                ? ` (${step.actor})`
+                                                                : ''}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+
+                                            {props.selectedRun
+                                                .rejection_reason && (
+                                                <Alert className="border-amber-500/40 bg-amber-500/10 py-2.5 text-xs">
+                                                    <AlertTriangle className="size-4 text-amber-600" />
+                                                    <AlertDescription>
+                                                        <strong>
+                                                            Dikembalikan ke
+                                                            Draft:
+                                                        </strong>{' '}
+                                                        {
+                                                            props.selectedRun
+                                                                .rejection_reason
                                                         }
-                                                    >
-                                                        <Banknote className="size-4" />
-                                                        Tandai Dibayar
-                                                    </Button>
-                                                )}
-                                                <Button
-                                                    asChild
-                                                    size="sm"
-                                                    variant="outline"
-                                                >
-                                                    <a
-                                                        href={`/payroll/run/${props.selectedRun.public_id}/export-bank`}
-                                                    >
-                                                        <Download className="size-4" />
-                                                        CSV Bank
-                                                    </a>
-                                                </Button>
-                                                {props.isSuperAdmin &&
-                                                    [
-                                                        'finalized',
-                                                        'paid',
-                                                    ].includes(
-                                                        props.selectedRun
-                                                            .status,
-                                                    ) && (
-                                                        <Button
-                                                            size="sm"
-                                                            variant="outline"
-                                                            className="text-destructive hover:text-destructive"
-                                                            onClick={() =>
-                                                                setReopenOpen(
-                                                                    true,
-                                                                )
-                                                            }
-                                                        >
-                                                            <Unlock className="size-4" />
-                                                            Buka Kembali
-                                                        </Button>
-                                                    )}
-                                            </div>
+                                                    </AlertDescription>
+                                                </Alert>
+                                            )}
                                         </CardHeader>
                                         <CardContent>
                                             <div className="overflow-x-auto">
@@ -998,6 +1630,11 @@ export default function PayrollIndex(props: Props) {
                     />
                 )}
 
+                {/* TAB: Laporan Payroll (Finance) */}
+                {props.activeTab === 'laporan' &&
+                    props.canFinance &&
+                    props.report && <PayrollReportPanel data={props.report} />}
+
                 {/* TAB: Pengaturan Payroll */}
                 {props.activeTab === 'pengaturan' &&
                     props.canFinance &&
@@ -1419,6 +2056,66 @@ export default function PayrollIndex(props: Props) {
                                 >
                                     {reopenForm.processing && <Spinner />}
                                     Buka Kembali
+                                </Button>
+                            </DialogFooter>
+                        </form>
+                    </DialogContent>
+                </Dialog>
+
+                {/* Dialog: Return review to draft */}
+                <Dialog
+                    open={rejectReviewOpen}
+                    onOpenChange={setRejectReviewOpen}
+                >
+                    <DialogContent className="max-w-md">
+                        <DialogHeader>
+                            <DialogTitle>
+                                Kembalikan Payroll ke Draft?
+                            </DialogTitle>
+                            <DialogDescription>
+                                Catatan koreksi wajib diisi agar Tim Finance
+                                mengetahui bagian yang perlu diperbaiki.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <form
+                            onSubmit={submitRejectReview}
+                            className="space-y-3"
+                        >
+                            <div className="grid gap-1.5">
+                                <Label htmlFor="reject-review-reason">
+                                    Alasan Pengembalian *
+                                </Label>
+                                <Input
+                                    id="reject-review-reason"
+                                    value={rejectReviewForm.data.reason}
+                                    onChange={(e) =>
+                                        rejectReviewForm.setData(
+                                            'reason',
+                                            e.target.value,
+                                        )
+                                    }
+                                    placeholder="Contoh: Lembur cabang BDG belum masuk"
+                                    required
+                                />
+                                <InputError
+                                    message={rejectReviewForm.errors.reason}
+                                />
+                            </div>
+                            <DialogFooter>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => setRejectReviewOpen(false)}
+                                >
+                                    Batal
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    variant="destructive"
+                                    disabled={rejectReviewForm.processing}
+                                >
+                                    {rejectReviewForm.processing && <Spinner />}
+                                    Kembalikan ke Draft
                                 </Button>
                             </DialogFooter>
                         </form>

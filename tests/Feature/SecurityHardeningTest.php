@@ -8,8 +8,10 @@ use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -169,5 +171,39 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($admin)->post('/logout')->assertRedirect('/');
 
         $this->assertNotNull(AuditLog::query()->where('action', 'auth.logout')->where('actor_id', $admin->id)->first());
+    }
+
+    public function test_audit_log_records_source_and_valid_coordinates_and_filters(): void
+    {
+        $admin = $this->userWithRole(Role::SUPER_ADMIN);
+
+        // Mobile header + valid GPS headers
+        $req = Request::create('/api/v1/attendance/clock-in', 'POST', [], [], [], [
+            'HTTP_X_CLIENT_PLATFORM' => 'android',
+            'HTTP_X_CLIENT_LAT' => '-6.2087634',
+            'HTTP_X_CLIENT_LNG' => '106.845599',
+        ]);
+        $mobileLog = AuditLogger::record('api.clock_in', actor: $admin, request: $req);
+        $this->assertSame('mobile', $mobileLog->source);
+        $this->assertSame(-6.2087634, $mobileLog->latitude);
+        $this->assertSame(106.845599, $mobileLog->longitude);
+
+        // Web request with out-of-range coordinates safely ignored
+        $badReq = Request::create('/beranda', 'GET', ['latitude' => 999, 'longitude' => 500]);
+        $webLog = AuditLogger::record('employee.viewed', actor: $admin, request: $badReq);
+        $this->assertSame('web', $webLog->source);
+        $this->assertNull($webLog->latitude);
+        $this->assertNull($webLog->longitude);
+
+        // Filter by source=mobile on /pengaturan/audit-log
+        $this->actingAs($admin)
+            ->get('/pengaturan/audit-log?source=mobile')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.source', 'mobile')
+                ->where('logs.data.0.source', 'mobile')
+                ->where('logs.data.0.latitude', -6.2087634)
+                ->where('logs.data.0.longitude', 106.845599)
+            );
     }
 }

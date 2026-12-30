@@ -6,6 +6,7 @@ use App\Models\AttendanceRecord;
 use App\Models\EmployeeLoan;
 use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
+use App\Models\PayrollRun;
 use App\Models\Reimbursement;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -119,10 +120,16 @@ class ActionCounterService
 
     private function payrollCount(User $user): int
     {
-        if (! $user->canViewCompensation()) {
-            return 0;
+        $count = 0;
+
+        if ($user->canViewCompensation()) {
+            $count += EmployeeLoan::query()->where('status', 'pending')->count();
         }
 
-        return EmployeeLoan::query()->where('status', 'pending')->count();
+        if ($user->canApprovePayroll()) {
+            $count += PayrollRun::query()->where('status', 'review')->count();
+        }
+
+        return $count;
     }
 }
