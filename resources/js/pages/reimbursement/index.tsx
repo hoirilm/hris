@@ -1,10 +1,13 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
     Banknote,
     Check,
     CheckSquare,
+    Clock,
     Download,
     Eye,
+    Info,
     Paperclip,
     Pencil,
     Plus,
@@ -18,6 +21,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
 import InputError from '@/components/input-error';
+import { RupiahInput } from '@/components/rupiah-input';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -80,6 +84,8 @@ type ClaimRow = {
     transaction_date: string;
     merchant: string;
     amount: number;
+    approved_amount: number | null;
+    effective_amount: number;
     description: string;
     status: string;
     payout_method: 'separate' | 'payroll';
@@ -87,9 +93,19 @@ type ClaimRow = {
     receipt_url: string | null;
     receipt_inline_url: string | null;
     manager_approver_name: string | null;
+    expected_manager_name: string | null;
     finance_approver_name: string | null;
     decision_note: string | null;
     paid_at: string | null;
+    duplicate_hint: string | null;
+    age_days: number;
+    is_old_receipt: boolean;
+    quota_usage: {
+        monthly_used: number;
+        monthly_limit: number | null;
+        annual_used: number;
+        annual_limit: number | null;
+    } | null;
     employee?: {
         public_id: string;
         nip: string;
@@ -149,6 +165,7 @@ const statusVariant = (
 export default function ReimbursementIndex(props: Props) {
     const activeCategories = props.categories.filter((c) => c.is_active);
     const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+    const [detailClaim, setDetailClaim] = useState<ClaimRow | null>(null);
     const [cancelTarget, setCancelTarget] = useState<string | null>(null);
     const [cancelling, setCancelling] = useState(false);
 
@@ -181,6 +198,7 @@ export default function ReimbursementIndex(props: Props) {
     const decisionForm = useForm({
         decision: 'approve' as 'approve' | 'reject',
         payout_method: 'separate' as 'separate' | 'payroll',
+        approved_amount: '',
         decision_note: '',
     });
 
@@ -278,6 +296,7 @@ export default function ReimbursementIndex(props: Props) {
         decisionForm.setData({
             decision,
             payout_method: claim.payout_method,
+            approved_amount: String(claim.effective_amount ?? claim.amount),
             decision_note: '',
         });
     };
@@ -285,6 +304,15 @@ export default function ReimbursementIndex(props: Props) {
     const submitDecision = (e: React.FormEvent) => {
         e.preventDefault();
         if (!decisionTarget) return;
+        decisionForm.transform((d) => ({
+            decision: d.decision,
+            payout_method: d.payout_method,
+            decision_note: d.decision_note,
+            ...(decisionTarget.decision === 'approve' &&
+            d.approved_amount !== ''
+                ? { approved_amount: Number(d.approved_amount) }
+                : {}),
+        }));
         decisionForm.post(
             `/reimbursement/${decisionTarget.claim.public_id}/keputusan`,
             {
@@ -545,19 +573,17 @@ export default function ReimbursementIndex(props: Props) {
                                                     <Label htmlFor="r-amount">
                                                         Nominal (Rp) *
                                                     </Label>
-                                                    <Input
+                                                    <RupiahInput
                                                         id="r-amount"
-                                                        type="number"
-                                                        min={1000}
-                                                        placeholder="150000"
+                                                        placeholder="150.000"
                                                         value={
                                                             claimForm.data
                                                                 .amount
                                                         }
-                                                        onChange={(e) =>
+                                                        onValueChange={(v) =>
                                                             claimForm.setData(
                                                                 'amount',
-                                                                e.target.value,
+                                                                v,
                                                             )
                                                         }
                                                         required
@@ -753,9 +779,21 @@ export default function ReimbursementIndex(props: Props) {
                                                             <div className="text-xs text-muted-foreground">
                                                                 <strong className="font-semibold text-foreground tabular-nums">
                                                                     {formatRupiah(
-                                                                        c.amount,
+                                                                        c.effective_amount,
                                                                     )}
-                                                                </strong>{' '}
+                                                                </strong>
+                                                                {c.approved_amount !==
+                                                                    null &&
+                                                                    c.approved_amount <
+                                                                        c.amount && (
+                                                                        <span className="ml-1 text-[11px] text-amber-700 dark:text-amber-300">
+                                                                            (diajukan{' '}
+                                                                            {formatRupiah(
+                                                                                c.amount,
+                                                                            )}
+                                                                            )
+                                                                        </span>
+                                                                    )}{' '}
                                                                 ·{' '}
                                                                 {formatDateId(
                                                                     c.transaction_date,
@@ -786,6 +824,9 @@ export default function ReimbursementIndex(props: Props) {
                                                                 }
                                                                 managerName={
                                                                     c.manager_approver_name
+                                                                }
+                                                                expectedManagerName={
+                                                                    c.expected_manager_name
                                                                 }
                                                                 financeName={
                                                                     c.finance_approver_name
@@ -865,6 +906,25 @@ export default function ReimbursementIndex(props: Props) {
                                                             c.status
                                                         ] ?? c.status}
                                                     </Badge>
+                                                    {c.duplicate_hint && (
+                                                        <Badge
+                                                            variant="destructive"
+                                                            className="gap-1"
+                                                        >
+                                                            <AlertTriangle className="size-3" />
+                                                            Indikasi Duplikat
+                                                        </Badge>
+                                                    )}
+                                                    {c.is_old_receipt && (
+                                                        <Badge
+                                                            variant="warning"
+                                                            className="gap-1"
+                                                        >
+                                                            <Clock className="size-3" />
+                                                            Nota {c.age_days}{' '}
+                                                            hari
+                                                        </Badge>
+                                                    )}
                                                 </div>
                                                 <div className="text-xs text-muted-foreground">
                                                     {c.category_name} ·{' '}
@@ -874,9 +934,72 @@ export default function ReimbursementIndex(props: Props) {
                                                     )}{' '}
                                                     ·{' '}
                                                     <strong className="font-semibold text-foreground tabular-nums">
-                                                        {formatRupiah(c.amount)}
+                                                        {formatRupiah(
+                                                            c.effective_amount,
+                                                        )}
                                                     </strong>
+                                                    {c.approved_amount !==
+                                                        null &&
+                                                        c.approved_amount <
+                                                            c.amount && (
+                                                            <span className="ml-1 text-[11px] text-amber-700 dark:text-amber-300">
+                                                                (diajukan{' '}
+                                                                {formatRupiah(
+                                                                    c.amount,
+                                                                )}
+                                                                )
+                                                            </span>
+                                                        )}
                                                 </div>
+                                                {(c.duplicate_hint ||
+                                                    c.quota_usage) && (
+                                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border/70 bg-muted/35 px-2.5 py-2 text-[11px] text-muted-foreground">
+                                                        {c.quota_usage && (
+                                                            <span className="tabular-nums">
+                                                                Plafon bln ini:{' '}
+                                                                <strong className="text-foreground">
+                                                                    {formatRupiah(
+                                                                        c
+                                                                            .quota_usage
+                                                                            .monthly_used,
+                                                                    )}
+                                                                </strong>
+                                                                {c.quota_usage
+                                                                    .monthly_limit
+                                                                    ? ` / ${formatRupiah(c.quota_usage.monthly_limit)}`
+                                                                    : ' (tanpa batas)'}
+                                                                {c.quota_usage
+                                                                    .annual_limit && (
+                                                                    <>
+                                                                        {' '}
+                                                                        ·
+                                                                        Tahunan:{' '}
+                                                                        <strong className="text-foreground">
+                                                                            {formatRupiah(
+                                                                                c
+                                                                                    .quota_usage
+                                                                                    .annual_used,
+                                                                            )}
+                                                                        </strong>
+                                                                        {' / '}
+                                                                        {formatRupiah(
+                                                                            c
+                                                                                .quota_usage
+                                                                                .annual_limit,
+                                                                        )}
+                                                                    </>
+                                                                )}
+                                                            </span>
+                                                        )}
+                                                        {c.duplicate_hint && (
+                                                            <span className="font-medium text-rose-600 dark:text-rose-300">
+                                                                {
+                                                                    c.duplicate_hint
+                                                                }
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
                                                 <p className="text-xs">
                                                     {c.description}
                                                 </p>
@@ -885,6 +1008,9 @@ export default function ReimbursementIndex(props: Props) {
                                                     status={c.status}
                                                     managerName={
                                                         c.manager_approver_name
+                                                    }
+                                                    expectedManagerName={
+                                                        c.expected_manager_name
                                                     }
                                                     financeName={
                                                         c.finance_approver_name
@@ -1086,24 +1212,67 @@ export default function ReimbursementIndex(props: Props) {
                                                                 </div>
                                                             </td>
                                                             <td className="py-2.5 pr-3">
-                                                                <div>
-                                                                    {c.merchant}
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span>
+                                                                        {
+                                                                            c.merchant
+                                                                        }
+                                                                    </span>
+                                                                    {c.duplicate_hint && (
+                                                                        <Badge
+                                                                            variant="destructive"
+                                                                            className="px-1.5 py-0 text-[10px]"
+                                                                            title={
+                                                                                c.duplicate_hint
+                                                                            }
+                                                                        >
+                                                                            Duplikat?
+                                                                        </Badge>
+                                                                    )}
                                                                 </div>
                                                                 <div className="text-xs text-muted-foreground">
                                                                     {
                                                                         c.category_name
-                                                                    }
+                                                                    }{' '}
+                                                                    ·{' '}
+                                                                    {c.payout_method ===
+                                                                    'payroll'
+                                                                        ? 'Via Payroll'
+                                                                        : 'Transfer'}
                                                                 </div>
                                                             </td>
                                                             <td className="py-2.5 pr-3 whitespace-nowrap text-muted-foreground">
-                                                                {formatDateId(
-                                                                    c.transaction_date,
+                                                                <div>
+                                                                    {formatDateId(
+                                                                        c.transaction_date,
+                                                                    )}
+                                                                </div>
+                                                                {c.is_old_receipt && (
+                                                                    <div className="text-[10px] text-amber-700 dark:text-amber-300">
+                                                                        Nota{' '}
+                                                                        {
+                                                                            c.age_days
+                                                                        }{' '}
+                                                                        hari
+                                                                    </div>
                                                                 )}
                                                             </td>
-                                                            <td className="py-2.5 pr-3 text-right font-semibold whitespace-nowrap tabular-nums">
-                                                                {formatRupiah(
-                                                                    c.amount,
-                                                                )}
+                                                            <td className="py-2.5 pr-3 text-right whitespace-nowrap tabular-nums">
+                                                                <div className="font-semibold">
+                                                                    {formatRupiah(
+                                                                        c.effective_amount,
+                                                                    )}
+                                                                </div>
+                                                                {c.approved_amount !==
+                                                                    null &&
+                                                                    c.approved_amount <
+                                                                        c.amount && (
+                                                                        <div className="text-[10px] text-muted-foreground line-through">
+                                                                            {formatRupiah(
+                                                                                c.amount,
+                                                                            )}
+                                                                        </div>
+                                                                    )}
                                                             </td>
                                                             <td className="py-2.5 pr-3">
                                                                 <Badge
@@ -1118,25 +1287,55 @@ export default function ReimbursementIndex(props: Props) {
                                                                 </Badge>
                                                             </td>
                                                             <td className="py-2.5 text-right">
-                                                                {c.status ===
-                                                                    'approved' && (
+                                                                <div className="inline-flex items-center justify-end gap-1.5">
+                                                                    {c.receipt_inline_url && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            onClick={() =>
+                                                                                setReceiptPreview(
+                                                                                    c.receipt_inline_url,
+                                                                                )
+                                                                            }
+                                                                            title="Lihat struk"
+                                                                        >
+                                                                            <Eye className="size-3.5" />
+                                                                            Struk
+                                                                        </Button>
+                                                                    )}
                                                                     <Button
+                                                                        type="button"
                                                                         size="sm"
+                                                                        variant="outline"
                                                                         onClick={() =>
-                                                                            router.post(
-                                                                                `/reimbursement/${c.public_id}/bayar`,
-                                                                                {},
-                                                                                {
-                                                                                    preserveScroll: true,
-                                                                                },
+                                                                            setDetailClaim(
+                                                                                c,
                                                                             )
                                                                         }
                                                                     >
-                                                                        <Banknote className="size-3.5" />
-                                                                        Tandai
-                                                                        Dibayar
+                                                                        <Info className="size-3.5" />
+                                                                        Detail
                                                                     </Button>
-                                                                )}
+                                                                    {c.status ===
+                                                                        'approved' && (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            onClick={() =>
+                                                                                router.post(
+                                                                                    `/reimbursement/${c.public_id}/bayar`,
+                                                                                    {},
+                                                                                    {
+                                                                                        preserveScroll: true,
+                                                                                    },
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <Banknote className="size-3.5" />
+                                                                            Bayar
+                                                                        </Button>
+                                                                    )}
+                                                                </div>
                                                             </td>
                                                         </tr>
                                                     ),
@@ -1241,6 +1440,41 @@ export default function ReimbursementIndex(props: Props) {
                             </DialogDescription>
                         </DialogHeader>
                         <form onSubmit={submitDecision} className="space-y-3">
+                            {decisionTarget?.decision === 'approve' && (
+                                <div className="grid gap-1.5">
+                                    <Label htmlFor="r-approved-amount">
+                                        Nominal Disetujui (Rp)
+                                    </Label>
+                                    <RupiahInput
+                                        id="r-approved-amount"
+                                        value={
+                                            decisionForm.data.approved_amount
+                                        }
+                                        onValueChange={(v) =>
+                                            decisionForm.setData(
+                                                'approved_amount',
+                                                v,
+                                            )
+                                        }
+                                        required
+                                    />
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Diajukan:{' '}
+                                        <strong className="text-foreground tabular-nums">
+                                            {formatRupiah(
+                                                decisionTarget.claim.amount,
+                                            )}
+                                        </strong>
+                                        . Kurangi jika ada item non-dinas pada
+                                        struk.
+                                    </p>
+                                    <InputError
+                                        message={
+                                            decisionForm.errors.approved_amount
+                                        }
+                                    />
+                                </div>
+                            )}
                             {props.isFinance &&
                                 decisionTarget?.decision === 'approve' && (
                                     <div className="grid gap-1.5">
@@ -1364,16 +1598,11 @@ export default function ReimbursementIndex(props: Props) {
                                     <Label htmlFor="cat-m">
                                         Plafon Bulanan (Rp)
                                     </Label>
-                                    <Input
+                                    <RupiahInput
                                         id="cat-m"
-                                        type="number"
-                                        min={0}
                                         value={catForm.data.monthly_limit}
-                                        onChange={(e) =>
-                                            catForm.setData(
-                                                'monthly_limit',
-                                                e.target.value,
-                                            )
+                                        onValueChange={(v) =>
+                                            catForm.setData('monthly_limit', v)
                                         }
                                         placeholder="Kosong = bebas"
                                     />
@@ -1382,16 +1611,11 @@ export default function ReimbursementIndex(props: Props) {
                                     <Label htmlFor="cat-a">
                                         Plafon Tahunan (Rp)
                                     </Label>
-                                    <Input
+                                    <RupiahInput
                                         id="cat-a"
-                                        type="number"
-                                        min={0}
                                         value={catForm.data.annual_limit}
-                                        onChange={(e) =>
-                                            catForm.setData(
-                                                'annual_limit',
-                                                e.target.value,
-                                            )
+                                        onValueChange={(v) =>
+                                            catForm.setData('annual_limit', v)
                                         }
                                         placeholder="Kosong = bebas"
                                     />
@@ -1454,6 +1678,131 @@ export default function ReimbursementIndex(props: Props) {
                                 </Button>
                             </DialogFooter>
                         </form>
+                    </DialogContent>
+                </Dialog>
+
+                {/* Claim Verification Detail Dialog */}
+                <Dialog
+                    open={detailClaim !== null}
+                    onOpenChange={(o) => !o && setDetailClaim(null)}
+                >
+                    <DialogContent className="max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle className="text-base">
+                                Detail Klaim Reimbursement
+                            </DialogTitle>
+                            <DialogDescription>
+                                {detailClaim?.employee?.full_name} (
+                                {detailClaim?.employee?.nip}) ·{' '}
+                                {detailClaim?.employee?.branch_code}
+                            </DialogDescription>
+                        </DialogHeader>
+                        {detailClaim && (
+                            <div className="space-y-3 text-sm">
+                                {(detailClaim.duplicate_hint ||
+                                    detailClaim.is_old_receipt) && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {detailClaim.duplicate_hint && (
+                                            <Badge variant="destructive">
+                                                {detailClaim.duplicate_hint}
+                                            </Badge>
+                                        )}
+                                        {detailClaim.is_old_receipt && (
+                                            <Badge variant="warning">
+                                                Usia nota:{' '}
+                                                {detailClaim.age_days} hari
+                                            </Badge>
+                                        )}
+                                    </div>
+                                )}
+                                <dl className="grid grid-cols-2 gap-y-2 rounded-xl border bg-muted/25 p-3 text-xs">
+                                    <dt className="text-muted-foreground">
+                                        Kategori
+                                    </dt>
+                                    <dd className="font-medium">
+                                        {detailClaim.category_name}
+                                    </dd>
+                                    <dt className="text-muted-foreground">
+                                        Merchant
+                                    </dt>
+                                    <dd className="font-medium">
+                                        {detailClaim.merchant}
+                                    </dd>
+                                    <dt className="text-muted-foreground">
+                                        Tanggal Transaksi
+                                    </dt>
+                                    <dd>
+                                        {formatDateId(
+                                            detailClaim.transaction_date,
+                                        )}
+                                    </dd>
+                                    <dt className="text-muted-foreground">
+                                        Nominal Diajukan
+                                    </dt>
+                                    <dd className="tabular-nums">
+                                        {formatRupiah(detailClaim.amount)}
+                                    </dd>
+                                    <dt className="text-muted-foreground">
+                                        Nominal Disetujui
+                                    </dt>
+                                    <dd className="font-semibold tabular-nums">
+                                        {formatRupiah(
+                                            detailClaim.effective_amount,
+                                        )}
+                                    </dd>
+                                    <dt className="text-muted-foreground">
+                                        Metode Pencairan
+                                    </dt>
+                                    <dd>
+                                        {detailClaim.payout_method === 'payroll'
+                                            ? 'Digabung ke Slip Gaji'
+                                            : 'Transfer Terpisah'}
+                                    </dd>
+                                    <dt className="text-muted-foreground">
+                                        Keterangan
+                                    </dt>
+                                    <dd>{detailClaim.description}</dd>
+                                    {detailClaim.paid_at && (
+                                        <>
+                                            <dt className="text-muted-foreground">
+                                                Tanggal Dibayar
+                                            </dt>
+                                            <dd>
+                                                {formatDateId(
+                                                    detailClaim.paid_at.slice(
+                                                        0,
+                                                        10,
+                                                    ),
+                                                )}
+                                            </dd>
+                                        </>
+                                    )}
+                                    {detailClaim.decision_note && (
+                                        <>
+                                            <dt className="text-muted-foreground">
+                                                Catatan Approver
+                                            </dt>
+                                            <dd className="italic">
+                                                {detailClaim.decision_note}
+                                            </dd>
+                                        </>
+                                    )}
+                                </dl>
+                                {renderReceiptLink(detailClaim)}
+                                <ReimbursementStepper
+                                    status={detailClaim.status}
+                                    managerName={
+                                        detailClaim.manager_approver_name
+                                    }
+                                    expectedManagerName={
+                                        detailClaim.expected_manager_name
+                                    }
+                                    financeName={
+                                        detailClaim.finance_approver_name
+                                    }
+                                />
+                            </div>
+                        )}
                     </DialogContent>
                 </Dialog>
 

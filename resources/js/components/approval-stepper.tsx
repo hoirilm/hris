@@ -11,10 +11,12 @@ type Step = {
 export function ApprovalStepper({
     status,
     managerName,
+    expectedManagerName,
     hrName,
 }: {
     status: string;
     managerName?: string | null;
+    expectedManagerName?: string | null;
     hrName?: string | null;
 }) {
     const steps: Step[] = (() => {
@@ -81,53 +83,107 @@ export function ApprovalStepper({
               ? 'bg-rose-400/60'
               : 'bg-border';
 
+    const summaryText = (() => {
+        if (status === 'cancelled') return null;
+
+        const waitingManager = expectedManagerName
+            ? `Atasan (${expectedManagerName})`
+            : 'Atasan Langsung';
+
+        switch (status) {
+            case 'pending_manager':
+                return `Menunggu persetujuan ${waitingManager}`;
+            case 'pending_hr':
+                return managerName
+                    ? `Disetujui Atasan: ${managerName} · Menunggu Tim HR`
+                    : 'Menunggu persetujuan Tim HR';
+            case 'approved': {
+                const parts: string[] = [];
+                if (managerName) parts.push(`${managerName} (Atasan)`);
+                if (hrName) parts.push(`${hrName} (HR)`);
+                return parts.length > 0
+                    ? `Disetujui oleh: ${parts.join(' → ')}`
+                    : null;
+            }
+            case 'rejected': {
+                const actor = hrName
+                    ? `${hrName} (HR)`
+                    : managerName
+                      ? `${managerName} (Atasan)`
+                      : null;
+                return actor ? `Ditolak oleh: ${actor}` : null;
+            }
+            default:
+                return null;
+        }
+    })();
+
     return (
-        <ol
-            className="flex flex-wrap items-center gap-y-2 pt-1.5"
-            aria-label="Alur persetujuan"
-        >
-            {steps.map((step, idx) => (
-                <li key={`${step.label}-${idx}`} className="flex items-center">
-                    <div className="flex items-center gap-1.5">
-                        <span
-                            className={`flex size-5 shrink-0 items-center justify-center rounded-full ${dotClasses[step.state]}`}
-                        >
-                            {step.state === 'done' && (
-                                <Check className="size-3" strokeWidth={2.5} />
-                            )}
-                            {step.state === 'current' && (
-                                <Clock className="size-3" />
-                            )}
-                            {step.state === 'rejected' && (
-                                <X className="size-3" strokeWidth={2.5} />
-                            )}
-                            {step.state === 'cancelled' && (
-                                <Ban className="size-2.5" />
-                            )}
-                        </span>
-                        <span
-                            className={`text-[11px] leading-tight whitespace-nowrap ${
-                                step.state === 'current'
-                                    ? 'font-semibold text-amber-700 dark:text-amber-300'
-                                    : step.state === 'done'
-                                      ? 'font-medium text-foreground'
-                                      : step.state === 'rejected'
-                                        ? 'font-medium text-rose-600 dark:text-rose-300'
-                                        : 'text-muted-foreground'
-                            }`}
-                            title={step.detail ?? undefined}
-                        >
-                            {step.label}
-                        </span>
-                    </div>
-                    {idx < steps.length - 1 && (
-                        <span
-                            className={`mx-2 h-0.5 w-4 rounded-full sm:w-6 ${lineClasses(step.state)}`}
-                            aria-hidden="true"
-                        />
-                    )}
-                </li>
-            ))}
-        </ol>
+        <div className="space-y-1 pt-1.5">
+            <ol
+                className="flex flex-wrap items-center gap-y-2"
+                aria-label="Alur persetujuan"
+            >
+                {steps.map((step, idx) => (
+                    <li
+                        key={`${step.label}-${idx}`}
+                        className="flex items-center"
+                    >
+                        <div className="flex items-center gap-1.5">
+                            <span
+                                className={`flex size-5 shrink-0 items-center justify-center rounded-full ${dotClasses[step.state]}`}
+                            >
+                                {step.state === 'done' && (
+                                    <Check
+                                        className="size-3"
+                                        strokeWidth={2.5}
+                                    />
+                                )}
+                                {step.state === 'current' && (
+                                    <Clock className="size-3" />
+                                )}
+                                {step.state === 'rejected' && (
+                                    <X className="size-3" strokeWidth={2.5} />
+                                )}
+                                {step.state === 'cancelled' && (
+                                    <Ban className="size-2.5" />
+                                )}
+                            </span>
+                            <span
+                                className={`text-[11px] leading-tight whitespace-nowrap ${
+                                    step.state === 'current'
+                                        ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                        : step.state === 'done'
+                                          ? 'font-medium text-foreground'
+                                          : step.state === 'rejected'
+                                            ? 'font-medium text-rose-600 dark:text-rose-300'
+                                            : 'text-muted-foreground'
+                                }`}
+                                title={step.detail ?? undefined}
+                            >
+                                {step.label}
+                            </span>
+                        </div>
+                        {idx < steps.length - 1 && (
+                            <span
+                                className={`mx-2 h-0.5 w-4 rounded-full sm:w-6 ${lineClasses(step.state)}`}
+                                aria-hidden="true"
+                            />
+                        )}
+                    </li>
+                ))}
+            </ol>
+            {summaryText && (
+                <p
+                    className={`text-[11px] leading-snug ${
+                        status === 'rejected'
+                            ? 'text-rose-600 dark:text-rose-300'
+                            : 'text-muted-foreground'
+                    }`}
+                >
+                    {summaryText}
+                </p>
+            )}
+        </div>
     );
 }

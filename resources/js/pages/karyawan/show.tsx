@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import InputError from '@/components/input-error';
+import { RupiahInput } from '@/components/rupiah-input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -634,17 +635,15 @@ export default function KaryawanShow({
                                                     <Label>
                                                         Gaji Pokok (Rp)
                                                     </Label>
-                                                    <Input
-                                                        type="number"
-                                                        min={0}
+                                                    <RupiahInput
                                                         value={
                                                             compForm.data
                                                                 .base_salary
                                                         }
-                                                        onChange={(e) =>
+                                                        onValueChange={(v) =>
                                                             compForm.setData(
                                                                 'base_salary',
-                                                                e.target.value,
+                                                                v,
                                                             )
                                                         }
                                                         required
@@ -654,17 +653,15 @@ export default function KaryawanShow({
                                                     <Label>
                                                         Tunjangan Tetap
                                                     </Label>
-                                                    <Input
-                                                        type="number"
-                                                        min={0}
+                                                    <RupiahInput
                                                         value={
                                                             compForm.data
                                                                 .fixed_allowance
                                                         }
-                                                        onChange={(e) =>
+                                                        onValueChange={(v) =>
                                                             compForm.setData(
                                                                 'fixed_allowance',
-                                                                e.target.value,
+                                                                v,
                                                             )
                                                         }
                                                         required
@@ -674,17 +671,15 @@ export default function KaryawanShow({
                                                     <Label>
                                                         Uang Makan/Hari
                                                     </Label>
-                                                    <Input
-                                                        type="number"
-                                                        min={0}
+                                                    <RupiahInput
                                                         value={
                                                             compForm.data
                                                                 .daily_meal_allowance
                                                         }
-                                                        onChange={(e) =>
+                                                        onValueChange={(v) =>
                                                             compForm.setData(
                                                                 'daily_meal_allowance',
-                                                                e.target.value,
+                                                                v,
                                                             )
                                                         }
                                                         required
@@ -694,17 +689,15 @@ export default function KaryawanShow({
                                                     <Label>
                                                         Transport/Hari
                                                     </Label>
-                                                    <Input
-                                                        type="number"
-                                                        min={0}
+                                                    <RupiahInput
                                                         value={
                                                             compForm.data
                                                                 .daily_transport_allow
                                                         }
-                                                        onChange={(e) =>
+                                                        onValueChange={(v) =>
                                                             compForm.setData(
                                                                 'daily_transport_allow',
-                                                                e.target.value,
+                                                                v,
                                                             )
                                                         }
                                                         required

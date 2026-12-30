@@ -250,8 +250,9 @@ class PayrollCalculatorService
                         $otMinutes = 0;
 
                         foreach ($overtimes as $ot) {
-                            $hours = $ot->duration_minutes / 60;
-                            $otMinutes += $ot->duration_minutes;
+                            $effectiveMinutes = $ot->effectiveMinutes();
+                            $hours = $effectiveMinutes / 60;
+                            $otMinutes += $effectiveMinutes;
                             $firstHour = min(1.0, $hours);
                             $restHours = max(0.0, $hours - 1.0);
                             $amount = (int) round(($firstHour * 1.5 + $restHours * 2.0) * $hourlyRate);
@@ -281,16 +282,17 @@ class PayrollCalculatorService
                         ->get();
 
                     foreach ($payrollReimb as $claim) {
+                        $effectiveAmount = $claim->effectiveAmount();
                         $lines[] = [
                             'line_type' => 'earning',
                             'component_code' => 'reimburse',
                             'label' => "Reimbursement: {$claim->merchant}",
-                            'amount' => $claim->amount,
+                            'amount' => $effectiveAmount,
                             'is_taxable' => false,
                             'reimbursement_id' => $claim->id,
                             'meta' => ['public_id' => $claim->public_id],
                         ];
-                        $totalEarnings += $claim->amount;
+                        $totalEarnings += $effectiveAmount;
                     }
 
                     // Late penalty deduction

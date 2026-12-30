@@ -227,13 +227,14 @@ class DatabaseSeeder extends Seeder
         $bdgAdminUser = $makeUser('Siti Rahma', 'admin.bdg@nusantaradigital.test', [Role::BRANCH_ADMIN], [$bdg->id]);
         $mgrUser = $makeUser('Agus Wijaya', 'agus@nusantaradigital.test', [Role::MANAGER]);
         $empUser = $makeUser('Dimas Pratama', 'dimas@nusantaradigital.test', [Role::EMPLOYEE]);
+        $nadiaUser = $makeUser('Nadia Putri', 'nadia@nusantaradigital.test', [Role::EMPLOYEE]);
 
         $employeesData = [
             ['EMP-001', '1001', 'Hoiril Mochtar', 'admin@nusantaradigital.test', $jkt, 'ENG', 'DIR', 'pkwtt', 'hybrid', 'K/1', '3171010101890001', '012345678901234', 'BCA', '5270123456', 32000000, 5000000, $adminUser, null],
             ['EMP-002', '1002', 'Ratna Sari', 'hr@nusantaradigital.test', $jkt, 'HR', 'MGR', 'pkwtt', 'wfo', 'K/0', '3171024205910002', '012345678901235', 'Mandiri', '1240009876543', 18000000, 2500000, $hrUser, 'EMP-001'],
             ['EMP-003', '1003', 'Budi Santoso', 'finance@nusantaradigital.test', $jkt, 'FIN', 'MGR', 'pkwtt', 'wfo', 'K/2', '3171031108880003', '012345678901236', 'BCA', '5270654321', 19000000, 2500000, $finUser, 'EMP-001'],
             ['EMP-004', '1004', 'Dimas Pratama', 'dimas@nusantaradigital.test', $jkt, 'ENG', 'SR', 'pkwtt', 'hybrid', 'TK/0', '3171042003950004', '012345678901237', 'BNI', '0887766554', 14000000, 1500000, $empUser, 'EMP-001'],
-            ['EMP-005', '1005', 'Nadia Putri', 'nadia@nusantaradigital.test', $jkt, 'SLS', 'LEAD', 'pkwtt', 'hybrid', 'TK/0', '3171055507940005', null, 'BCA', '5270987612', 12500000, 1000000, null, 'EMP-002'],
+            ['EMP-005', '1005', 'Nadia Putri', 'nadia@nusantaradigital.test', $jkt, 'SLS', 'LEAD', 'pkwtt', 'hybrid', 'TK/0', '3171055507940005', null, 'BCA', '5270987612', 12500000, 1000000, $nadiaUser, 'EMP-002'],
             ['EMP-006', '1006', 'Rizky Hidayat', 'rizky@nusantaradigital.test', $jkt, 'OPS', 'STF', 'pkwt', 'wfo', 'TK/0', '3171061909970006', null, 'BRI', '033001023456501', 7200000, 500000, null, 'EMP-002'],
             ['EMP-007', '2001', 'Siti Rahma', 'admin.bdg@nusantaradigital.test', $bdg, 'HR', 'LEAD', 'pkwtt', 'wfo', 'K/1', '3273014804920007', '012345678901240', 'BCA', '7770123499', 11000000, 1000000, $bdgAdminUser, 'EMP-002'],
             ['EMP-008', '2002', 'Fajar Nugroho', 'fajar@nusantaradigital.test', $bdg, 'ENG', 'SR', 'pkwtt', 'hybrid', 'K/0', '3273021406930008', '012345678901241', 'Mandiri', '1310004567890', 13000000, 1000000, null, 'EMP-001'],

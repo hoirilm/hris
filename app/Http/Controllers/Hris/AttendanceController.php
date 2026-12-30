@@ -23,6 +23,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -40,7 +41,7 @@ class AttendanceController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $user->loadMissing(['roles', 'branchScopes', 'employee.branch', 'employee.workSchedule']);
+        $user->loadMissing(['roles', 'branchScopes', 'employee.branch', 'employee.workSchedule', 'employee.manager:id,full_name']);
 
         $companyId = (int) Company::query()->value('id');
         $employee = $user->employee;
@@ -116,7 +117,7 @@ class AttendanceController extends Controller
             }
 
             $myLeaveRequests = LeaveRequest::query()
-                ->with(['leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
+                ->with(['employee.manager:id,full_name', 'leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
                 ->where('employee_id', $employee->id)
                 ->orderByDesc('id')
                 ->limit(30)
@@ -125,7 +126,7 @@ class AttendanceController extends Controller
                 ->all();
 
             $myOvertimeRequests = OvertimeRequest::query()
-                ->with(['managerApprover:id,name', 'hrApprover:id,name'])
+                ->with(['employee.manager:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
                 ->where('employee_id', $employee->id)
                 ->orderByDesc('id')
                 ->limit(30)
@@ -158,12 +159,12 @@ class AttendanceController extends Controller
             $subIds = $user->subordinateEmployeeIds();
 
             $pendingLeaveQuery = LeaveRequest::query()
-                ->with(['employee:id,public_id,nip,full_name,branch_id,manager_id', 'employee.branch:id,code,name', 'leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
+                ->with(['employee:id,public_id,nip,full_name,branch_id,manager_id', 'employee.branch:id,code,name', 'employee.manager:id,full_name', 'leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
                 ->whereIn('status', ['pending_manager', 'pending_hr'])
                 ->orderBy('start_date');
 
             $pendingOvertimeQuery = OvertimeRequest::query()
-                ->with(['employee:id,public_id,nip,full_name,branch_id,manager_id', 'employee.branch:id,code,name', 'managerApprover:id,name', 'hrApprover:id,name'])
+                ->with(['employee:id,public_id,nip,full_name,branch_id,manager_id', 'employee.branch:id,code,name,timezone', 'employee.manager:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
                 ->whereIn('status', ['pending_manager', 'pending_hr'])
                 ->orderBy('work_date');
 
@@ -178,7 +179,31 @@ class AttendanceController extends Controller
             }
 
             $pendingLeaves = $pendingLeaveQuery->get()->map(fn (LeaveRequest $lr) => $this->serializeLeaveRequest($lr, true))->all();
-            $pendingOvertimes = $pendingOvertimeQuery->get()->map(fn (OvertimeRequest $ot) => $this->serializeOvertimeRequest($ot, true))->all();
+            $pendingOvertimeModels = $pendingOvertimeQuery->get();
+
+            // Batch-load attendance records for pending overtimes (zero N+1)
+            $attMap = [];
+            if ($pendingOvertimeModels->isNotEmpty()) {
+                $empIds = $pendingOvertimeModels->pluck('employee_id')->unique()->values()->all();
+                $dates = $pendingOvertimeModels->map(fn (OvertimeRequest $ot) => $ot->work_date->toDateString())->unique()->values()->all();
+                $matchedRecords = AttendanceRecord::query()
+                    ->with(['clockInSelfie:id,public_id,mime_type', 'clockOutSelfie:id,public_id,mime_type'])
+                    ->whereIn('employee_id', $empIds)
+                    ->whereIn('work_date', $dates)
+                    ->get();
+                foreach ($matchedRecords as $mr) {
+                    $attMap[$mr->employee_id.':'.$mr->work_date->toDateString()] = $mr;
+                }
+            }
+
+            $pendingOvertimes = $pendingOvertimeModels
+                ->map(fn (OvertimeRequest $ot) => $this->serializeOvertimeRequest(
+                    $ot,
+                    true,
+                    $attMap[$ot->employee_id.':'.$ot->work_date->toDateString()] ?? null,
+                    true,
+                ))
+                ->all();
         }
 
         // --- HR Recap & Fingerprint Import ---
@@ -507,9 +532,10 @@ class AttendanceController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
             'reason' => ['required', 'string', 'max:500'],
+            'attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:4096'],
         ]);
 
-        $this->overtimeService->submit($employee, $data, $user);
+        $this->overtimeService->submit($employee, $data, $user, $request->file('attachment'));
 
         return back()->with('success', 'Pengajuan lembur berhasil dikirim.');
     }
@@ -521,9 +547,16 @@ class AttendanceController extends Controller
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject'])],
             'decision_note' => ['nullable', 'string', 'max:500'],
+            'approved_minutes' => ['nullable', 'integer', 'min:1', 'max:720'],
         ]);
 
-        $result = $this->overtimeService->decide($overtimeRequest, $user, $data['decision'], $data['decision_note'] ?? null);
+        $result = $this->overtimeService->decide(
+            $overtimeRequest,
+            $user,
+            $data['decision'],
+            $data['decision_note'] ?? null,
+            isset($data['approved_minutes']) ? (int) $data['approved_minutes'] : null,
+        );
 
         $msg = match ($result->status) {
             'approved' => 'Pengajuan lembur disetujui penuh.',
@@ -736,6 +769,7 @@ class AttendanceController extends Controller
             'attachment_name' => $lr->attachment?->original_name,
             'status' => $lr->status,
             'manager_approver_name' => $lr->managerApprover?->name,
+            'expected_manager_name' => $lr->employee?->manager?->full_name,
             'hr_approver_name' => $lr->hrApprover?->name,
             'decision_note' => $lr->decision_note,
             'created_at' => $lr->created_at?->toISOString(),
@@ -757,21 +791,43 @@ class AttendanceController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function serializeOvertimeRequest(OvertimeRequest $ot, bool $includeEmployee = false): array
-    {
+    private function serializeOvertimeRequest(
+        OvertimeRequest $ot,
+        bool $includeEmployee = false,
+        ?AttendanceRecord $attendance = null,
+        bool $includeCheck = false,
+    ): array {
+        $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
+        $attachmentUrl = $ot->attachment !== null
+            ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $ot->attachment->public_id])
+            : null;
+        $attachmentInlineUrl = $ot->attachment !== null && str_starts_with((string) $ot->attachment->mime_type, 'image/')
+            ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $ot->attachment->public_id, 'inline' => 1])
+            : null;
+
         $payload = [
             'id' => $ot->id,
             'work_date' => $ot->work_date->toDateString(),
             'start_time' => substr((string) $ot->start_time, 0, 5),
             'end_time' => substr((string) $ot->end_time, 0, 5),
             'duration_minutes' => $ot->duration_minutes,
+            'approved_minutes' => $ot->approved_minutes,
             'reason' => $ot->reason,
+            'attachment_public_id' => $ot->attachment?->public_id,
+            'attachment_name' => $ot->attachment?->original_name,
+            'attachment_url' => $attachmentUrl,
+            'attachment_inline_url' => $attachmentInlineUrl,
             'status' => $ot->status,
             'manager_approver_name' => $ot->managerApprover?->name,
+            'expected_manager_name' => $ot->employee?->manager?->full_name,
             'hr_approver_name' => $ot->hrApprover?->name,
             'decision_note' => $ot->decision_note,
             'created_at' => $ot->created_at?->toISOString(),
         ];
+
+        if ($includeCheck) {
+            $payload['attendance_check'] = $this->buildOvertimeAttendanceCheck($ot, $attendance);
+        }
 
         if ($includeEmployee && $ot->employee !== null) {
             $payload['employee'] = [
@@ -784,5 +840,90 @@ class AttendanceController extends Controller
         }
 
         return $payload;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildOvertimeAttendanceCheck(OvertimeRequest $ot, ?AttendanceRecord $rec): array
+    {
+        $tz = $ot->employee?->branch?->timezone ?? (string) config('hris.default_timezone', 'Asia/Jakarta');
+        $today = Carbon::now($tz)->toDateString();
+        $workDate = $ot->work_date->toDateString();
+        $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
+
+        if ($rec === null) {
+            return $workDate > $today
+                ? [
+                    'status' => 'upcoming',
+                    'label' => 'Pengajuan di muka',
+                    'clock_in_at' => null,
+                    'clock_out_at' => null,
+                    'work_mode' => null,
+                    'source' => null,
+                    'needs_review' => false,
+                    'suggested_minutes' => null,
+                    'clock_in_selfie_url' => null,
+                    'clock_out_selfie_url' => null,
+                ]
+                : [
+                    'status' => 'missing',
+                    'label' => 'Belum ada absensi',
+                    'clock_in_at' => null,
+                    'clock_out_at' => null,
+                    'work_mode' => null,
+                    'source' => null,
+                    'needs_review' => false,
+                    'suggested_minutes' => null,
+                    'clock_in_selfie_url' => null,
+                    'clock_out_selfie_url' => null,
+                ];
+        }
+
+        $inTime = $rec->clock_in_at?->copy()->setTimezone($tz);
+        $outTime = $rec->clock_out_at?->copy()->setTimezone($tz);
+        $otStart = Carbon::parse($workDate.' '.substr((string) $ot->start_time, 0, 5), $tz);
+        $otEnd = Carbon::parse($workDate.' '.substr((string) $ot->end_time, 0, 5), $tz);
+
+        $status = 'missing';
+        $label = 'Belum clock-out';
+        $suggestedMinutes = null;
+
+        if ($rec->needs_review) {
+            $status = 'review';
+            $label = 'Absen perlu ditinjau';
+        } elseif ($outTime !== null) {
+            if ($outTime->greaterThanOrEqualTo($otEnd)) {
+                $status = 'match';
+                $label = 'Sesuai absen';
+            } elseif ($outTime->greaterThan($otStart)) {
+                $status = 'partial';
+                $suggestedMinutes = (int) floor($otStart->diffInSeconds($outTime, false) / 60);
+                $label = "Sebagian (pulang {$outTime->format('H:i')})";
+            } else {
+                $status = 'mismatch';
+                $label = "Pulang sebelum lembur ({$outTime->format('H:i')})";
+            }
+        } elseif ($workDate > $today) {
+            $status = 'upcoming';
+            $label = 'Pengajuan di muka';
+        }
+
+        return [
+            'status' => $status,
+            'label' => $label,
+            'clock_in_at' => $inTime?->format('H:i'),
+            'clock_out_at' => $outTime?->format('H:i'),
+            'work_mode' => $rec->work_mode,
+            'source' => $rec->clock_out_source ?? $rec->clock_in_source,
+            'needs_review' => (bool) $rec->needs_review,
+            'suggested_minutes' => $suggestedMinutes,
+            'clock_in_selfie_url' => $rec->clockInSelfie !== null
+                ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $rec->clockInSelfie->public_id, 'inline' => 1])
+                : null,
+            'clock_out_selfie_url' => $rec->clockOutSelfie !== null
+                ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $rec->clockOutSelfie->public_id, 'inline' => 1])
+                : null,
+        ];
     }
 }

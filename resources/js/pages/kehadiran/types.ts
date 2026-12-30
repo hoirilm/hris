@@ -90,6 +90,7 @@ export type LeaveRequestRow = {
     attachment_name: string | null;
     status: string;
     manager_approver_name: string | null;
+    expected_manager_name: string | null;
     hr_approver_name: string | null;
     decision_note: string | null;
     created_at: string | null;
@@ -102,18 +103,44 @@ export type LeaveRequestRow = {
     };
 };
 
+export type OvertimeAttendanceCheck = {
+    status:
+        | 'match'
+        | 'partial'
+        | 'mismatch'
+        | 'missing'
+        | 'upcoming'
+        | 'review';
+    label: string;
+    clock_in_at: string | null;
+    clock_out_at: string | null;
+    work_mode: 'wfo' | 'wfa' | null;
+    source: string | null;
+    needs_review: boolean;
+    suggested_minutes: number | null;
+    clock_in_selfie_url: string | null;
+    clock_out_selfie_url: string | null;
+};
+
 export type OvertimeRequestRow = {
     id: number;
     work_date: string;
     start_time: string;
     end_time: string;
     duration_minutes: number;
+    approved_minutes: number | null;
     reason: string;
+    attachment_public_id: string | null;
+    attachment_name: string | null;
+    attachment_url: string | null;
+    attachment_inline_url: string | null;
     status: string;
     manager_approver_name: string | null;
+    expected_manager_name: string | null;
     hr_approver_name: string | null;
     decision_note: string | null;
     created_at: string | null;
+    attendance_check?: OvertimeAttendanceCheck;
     employee?: {
         id: number;
         nip: string;

@@ -29,14 +29,14 @@ class ReimbursementService
             ->whereIn('status', $activeStatuses)
             ->whereYear('transaction_date', $dt->year)
             ->whereMonth('transaction_date', $dt->month)
-            ->sum('amount');
+            ->sum(DB::raw('COALESCE(approved_amount, amount)'));
 
         $annualUsed = (int) Reimbursement::query()
             ->where('employee_id', $employee->id)
             ->where('category_id', $category->id)
             ->whereIn('status', $activeStatuses)
             ->whereYear('transaction_date', $dt->year)
-            ->sum('amount');
+            ->sum(DB::raw('COALESCE(approved_amount, amount)'));
 
         return [
             'monthly_used' => $monthlyUsed,
@@ -125,6 +125,7 @@ class ReimbursementService
         string $decision,
         ?string $note = null,
         ?string $payoutMethod = null,
+        ?int $approvedAmount = null,
     ): Reimbursement {
         if (! in_array($claim->status, ['pending_manager', 'pending_finance'], true)) {
             throw ValidationException::withMessages([
@@ -147,7 +148,15 @@ class ReimbursementService
             abort(403, 'Anda tidak dapat menyetujui klaim reimbursement Anda sendiri.');
         }
 
-        return DB::transaction(function () use ($claim, $actor, $decision, $note, $payoutMethod, $isDirectManager, $isFinance): Reimbursement {
+        if ($decision === 'approve' && $approvedAmount !== null) {
+            if ($approvedAmount < 1000 || $approvedAmount > $claim->amount) {
+                throw ValidationException::withMessages([
+                    'approved_amount' => 'Nominal yang disetujui harus antara Rp 1.000 hingga nominal pengajuan (Rp '.number_format($claim->amount, 0, ',', '.').').',
+                ]);
+            }
+        }
+
+        return DB::transaction(function () use ($claim, $actor, $decision, $note, $payoutMethod, $approvedAmount, $isDirectManager, $isFinance): Reimbursement {
             /** @var Reimbursement $locked */
             $locked = Reimbursement::query()->lockForUpdate()->findOrFail($claim->id);
             $oldStatus = $locked->status;
@@ -170,22 +179,31 @@ class ReimbursementService
 
             // Manager stage 1 approval -> forward to Finance
             if ($locked->status === 'pending_manager' && $isDirectManager && ! $isFinance) {
-                $locked->update([
+                $updates = [
                     'status' => 'pending_finance',
                     'manager_approver_id' => $actor->id,
                     'decision_note' => $note ?? $locked->decision_note,
-                ]);
-                AuditLogger::record('reimbursement.approved_manager', $locked, ['status' => $oldStatus], ['status' => 'pending_finance'], $note, $actor);
+                ];
+                if ($approvedAmount !== null) {
+                    $updates['approved_amount'] = $approvedAmount;
+                }
+                $locked->update($updates);
+                AuditLogger::record('reimbursement.approved_manager', $locked, ['status' => $oldStatus], [
+                    'status' => 'pending_finance',
+                    'approved_amount' => $locked->approved_amount,
+                ], $note, $actor);
 
                 return $locked->refresh();
             }
 
             // Final approval by Finance / Super Admin
+            $effectiveApproved = $approvedAmount ?? $locked->approved_amount ?? $locked->amount;
             $updates = [
                 'status' => 'approved',
                 'finance_approver_id' => $actor->id,
                 'payout_method' => $payoutMethod ?? $locked->payout_method,
                 'decision_note' => $note ?? $locked->decision_note,
+                'approved_amount' => $effectiveApproved,
             ];
             if ($locked->manager_approver_id === null) {
                 $updates['manager_approver_id'] = $actor->id;
@@ -194,7 +212,8 @@ class ReimbursementService
 
             AuditLogger::record('reimbursement.approved', $locked, ['status' => $oldStatus], [
                 'status' => 'approved',
-                'amount' => $locked->amount,
+                'requested_amount' => $locked->amount,
+                'approved_amount' => $effectiveApproved,
                 'payout_method' => $locked->payout_method,
             ], $note, $actor);
 
@@ -221,7 +240,7 @@ class ReimbursementService
 
             AuditLogger::record('reimbursement.paid', $claim, ['status' => 'approved'], [
                 'status' => 'paid',
-                'amount' => $claim->amount,
+                'amount' => $claim->effectiveAmount(),
                 'payout_method' => $claim->payout_method,
             ], null, $actor);
 

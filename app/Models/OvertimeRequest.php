@@ -14,7 +14,9 @@ use Illuminate\Support\Carbon;
  * @property string $start_time
  * @property string $end_time
  * @property int $duration_minutes
+ * @property int|null $approved_minutes
  * @property string $reason
+ * @property int|null $attachment_id
  * @property string $status
  * @property int|null $manager_approver_id
  * @property Carbon|null $manager_decided_at
@@ -27,8 +29,9 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'employee_id', 'work_date', 'start_time', 'end_time', 'duration_minutes',
-    'reason', 'status', 'manager_approver_id', 'manager_decided_at',
-    'hr_approver_id', 'hr_decided_at', 'decision_note', 'calculated_amount',
+    'approved_minutes', 'reason', 'attachment_id', 'status', 'manager_approver_id',
+    'manager_decided_at', 'hr_approver_id', 'hr_decided_at', 'decision_note',
+    'calculated_amount',
 ])]
 class OvertimeRequest extends Model
 {
@@ -37,16 +40,28 @@ class OvertimeRequest extends Model
         return [
             'work_date' => 'date',
             'duration_minutes' => 'integer',
+            'approved_minutes' => 'integer',
             'manager_decided_at' => 'datetime',
             'hr_decided_at' => 'datetime',
             'calculated_amount' => 'integer',
         ];
     }
 
+    public function effectiveMinutes(): int
+    {
+        return $this->approved_minutes ?? $this->duration_minutes;
+    }
+
     /** @return BelongsTo<Employee, $this> */
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    /** @return BelongsTo<Attachment, $this> */
+    public function attachment(): BelongsTo
+    {
+        return $this->belongsTo(Attachment::class);
     }
 
     /** @return BelongsTo<User, $this> */

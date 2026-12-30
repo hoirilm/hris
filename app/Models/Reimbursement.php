@@ -16,6 +16,7 @@ use Illuminate\Support\Str;
  * @property Carbon $transaction_date
  * @property string $merchant
  * @property int $amount
+ * @property int|null $approved_amount
  * @property string $description
  * @property int|null $receipt_id
  * @property string $status
@@ -29,7 +30,7 @@ use Illuminate\Support\Str;
  */
 #[Fillable([
     'public_id', 'employee_id', 'category_id', 'transaction_date',
-    'merchant', 'amount', 'description', 'receipt_id',
+    'merchant', 'amount', 'approved_amount', 'description', 'receipt_id',
     'status', 'payout_method', 'manager_approver_id',
     'finance_approver_id', 'decision_note', 'paid_at',
 ])]
@@ -42,8 +43,14 @@ class Reimbursement extends Model
         return [
             'transaction_date' => 'date',
             'amount' => 'integer',
+            'approved_amount' => 'integer',
             'paid_at' => 'datetime',
         ];
+    }
+
+    public function effectiveAmount(): int
+    {
+        return $this->approved_amount ?? $this->amount;
     }
 
     protected static function booted(): void

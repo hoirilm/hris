@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { Clock4, Send, X } from 'lucide-react';
+import { Clock4, Paperclip, Send, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ApprovalStepper } from '@/components/approval-stepper';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -49,11 +49,18 @@ export function OvertimePanel({
 }) {
     const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
     const [cancelling, setCancelling] = useState(false);
-    const form = useForm({
+    const form = useForm<{
+        work_date: string;
+        start_time: string;
+        end_time: string;
+        reason: string;
+        attachment: File | null;
+    }>({
         work_date: today,
         start_time: '18:00',
         end_time: '20:00',
         reason: '',
+        attachment: null,
     });
 
     const previewMinutes = useMemo(() => {
@@ -77,8 +84,9 @@ export function OvertimePanel({
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         form.post('/kehadiran/lembur', {
+            forceFormData: true,
             preserveScroll: true,
-            onSuccess: () => form.reset('reason'),
+            onSuccess: () => form.reset('reason', 'attachment'),
         });
     };
 
@@ -184,6 +192,27 @@ export function OvertimePanel({
                             <InputError message={form.errors.reason} />
                         </div>
 
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="ot-attachment">
+                                Bukti Kerja / Pendukung{' '}
+                                <span className="text-xs font-normal text-muted-foreground">
+                                    (Opsional · PDF/JPG/PNG/WEBP, maks. 4 MB)
+                                </span>
+                            </Label>
+                            <Input
+                                id="ot-attachment"
+                                type="file"
+                                accept=".pdf,image/jpeg,image/png,image/webp"
+                                onChange={(e) =>
+                                    form.setData(
+                                        'attachment',
+                                        e.target.files?.[0] ?? null,
+                                    )
+                                }
+                            />
+                            <InputError message={form.errors.attachment} />
+                        </div>
+
                         <Button
                             type="submit"
                             className="w-full"
@@ -232,6 +261,16 @@ export function OvertimePanel({
                                                     ot.duration_minutes,
                                                 )}
                                             </Badge>
+                                            {ot.approved_minutes !== null &&
+                                                ot.approved_minutes !==
+                                                    ot.duration_minutes && (
+                                                    <Badge variant="info">
+                                                        Disetujui:{' '}
+                                                        {formatMinutes(
+                                                            ot.approved_minutes,
+                                                        )}
+                                                    </Badge>
+                                                )}
                                             <Badge
                                                 variant={approvalVariant(
                                                     ot.status,
@@ -245,6 +284,16 @@ export function OvertimePanel({
                                         <div className="text-xs">
                                             {ot.reason}
                                         </div>
+                                        {ot.attachment_url && (
+                                            <a
+                                                href={ot.attachment_url}
+                                                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                                            >
+                                                <Paperclip className="size-3" />
+                                                {ot.attachment_name ??
+                                                    'Unduh Bukti Lembur'}
+                                            </a>
+                                        )}
                                         {ot.decision_note && (
                                             <div className="text-xs text-muted-foreground italic">
                                                 Catatan: {ot.decision_note}
@@ -254,6 +303,9 @@ export function OvertimePanel({
                                             status={ot.status}
                                             managerName={
                                                 ot.manager_approver_name
+                                            }
+                                            expectedManagerName={
+                                                ot.expected_manager_name
                                             }
                                             hrName={ot.hr_approver_name}
                                         />

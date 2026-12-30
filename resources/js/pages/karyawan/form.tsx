@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import InputError from '@/components/input-error';
+import { RupiahInput } from '@/components/rupiah-input';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -962,34 +963,24 @@ export default function KaryawanForm({ employee, options }: Props) {
                                 <Label htmlFor="base_salary">
                                     Gaji Pokok (Rp)
                                 </Label>
-                                <Input
+                                <RupiahInput
                                     id="base_salary"
-                                    type="number"
-                                    min={0}
                                     value={form.data.base_salary}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'base_salary',
-                                            e.target.value,
-                                        )
+                                    onValueChange={(v) =>
+                                        form.setData('base_salary', v)
                                     }
-                                    placeholder="8000000"
+                                    placeholder="8.000.000"
                                 />
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="fixed_allowance">
                                     Tunjangan Tetap (Rp)
                                 </Label>
-                                <Input
+                                <RupiahInput
                                     id="fixed_allowance"
-                                    type="number"
-                                    min={0}
                                     value={form.data.fixed_allowance}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'fixed_allowance',
-                                            e.target.value,
-                                        )
+                                    onValueChange={(v) =>
+                                        form.setData('fixed_allowance', v)
                                     }
                                 />
                             </div>
@@ -997,16 +988,11 @@ export default function KaryawanForm({ employee, options }: Props) {
                                 <Label htmlFor="daily_meal_allowance">
                                     Uang Makan / Hari (Rp)
                                 </Label>
-                                <Input
+                                <RupiahInput
                                     id="daily_meal_allowance"
-                                    type="number"
-                                    min={0}
                                     value={form.data.daily_meal_allowance}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'daily_meal_allowance',
-                                            e.target.value,
-                                        )
+                                    onValueChange={(v) =>
+                                        form.setData('daily_meal_allowance', v)
                                     }
                                 />
                             </div>
@@ -1014,16 +1000,11 @@ export default function KaryawanForm({ employee, options }: Props) {
                                 <Label htmlFor="daily_transport_allow">
                                     Uang Transport / Hari (Rp)
                                 </Label>
-                                <Input
+                                <RupiahInput
                                     id="daily_transport_allow"
-                                    type="number"
-                                    min={0}
                                     value={form.data.daily_transport_allow}
-                                    onChange={(e) =>
-                                        form.setData(
-                                            'daily_transport_allow',
-                                            e.target.value,
-                                        )
+                                    onValueChange={(v) =>
+                                        form.setData('daily_transport_allow', v)
                                     }
                                 />
                             </div>

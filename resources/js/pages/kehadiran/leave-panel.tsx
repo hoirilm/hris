@@ -410,6 +410,9 @@ export function LeavePanel({
                                                 managerName={
                                                     lr.manager_approver_name
                                                 }
+                                                expectedManagerName={
+                                                    lr.expected_manager_name
+                                                }
                                                 hrName={lr.hr_approver_name}
                                             />
                                         </div>

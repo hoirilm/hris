@@ -74,7 +74,7 @@ class PayrollController extends Controller
                 ->all();
 
             $myLoans = EmployeeLoan::query()
-                ->with('installments')
+                ->with(['installments', 'approver:id,name'])
                 ->where('employee_id', $employee->id)
                 ->orderByDesc('id')
                 ->get()
@@ -159,7 +159,7 @@ class PayrollController extends Controller
             }
 
             $allLoans = EmployeeLoan::query()
-                ->with(['employee:id,nip,full_name,branch_id', 'employee.branch:id,code', 'installments'])
+                ->with(['employee:id,nip,full_name,branch_id', 'employee.branch:id,code', 'installments', 'approver:id,name'])
                 ->orderByDesc('id')
                 ->limit(100)
                 ->get()
@@ -490,6 +490,8 @@ class PayrollController extends Controller
             'start_period' => $l->start_period,
             'reason' => $l->reason,
             'status' => $l->status,
+            'approver_name' => $l->approver?->name,
+            'approved_at' => $l->approved_at?->toISOString(),
             'installments' => $l->installments->map(fn ($inst) => [
                 'id' => $inst->id,
                 'sequence_no' => $inst->sequence_no,

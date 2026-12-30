@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
 import InputError from '@/components/input-error';
+import { RupiahInput } from '@/components/rupiah-input';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -71,6 +72,8 @@ type LoanRow = {
     start_period: string;
     reason: string;
     status: string;
+    approver_name: string | null;
+    approved_at: string | null;
     employee?: { nip: string; full_name: string; branch_code: string | null };
     installments: Array<{
         id: number;
@@ -847,19 +850,17 @@ export default function PayrollIndex(props: Props) {
                                                 <Label htmlFor="l-amt">
                                                     Nominal (Rp) *
                                                 </Label>
-                                                <Input
+                                                <RupiahInput
                                                     id="l-amt"
-                                                    type="number"
-                                                    min={50000}
-                                                    placeholder="1000000"
+                                                    placeholder="1.000.000"
                                                     value={
                                                         loanForm.data
                                                             .principal_amount
                                                     }
-                                                    onChange={(e) =>
+                                                    onValueChange={(v) =>
                                                         loanForm.setData(
                                                             'principal_amount',
-                                                            e.target.value,
+                                                            v,
                                                         )
                                                     }
                                                     required
@@ -991,6 +992,23 @@ export default function PayrollIndex(props: Props) {
                                                         {l.start_period} ·{' '}
                                                         {l.reason}
                                                     </div>
+                                                    {l.status === 'pending' ? (
+                                                        <p className="text-[11px] text-muted-foreground">
+                                                            Menunggu persetujuan
+                                                            Tim Finance
+                                                        </p>
+                                                    ) : l.approver_name ? (
+                                                        <p
+                                                            className={`text-[11px] ${l.status === 'rejected' ? 'text-rose-600 dark:text-rose-300' : 'text-muted-foreground'}`}
+                                                        >
+                                                            {l.status ===
+                                                            'rejected'
+                                                                ? 'Ditolak oleh'
+                                                                : 'Disetujui oleh'}
+                                                            : {l.approver_name}{' '}
+                                                            (Finance)
+                                                        </p>
+                                                    ) : null}
                                                 </div>
                                             ))}
                                         </div>
@@ -1059,6 +1077,22 @@ export default function PayrollIndex(props: Props) {
                                                     (mulai {l.start_period}) ·{' '}
                                                     {l.reason}
                                                 </div>
+                                                {l.status === 'pending' ? (
+                                                    <p className="text-[11px] text-muted-foreground">
+                                                        Menunggu persetujuan Tim
+                                                        Finance
+                                                    </p>
+                                                ) : l.approver_name ? (
+                                                    <p
+                                                        className={`text-[11px] ${l.status === 'rejected' ? 'text-rose-600 dark:text-rose-300' : 'text-muted-foreground'}`}
+                                                    >
+                                                        {l.status === 'rejected'
+                                                            ? 'Ditolak oleh'
+                                                            : 'Disetujui oleh'}
+                                                        : {l.approver_name}{' '}
+                                                        (Finance)
+                                                    </p>
+                                                ) : null}
                                             </div>
                                             {l.status === 'pending' && (
                                                 <div className="flex gap-2">
@@ -1229,17 +1263,15 @@ export default function PayrollIndex(props: Props) {
                                             <Label>
                                                 Tarif Telat / Menit (Rp)
                                             </Label>
-                                            <Input
-                                                type="number"
-                                                min={0}
+                                            <RupiahInput
                                                 value={
                                                     settingForm.data
                                                         .rate_per_minute
                                                 }
-                                                onChange={(e) =>
+                                                onValueChange={(v) =>
                                                     settingForm.setData(
                                                         'rate_per_minute',
-                                                        e.target.value,
+                                                        v,
                                                     )
                                                 }
                                             />
