@@ -225,6 +225,7 @@ class DatabaseSeeder extends Seeder
         $hrUser = $makeUser('Ratna Sari', 'hr@nusantaradigital.test', [Role::HR_ADMIN]);
         $finUser = $makeUser('Budi Santoso', 'finance@nusantaradigital.test', [Role::PAYROLL_FINANCE]);
         $bdgAdminUser = $makeUser('Siti Rahma', 'admin.bdg@nusantaradigital.test', [Role::BRANCH_ADMIN], [$bdg->id]);
+        $mgrUser = $makeUser('Agus Wijaya', 'agus@nusantaradigital.test', [Role::MANAGER]);
         $empUser = $makeUser('Dimas Pratama', 'dimas@nusantaradigital.test', [Role::EMPLOYEE]);
 
         $employeesData = [
@@ -237,7 +238,7 @@ class DatabaseSeeder extends Seeder
             ['EMP-007', '2001', 'Siti Rahma', 'admin.bdg@nusantaradigital.test', $bdg, 'HR', 'LEAD', 'pkwtt', 'wfo', 'K/1', '3273014804920007', '012345678901240', 'BCA', '7770123499', 11000000, 1000000, $bdgAdminUser, 'EMP-002'],
             ['EMP-008', '2002', 'Fajar Nugroho', 'fajar@nusantaradigital.test', $bdg, 'ENG', 'SR', 'pkwtt', 'hybrid', 'K/0', '3273021406930008', '012345678901241', 'Mandiri', '1310004567890', 13000000, 1000000, null, 'EMP-001'],
             ['EMP-009', '2003', 'Aulia Kusuma', 'aulia@nusantaradigital.test', $bdg, 'SLS', 'STF', 'pkwt', 'hybrid', 'TK/0', '3273036211980009', null, 'BCA', '7770876543', 6500000, 500000, null, 'EMP-007'],
-            ['EMP-010', '3001', 'Agus Wijaya', 'agus@nusantaradigital.test', $sby, 'OPS', 'MGR', 'pkwtt', 'wfo', 'K/3', '3578010501870010', '012345678901245', 'BCA', '0880123456', 16000000, 2000000, null, 'EMP-001'],
+            ['EMP-010', '3001', 'Agus Wijaya', 'agus@nusantaradigital.test', $sby, 'OPS', 'MGR', 'pkwtt', 'wfo', 'K/3', '3578010501870010', '012345678901245', 'BCA', '0880123456', 16000000, 2000000, $mgrUser, 'EMP-001'],
             ['EMP-011', '3002', 'Dewi Lestari', 'dewi@nusantaradigital.test', $sby, 'FIN', 'STF', 'pkwtt', 'wfo', 'TK/1', '3578025903960011', null, 'Mandiri', '1420009988776', 7500000, 600000, null, 'EMP-003'],
             ['EMP-012', '3003', 'Yoga Mahendra', 'yoga@nusantaradigital.test', $sby, 'SLS', 'STF', 'probation', 'wfa', 'TK/0', '3578031708990012', null, 'BNI', '1122334455', 5800000, 400000, null, 'EMP-010'],
         ];
