@@ -55,7 +55,7 @@ export function StatCard({
     return (
         <Card
             className={cn(
-                compact ? 'py-3' : 'py-4',
+                compact ? 'py-2.5 sm:py-3' : 'py-3 sm:py-4',
                 onClick &&
                     'cursor-pointer transition-colors hover:border-primary/50',
             )}
@@ -64,30 +64,32 @@ export function StatCard({
         >
             <CardContent
                 className={cn(
-                    'flex items-center justify-between gap-3',
-                    compact && 'px-3.5',
+                    'flex items-center justify-between gap-2 sm:gap-3',
+                    compact ? 'px-3 sm:px-3.5' : 'px-3.5 sm:px-6',
                 )}
             >
                 <div className="min-w-0">
-                    <div className="truncate text-xs text-muted-foreground">
+                    <div className="truncate text-[11px] text-muted-foreground sm:text-xs">
                         {label}
                     </div>
                     <div
                         className={cn(
                             'mt-0.5 truncate font-semibold tabular-nums',
-                            compact ? 'text-xl' : 'text-2xl',
+                            compact
+                                ? 'text-lg sm:text-xl'
+                                : 'text-lg sm:text-2xl',
                             valueToneClass[tone],
                         )}
                     >
                         {value}
                     </div>
                     {description && (
-                        <div className="truncate text-[11px] text-muted-foreground tabular-nums">
+                        <div className="truncate text-[10px] text-muted-foreground tabular-nums sm:text-[11px]">
                             {description}
                         </div>
                     )}
                     {hint && (
-                        <div className="truncate text-[10px] text-muted-foreground/80 tabular-nums">
+                        <div className="hidden truncate text-[10px] text-muted-foreground/80 tabular-nums sm:block">
                             {hint}
                         </div>
                     )}
@@ -95,11 +97,11 @@ export function StatCard({
                 <span
                     className={cn(
                         'flex shrink-0 items-center justify-center rounded-xl',
-                        compact ? 'size-9' : 'size-10',
+                        compact ? 'size-8 sm:size-9' : 'size-8 sm:size-10',
                         iconToneClass[tone],
                     )}
                 >
-                    <Icon className={compact ? 'size-4' : 'size-5'} />
+                    <Icon className={compact ? 'size-4' : 'size-4 sm:size-5'} />
                 </span>
             </CardContent>
         </Card>

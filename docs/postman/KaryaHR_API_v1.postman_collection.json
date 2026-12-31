@@ -1,8 +1,8 @@
 {
     "info": {
         "_postman_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-        "name": "KaryaHR API v1 (ESS & MSS)",
-        "description": "Koleksi Postman v2.1 untuk seluruh endpoint API v1 KaryaHR (Laravel Sanctum). Jalankan **1. Auth -> Login** terlebih dahulu agar variabel `{{token}}` terisi otomatis.",
+        "name": "KaryaHR API v1 (ESS & MSS) — Latest",
+        "description": "Koleksi Postman v2.1 lengkap untuk seluruh endpoint API v1 KaryaHR (Laravel Sanctum). Diperbarui 2026-12-31 mencakup Auth Avatar, Update Password, Bukti Potong 1721-A1, dan field verifikasi approval (approved_minutes, approved_amount). Jalankan **1. Auth -> Login** terlebih dahulu agar variabel `{{token}}` terisi otomatis.",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -50,10 +50,15 @@
                         }
                     ],
                     "request": {
-                        "auth": { "type": "noauth" },
+                        "auth": {
+                            "type": "noauth"
+                        },
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
@@ -74,7 +79,10 @@
                     "request": {
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
@@ -82,6 +90,63 @@
                         },
                         "url": "{{base_url}}/auth/password",
                         "description": "Ganti kata sandi akun aktif (minimal 8 karakter). Set `revoke_other_sessions: true` untuk mencabut token Sanctum di perangkat lain."
+                    }
+                },
+                {
+                    "name": "Upload / Update Avatar",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "avatar",
+                                    "type": "file",
+                                    "description": "JPG/PNG/WebP maks. 2 MB",
+                                    "src": ""
+                                }
+                            ]
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/auth/avatar",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "avatar"
+                            ]
+                        },
+                        "description": "Mengunggah atau mengganti foto profil akun (disimpan privat, diakses via signed URL)."
+                    }
+                },
+                {
+                    "name": "Remove Avatar",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/auth/avatar",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "avatar"
+                            ]
+                        },
+                        "description": "Menghapus foto profil akun saat ini (kembali ke avatar inisial)."
                     }
                 },
                 {
@@ -124,12 +189,37 @@
                         "body": {
                             "mode": "formdata",
                             "formdata": [
-                                { "key": "work_mode", "value": "wfo", "type": "text" },
-                                { "key": "lat", "value": "-6.224912", "type": "text" },
-                                { "key": "lng", "value": "106.808721", "type": "text" },
-                                { "key": "is_mock_location", "value": "0", "type": "text" },
-                                { "key": "notes", "value": "Test clock-in dari Postman", "type": "text" },
-                                { "key": "selfie", "type": "file", "src": "", "disabled": true }
+                                {
+                                    "key": "work_mode",
+                                    "value": "wfo",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "lat",
+                                    "value": "-6.224912",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "lng",
+                                    "value": "106.808721",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "is_mock_location",
+                                    "value": "0",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "notes",
+                                    "value": "Test clock-in dari Postman",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "selfie",
+                                    "type": "file",
+                                    "src": "",
+                                    "disabled": true
+                                }
                             ]
                         },
                         "url": "{{base_url}}/attendance/clock-in"
@@ -142,11 +232,32 @@
                         "body": {
                             "mode": "formdata",
                             "formdata": [
-                                { "key": "lat", "value": "-6.224912", "type": "text" },
-                                { "key": "lng", "value": "106.808721", "type": "text" },
-                                { "key": "is_mock_location", "value": "0", "type": "text" },
-                                { "key": "notes", "value": "Pulang kerja", "type": "text" },
-                                { "key": "selfie", "type": "file", "src": "", "disabled": true }
+                                {
+                                    "key": "lat",
+                                    "value": "-6.224912",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "lng",
+                                    "value": "106.808721",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "is_mock_location",
+                                    "value": "0",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "notes",
+                                    "value": "Pulang kerja",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "selfie",
+                                    "type": "file",
+                                    "src": "",
+                                    "disabled": true
+                                }
                             ]
                         },
                         "url": "{{base_url}}/attendance/clock-out"
@@ -185,12 +296,38 @@
                         "body": {
                             "mode": "formdata",
                             "formdata": [
-                                { "key": "leave_type_id", "value": "1", "type": "text" },
-                                { "key": "start_date", "value": "2026-12-30", "type": "text" },
-                                { "key": "end_date", "value": "2026-12-30", "type": "text" },
-                                { "key": "reason", "value": "Keperluan keluarga", "type": "text" },
-                                { "key": "delegate_employee_id", "value": "", "type": "text", "disabled": true },
-                                { "key": "attachment", "type": "file", "src": "", "disabled": true }
+                                {
+                                    "key": "leave_type_id",
+                                    "value": "1",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "start_date",
+                                    "value": "2026-12-30",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "end_date",
+                                    "value": "2026-12-30",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "reason",
+                                    "value": "Keperluan keluarga",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "delegate_employee_id",
+                                    "value": "",
+                                    "type": "text",
+                                    "disabled": true
+                                },
+                                {
+                                    "key": "attachment",
+                                    "type": "file",
+                                    "src": "",
+                                    "disabled": true
+                                }
                             ]
                         },
                         "url": "{{base_url}}/leaves"
@@ -234,7 +371,10 @@
                     "request": {
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
@@ -284,7 +424,10 @@
                     "request": {
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
@@ -298,13 +441,17 @@
                     "request": {
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"decision\": \"approve\",\n    \"decision_note\": \"OK\"\n}"
+                            "raw": "{\n    \"decision\": \"approve\",\n    \"decision_note\": \"Sesuai absen pulang aktual\",\n    \"approved_minutes\": 120\n}"
                         },
-                        "url": "{{base_url}}/approvals/overtimes/{{overtime_id}}"
+                        "url": "{{base_url}}/approvals/overtimes/{{overtime_id}}",
+                        "description": "Setujui/tolak pengajuan lembur. Saat approve, approved_minutes opsional (1..duration_minutes). Saat reject, decision_note disarankan diisi."
                     }
                 },
                 {
@@ -312,13 +459,17 @@
                     "request": {
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"decision\": \"approve\",\n    \"payout_method\": \"separate\",\n    \"decision_note\": \"Nota valid\"\n}"
+                            "raw": "{\n    \"decision\": \"approve\",\n    \"decision_note\": \"Struk valid & sesuai plafon\",\n    \"payout_method\": \"separate\",\n    \"approved_amount\": 150000\n}"
                         },
-                        "url": "{{base_url}}/approvals/reimbursements/{{reimbursement_public_id}}"
+                        "url": "{{base_url}}/approvals/reimbursements/{{reimbursement_public_id}}",
+                        "description": "Setujui/tolak klaim reimbursement. approved_amount opsional untuk persetujuan parsial (1000..amount), payout_method: separate|payroll."
                     }
                 }
             ]
@@ -354,16 +505,45 @@
                         "body": {
                             "mode": "formdata",
                             "formdata": [
-                                { "key": "category_id", "value": "1", "type": "text" },
-                                { "key": "transaction_date", "value": "2026-12-29", "type": "text" },
-                                { "key": "merchant", "value": "Apotek Kimia Farma", "type": "text" },
-                                { "key": "amount", "value": "125000", "type": "text" },
-                                { "key": "description", "value": "Obat & vitamin", "type": "text" },
-                                { "key": "payout_method", "value": "separate", "type": "text" },
-                                { "key": "receipt", "type": "file", "src": "" }
+                                {
+                                    "key": "category_id",
+                                    "value": "1",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "transaction_date",
+                                    "value": "2026-12-29",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "merchant",
+                                    "value": "Apotek Kimia Farma",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "amount",
+                                    "value": "125000",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "description",
+                                    "value": "Obat & vitamin",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "payout_method",
+                                    "value": "separate",
+                                    "type": "text"
+                                },
+                                {
+                                    "key": "receipt",
+                                    "type": "file",
+                                    "src": ""
+                                }
                             ]
                         },
-                        "url": "{{base_url}}/reimbursements"
+                        "url": "{{base_url}}/reimbursements",
+                        "description": "Ajukan klaim reimbursement baru (multipart/form-data). transaction_date tidak boleh melebihi hari ini (before_or_equal:today)."
                     }
                 },
                 {
@@ -407,6 +587,29 @@
                     }
                 },
                 {
+                    "name": "Get Bupot 1721-A1 (Annual Tax)",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/bupot-1721a1/{{year}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "bupot-1721a1",
+                                "{{year}}"
+                            ]
+                        },
+                        "description": "Mengambil ringkasan Bukti Potong Pajak PPh 21 tahunan (Formulir 1721-A1) untuk tahun yang diminta."
+                    }
+                },
+                {
                     "name": "List My Loans / Kasbon",
                     "request": {
                         "method": "GET",
@@ -432,7 +635,10 @@
                     "request": {
                         "method": "POST",
                         "header": [
-                            { "key": "Content-Type", "value": "application/json" }
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
                         ],
                         "body": {
                             "mode": "raw",
@@ -462,6 +668,12 @@
                     }
                 }
             ]
+        }
+    ],
+    "variable": [
+        {
+            "key": "year",
+            "value": "2026"
         }
     ]
 }

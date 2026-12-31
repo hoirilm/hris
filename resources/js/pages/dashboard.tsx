@@ -761,7 +761,7 @@ export default function Dashboard({
                                 </div>
                             )}
                         </div>
-                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
                             <Link
                                 href="/kehadiran?tab=cuti"
                                 className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -1002,7 +1002,7 @@ export default function Dashboard({
                         </div>
 
                         {financeAnalytics && (
-                            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
                                 {financeCards.map((item) => {
                                     const Icon = item.icon;
                                     return (
@@ -1039,7 +1039,7 @@ export default function Dashboard({
 
                         {hrAnalytics && (
                             <>
-                                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
                                     {kpiCards.map((item) => {
                                         const Icon = item.icon;
                                         return (

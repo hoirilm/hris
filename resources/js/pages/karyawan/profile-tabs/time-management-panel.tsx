@@ -58,7 +58,7 @@ export function TimeManagementPanel({ data }: { data: TimeManagementData }) {
     return (
         <div className="space-y-5">
             {/* Summary Strip */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                 <StatCard
                     label={`Hadir (${data.month_label})`}
                     value={`${data.summary.present_days} hr`}

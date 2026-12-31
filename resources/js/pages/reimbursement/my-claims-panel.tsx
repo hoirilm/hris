@@ -1,12 +1,20 @@
 import { router, useForm } from '@inertiajs/react';
 import {
+    BedDouble,
+    Car,
     ChevronLeft,
     ChevronRight,
+    Dumbbell,
     Eye,
+    Laptop,
+    type LucideIcon,
     Paperclip,
     Receipt,
     Search,
     Send,
+    Stethoscope,
+    UtensilsCrossed,
+    Wifi,
     X,
 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
@@ -55,6 +63,90 @@ type Props = {
     onPreviewReceipt: (target: PreviewTarget) => void;
     onCancelClaim: (publicId: string) => void;
 };
+
+function getCategoryVisual(
+    code: string,
+    name: string,
+): { icon: LucideIcon; colorClass: string } {
+    const key = `${code} ${name}`.toLowerCase();
+    if (
+        key.includes('internet') ||
+        key.includes('pulsa') ||
+        key.includes('telecom') ||
+        key.includes('wifi')
+    ) {
+        return { icon: Wifi, colorClass: 'text-sky-600 dark:text-sky-400' };
+    }
+    if (
+        key.includes('client') ||
+        key.includes('entertain') ||
+        key.includes('jamuan') ||
+        key.includes('meal') ||
+        key.includes('makan')
+    ) {
+        return {
+            icon: UtensilsCrossed,
+            colorClass: 'text-amber-600 dark:text-amber-400',
+        };
+    }
+    if (
+        key.includes('medical') ||
+        key.includes('health') ||
+        key.includes('kesehatan') ||
+        key.includes('medis')
+    ) {
+        return {
+            icon: Stethoscope,
+            colorClass: 'text-rose-500 dark:text-rose-400',
+        };
+    }
+    if (
+        key.includes('equipment') ||
+        key.includes('perlengkapan') ||
+        key.includes('laptop') ||
+        key.includes('office') ||
+        key.includes('gear')
+    ) {
+        return {
+            icon: Laptop,
+            colorClass: 'text-teal-600 dark:text-teal-400',
+        };
+    }
+    if (
+        key.includes('transport') ||
+        key.includes('travel') ||
+        key.includes('dinas') ||
+        key.includes('parkir') ||
+        key.includes('parking')
+    ) {
+        return {
+            icon: Car,
+            colorClass: 'text-emerald-600 dark:text-emerald-400',
+        };
+    }
+    if (
+        key.includes('hotel') ||
+        key.includes('lodging') ||
+        key.includes('penginapan')
+    ) {
+        return {
+            icon: BedDouble,
+            colorClass: 'text-indigo-500 dark:text-indigo-400',
+        };
+    }
+    if (
+        key.includes('wellness') ||
+        key.includes('sport') ||
+        key.includes('gym') ||
+        key.includes('olahraga')
+    ) {
+        return {
+            icon: Dumbbell,
+            colorClass: 'text-purple-500 dark:text-purple-400',
+        };
+    }
+    return { icon: Receipt, colorClass: 'text-primary' };
+}
 
 export function MyClaimsPanel({
     today,
@@ -237,6 +329,8 @@ export function MyClaimsPanel({
                                         : pct >= 80
                                           ? 'bg-amber-500'
                                           : 'bg-primary';
+                                const { icon: CategoryIcon, colorClass } =
+                                    getCategoryVisual(u.code, u.name);
                                 return (
                                     <button
                                         key={u.category_id}
@@ -256,6 +350,12 @@ export function MyClaimsPanel({
                                     >
                                         <div className="flex items-center justify-between gap-2 text-xs">
                                             <div className="flex min-w-0 items-center gap-1.5">
+                                                <CategoryIcon
+                                                    className={cn(
+                                                        'size-3.5 shrink-0',
+                                                        colorClass,
+                                                    )}
+                                                />
                                                 <span className="truncate font-medium">
                                                     {u.name}
                                                 </span>

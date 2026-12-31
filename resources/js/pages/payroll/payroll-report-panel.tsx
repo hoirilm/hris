@@ -313,7 +313,7 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
                 {/* Print Title (removed — replaced by dedicated formal document below) */}
 
                 {/* KPI Summary Strip */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
                     <Card>
                         <CardContent className="space-y-1">
                             <div className="text-xs text-muted-foreground">

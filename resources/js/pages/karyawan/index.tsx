@@ -70,6 +70,7 @@ type Props = {
         q: string;
         branch_id: string;
         department_id: string;
+        job_position_id: string;
         status: string;
         sort: string;
         dir: 'asc' | 'desc';
@@ -77,6 +78,12 @@ type Props = {
     options: {
         branches: Array<{ id: number; code: string; name: string }>;
         departments: Array<{ id: number; code: string; name: string }>;
+        positions: Array<{
+            id: number;
+            code: string;
+            name: string;
+            level_name: string;
+        }>;
     };
 };
 
@@ -129,6 +136,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
         filters.q,
         filters.branch_id,
         filters.department_id,
+        filters.job_position_id,
         filters.status,
     ]);
 
@@ -166,10 +174,18 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
         if (filters.branch_id) params.set('branch_id', filters.branch_id);
         if (filters.department_id)
             params.set('department_id', filters.department_id);
+        if (filters.job_position_id)
+            params.set('job_position_id', filters.job_position_id);
         if (filters.status) params.set('status', filters.status);
         const qs = params.toString();
         return qs ? `/karyawan/export?${qs}` : '/karyawan/export';
-    }, [q, filters.branch_id, filters.department_id, filters.status]);
+    }, [
+        q,
+        filters.branch_id,
+        filters.department_id,
+        filters.job_position_id,
+        filters.status,
+    ]);
 
     const pageIds = employees.data.map((e) => e.public_id);
     const allPageSelected =
@@ -313,6 +329,29 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                 {options.departments.map((d) => (
                                     <SelectItem key={d.id} value={String(d.id)}>
                                         {d.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+
+                        <Select
+                            value={filters.job_position_id || 'all'}
+                            onValueChange={(v) =>
+                                applyFilter({
+                                    job_position_id: v === 'all' ? '' : v,
+                                })
+                            }
+                        >
+                            <SelectTrigger className="w-full md:w-[165px]">
+                                <SelectValue placeholder="Semua Jabatan" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">
+                                    Semua Jabatan
+                                </SelectItem>
+                                {options.positions.map((p) => (
+                                    <SelectItem key={p.id} value={String(p.id)}>
+                                        {p.name}
                                     </SelectItem>
                                 ))}
                             </SelectContent>

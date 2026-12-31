@@ -45,6 +45,7 @@ class EmployeeController extends Controller
         $branchFilter = $request->query('branch_id');
         $statusFilter = $canManage ? $request->query('status') : null;
         $deptFilter = $request->query('department_id');
+        $positionFilter = $request->query('job_position_id');
         $expiringFilter = $canManage && $request->query('expiring') === '60';
         $missingPinFilter = $canManage && $request->boolean('missing_pin');
         $sort = (string) $request->query('sort', 'nip');
@@ -57,7 +58,7 @@ class EmployeeController extends Controller
             $sort = 'nip';
         }
 
-        $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, $canManage)
+        $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, $canManage, $positionFilter)
             ->when(! $canManage, fn ($q) => $q->where('is_active', true))
             ->when($expiringFilter, function ($q): void {
                 $today = now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
@@ -92,6 +93,7 @@ class EmployeeController extends Controller
                 'q' => $search,
                 'branch_id' => $branchFilter ? (string) $branchFilter : '',
                 'department_id' => $deptFilter ? (string) $deptFilter : '',
+                'job_position_id' => $positionFilter ? (string) $positionFilter : '',
                 'status' => $statusFilter ? (string) $statusFilter : '',
                 'expiring' => $expiringFilter ? '60' : '',
                 'missing_pin' => $missingPinFilter ? '1' : '',
@@ -112,8 +114,9 @@ class EmployeeController extends Controller
         $branchFilter = $request->query('branch_id');
         $statusFilter = $request->query('status');
         $deptFilter = $request->query('department_id');
+        $positionFilter = $request->query('job_position_id');
 
-        $rows = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, true)
+        $rows = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, true, $positionFilter)
             ->orderBy('nip')
             ->get();
 
@@ -252,7 +255,7 @@ class EmployeeController extends Controller
      * @param  list<int>|null  $allowedBranchIds
      * @return Builder<Employee>
      */
-    private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter, bool $includePin = true)
+    private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter, bool $includePin = true, mixed $positionFilter = null)
     {
         return Employee::query()
             ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name', 'user:id,avatar_attachment_id', 'user.avatar:id,public_id'])
@@ -270,6 +273,7 @@ class EmployeeController extends Controller
             })
             ->when($branchFilter && is_numeric($branchFilter), fn ($q) => $q->where('branch_id', (int) $branchFilter))
             ->when($deptFilter && is_numeric($deptFilter), fn ($q) => $q->where('department_id', (int) $deptFilter))
+            ->when($positionFilter && is_numeric($positionFilter), fn ($q) => $q->where('job_position_id', (int) $positionFilter))
             ->when($statusFilter && in_array($statusFilter, ['pkwtt', 'pkwt', 'probation', 'intern'], true), fn ($q) => $q->where('employment_status', $statusFilter));
     }
 

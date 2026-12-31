@@ -60,8 +60,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/cabang/{branch}', [BranchController::class, 'update'])->name('cabang.update');
 
         Route::get('/organisasi', [OrganizationController::class, 'index'])->name('organisasi.index');
+        Route::put('/organisasi/perusahaan', [OrganizationController::class, 'updateCompany'])->name('perusahaan.update');
         Route::post('/organisasi/departemen', [OrganizationController::class, 'storeDepartment'])->name('departemen.store');
+        Route::put('/organisasi/departemen/{department}', [OrganizationController::class, 'updateDepartment'])->name('departemen.update');
+        Route::delete('/organisasi/departemen/{department}', [OrganizationController::class, 'destroyDepartment'])->name('departemen.destroy');
         Route::post('/organisasi/jabatan', [OrganizationController::class, 'storePosition'])->name('jabatan.store');
+        Route::put('/organisasi/jabatan/{position}', [OrganizationController::class, 'updatePosition'])->name('jabatan.update');
+        Route::delete('/organisasi/jabatan/{position}', [OrganizationController::class, 'destroyPosition'])->name('jabatan.destroy');
 
         Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit.index');
     });

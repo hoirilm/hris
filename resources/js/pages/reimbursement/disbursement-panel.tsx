@@ -178,7 +178,7 @@ export function DisbursementPanel({
     return (
         <div className="space-y-5">
             {/* 4 Balanced KPI Cards */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                 <StatCard
                     label="Siap Dicairkan"
                     value={financeStats.awaiting_payout}

@@ -165,7 +165,7 @@ export default function PengaturanCabang({ branches }: { branches: Branch[] }) {
                 </div>
 
                 {/* KPI Summary Strip */}
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
                     <Card className="py-4">
                         <CardContent className="flex items-center justify-between gap-3">
                             <div>
@@ -203,7 +203,7 @@ export default function PengaturanCabang({ branches }: { branches: Branch[] }) {
                             </span>
                         </CardContent>
                     </Card>
-                    <Card className="py-4">
+                    <Card className="col-span-2 py-3 sm:col-span-1 sm:py-4">
                         <CardContent className="flex items-center justify-between gap-3">
                             <div>
                                 <div className="text-xs text-muted-foreground">
