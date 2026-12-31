@@ -19,6 +19,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     // Authenticated ESS & MSS endpoints via Laravel Sanctum Bearer Token
     Route::middleware(['auth:sanctum', 'throttle:120,1'])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me'])->name('auth.me');
+        Route::post('/auth/refresh', [AuthController::class, 'refresh'])->middleware('throttle:20,1')->name('auth.refresh');
         Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
         Route::post('/auth/logout-all', [AuthController::class, 'logoutAll'])->name('auth.logout-all');
         Route::post('/auth/password', [AuthController::class, 'updatePassword'])->middleware('throttle:10,1')->name('auth.password');

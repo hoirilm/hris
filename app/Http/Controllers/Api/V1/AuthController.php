@@ -3,15 +3,18 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureActiveApiUser;
 use App\Models\Attachment;
 use App\Models\User;
 use App\Services\AttendanceService;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -39,7 +42,11 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $token = $user->createToken($data['device_name'], ['ess'], now()->addDays(30));
+        $token = $user->createToken(
+            $data['device_name'],
+            ['ess'],
+            now()->addDays(EnsureActiveApiUser::TOKEN_TTL_DAYS),
+        );
         $user->forceFill(['last_login_at' => now()])->saveQuietly();
 
         AuditLogger::record('api.login', $user, null, [
@@ -59,8 +66,48 @@ class AuthController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
+        $token = $user->currentAccessToken();
 
         return response()->json([
+            'user' => $this->serializeUser($user),
+            'token_expires_at' => $token instanceof PersonalAccessToken
+                ? $token->expires_at?->toISOString()
+                : null,
+        ]);
+    }
+
+    public function refresh(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $currentToken = $user->currentAccessToken();
+        $deviceName = ($currentToken instanceof PersonalAccessToken && trim($currentToken->name) !== '')
+            ? $currentToken->name
+            : 'KaryaHR Mobile';
+
+        $newToken = DB::transaction(function () use ($user, $currentToken, $deviceName) {
+            if ($currentToken instanceof PersonalAccessToken) {
+                $currentToken->delete();
+            }
+
+            $created = $user->createToken(
+                $deviceName,
+                ['ess'],
+                now()->addDays(EnsureActiveApiUser::TOKEN_TTL_DAYS),
+            );
+            $user->forceFill(['last_login_at' => now()])->saveQuietly();
+
+            return $created;
+        });
+
+        AuditLogger::record('api.token_refreshed', $user, null, [
+            'device_name' => $deviceName,
+        ], actor: $user, request: $request);
+
+        return response()->json([
+            'token' => $newToken->plainTextToken,
+            'token_type' => 'Bearer',
+            'expires_at' => $newToken->accessToken->expires_at?->toISOString(),
             'user' => $this->serializeUser($user),
         ]);
     }

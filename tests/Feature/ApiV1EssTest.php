@@ -322,4 +322,59 @@ class ApiV1EssTest extends TestCase
         $this->assertSame(2, $counters->forUser($superUser->fresh())['kehadiran']);
         $this->assertSame(1, $counters->forUser($superUser->fresh())['reimbursement']);
     }
+
+    public function test_sliding_token_expiry_and_explicit_refresh_rotate_token(): void
+    {
+        [$user] = $this->makeEmpUser('employee', 'ND-SLD');
+
+        $login = $this->postJson('/api/v1/auth/login', [
+            'email' => $user->email,
+            'password' => 'password',
+            'device_name' => 'Pixel 9 Test',
+        ])->assertOk();
+
+        $oldTokenPlain = $login->json('token');
+        $tokenModel = $user->tokens()->firstOrFail();
+
+        // Token baru (>23 hari tersisa) tidak diperpanjang ulang pada request biasa
+        $originalExpiry = $tokenModel->expires_at->copy();
+        $this->withToken($oldTokenPlain)->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('token_expires_at', $originalExpiry->toISOString());
+        $this->assertSame(
+            $originalExpiry->timestamp,
+            $tokenModel->fresh()->expires_at->timestamp,
+        );
+
+        // Token yang tinggal 10 hari otomatis diperpanjang (sliding) ke ~30 hari
+        $nearExpiry = now()->addDays(10);
+        $tokenModel->forceFill(['expires_at' => $nearExpiry])->save();
+
+        $this->app['auth']->forgetGuards();
+        $meRes = $this->withToken($oldTokenPlain)->getJson('/api/v1/auth/me')->assertOk();
+        $extended = Carbon::parse($meRes->json('token_expires_at'));
+        $this->assertTrue($extended->gt(now()->addDays(29)));
+        $this->assertSame($extended->timestamp, $tokenModel->fresh()->expires_at->timestamp);
+
+        // Rotasi eksplisit via POST /auth/refresh menerbitkan token baru & mencabut token lama
+        $this->app['auth']->forgetGuards();
+        $refresh = $this->withToken($oldTokenPlain)->postJson('/api/v1/auth/refresh')
+            ->assertOk()
+            ->assertJsonStructure(['token', 'token_type', 'expires_at', 'user']);
+
+        $newTokenPlain = $refresh->json('token');
+        $this->assertNotSame($oldTokenPlain, $newTokenPlain);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'api.token_refreshed',
+            'actor_id' => $user->id,
+        ]);
+
+        // Token lama sudah tidak berlaku
+        $this->app['auth']->forgetGuards();
+        $this->withToken($oldTokenPlain)->getJson('/api/v1/auth/me')->assertUnauthorized();
+
+        // Token baru aktif & bisa dipakai
+        $this->app['auth']->forgetGuards();
+        $this->withToken($newTokenPlain)->getJson('/api/v1/auth/me')->assertOk();
+    }
 }
