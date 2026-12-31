@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Employee;
+use App\Models\PayrollItemLine;
 use App\Models\Reimbursement;
 use App\Models\ReimbursementCategory;
 use App\Models\User;
@@ -221,30 +222,122 @@ class ReimbursementService
         });
     }
 
-    public function markPaid(Reimbursement $claim, User $actor, ?string $payoutMethod = null): Reimbursement
+    /**
+     * Return the linked Payroll run label if this claim is already attached to any payroll item line.
+     */
+    public function linkedPayrollRunLabel(Reimbursement $claim): ?string
     {
-        abort_unless($actor->canManageReimbursements(), 403, 'Hanya Finance/Super Admin yang dapat menandai pencairan.');
+        $line = PayrollItemLine::query()
+            ->with('payrollItem.payrollRun:id,label,period_key,status')
+            ->where('reimbursement_id', $claim->id)
+            ->first();
 
-        if ($claim->status !== 'approved') {
-            throw ValidationException::withMessages([
-                'status' => 'Hanya klaim berstatus disetujui yang dapat ditandai dibayar.',
-            ]);
+        $run = $line?->payrollItem?->payrollRun;
+        if ($run === null) {
+            return null;
         }
 
-        return DB::transaction(function () use ($claim, $actor, $payoutMethod): Reimbursement {
-            $claim->update([
+        return "{$run->label} ({$run->period_key})";
+    }
+
+    /**
+     * Batch-map claim IDs that are currently linked to any payroll run.
+     *
+     * @param  array<int, int>  $claimIds
+     * @return array<int, string>
+     */
+    public function linkedPayrollRunLabelsByIds(array $claimIds): array
+    {
+        if (empty($claimIds)) {
+            return [];
+        }
+
+        $lines = PayrollItemLine::query()
+            ->with('payrollItem.payrollRun:id,label,period_key,status')
+            ->whereIn('reimbursement_id', $claimIds)
+            ->get();
+
+        $map = [];
+        foreach ($lines as $line) {
+            $run = $line->payrollItem?->payrollRun;
+            if ($run !== null && $line->reimbursement_id !== null) {
+                $map[(int) $line->reimbursement_id] = "{$run->label} ({$run->period_key})";
+            }
+        }
+
+        return $map;
+    }
+
+    public function markPaid(
+        Reimbursement $claim,
+        User $actor,
+        ?string $payoutMethod = null,
+        ?string $paidDate = null,
+        ?string $paymentReference = null,
+        ?string $paymentNote = null,
+        ?UploadedFile $paymentProof = null,
+    ): Reimbursement {
+        abort_unless($actor->canManageReimbursements(), 403, 'Hanya Finance/Super Admin yang dapat menandai pencairan.');
+
+        return DB::transaction(function () use ($claim, $actor, $payoutMethod, $paidDate, $paymentReference, $paymentNote, $paymentProof): Reimbursement {
+            /** @var Reimbursement $locked */
+            $locked = Reimbursement::query()->with('employee:id,public_id')->lockForUpdate()->findOrFail($claim->id);
+
+            if ($locked->status !== 'approved') {
+                throw ValidationException::withMessages([
+                    'status' => 'Hanya klaim berstatus disetujui yang dapat ditandai dibayar.',
+                ]);
+            }
+
+            $linkedRun = $this->linkedPayrollRunLabel($locked);
+            $effectiveMethod = $payoutMethod ?? $locked->payout_method;
+
+            if ($linkedRun !== null) {
+                throw ValidationException::withMessages([
+                    'status' => "Klaim ini sudah masuk ke payroll \"{$linkedRun}\" sehingga pencairannya mengikuti proses pembayaran payroll.",
+                ]);
+            }
+
+            if ($effectiveMethod === 'payroll') {
+                throw ValidationException::withMessages([
+                    'status' => 'Klaim dengan metode "Digabung ke Slip Gaji" tidak dapat ditandai dibayar manual. Ubah metode ke Transfer Terpisah terlebih dahulu jika ingin dicairkan di luar payroll.',
+                ]);
+            }
+
+            $paidAt = $paidDate !== null && trim($paidDate) !== ''
+                ? Carbon::parse($paidDate, (string) config('hris.default_timezone', 'Asia/Jakarta'))->setTimeFrom(now((string) config('hris.default_timezone', 'Asia/Jakarta')))
+                : now();
+
+            $proofId = $locked->payment_proof_id;
+            if ($paymentProof !== null && $locked->employee !== null) {
+                $att = $this->attendanceService->storePrivateAttachment(
+                    $paymentProof,
+                    'reimbursements/'.$locked->employee->public_id.'/payments',
+                    'payment_proof',
+                    $actor,
+                );
+                $proofId = $att->id;
+            }
+
+            $locked->update([
                 'status' => 'paid',
-                'payout_method' => $payoutMethod ?? $claim->payout_method,
-                'paid_at' => now(),
+                'payout_method' => $effectiveMethod,
+                'paid_at' => $paidAt,
+                'payment_reference' => $paymentReference !== null && trim($paymentReference) !== '' ? trim($paymentReference) : null,
+                'payment_note' => $paymentNote !== null && trim($paymentNote) !== '' ? trim($paymentNote) : null,
+                'payment_proof_id' => $proofId,
+                'paid_by_id' => $actor->id,
             ]);
 
-            AuditLogger::record('reimbursement.paid', $claim, ['status' => 'approved'], [
+            AuditLogger::record('reimbursement.paid', $locked, ['status' => 'approved'], [
                 'status' => 'paid',
-                'amount' => $claim->effectiveAmount(),
-                'payout_method' => $claim->payout_method,
-            ], null, $actor);
+                'amount' => $locked->effectiveAmount(),
+                'payout_method' => $locked->payout_method,
+                'paid_at' => $paidAt->toDateString(),
+                'payment_reference' => $locked->payment_reference,
+            ], $paymentNote, $actor);
 
-            return $claim->refresh();
+            return $locked->refresh();
         });
     }
 

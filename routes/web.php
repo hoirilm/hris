@@ -95,6 +95,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/', [ReimbursementController::class, 'index'])->name('index');
         Route::get('/export', [ReimbursementController::class, 'export'])->middleware('throttle:10,1')->name('export');
         Route::post('/', [ReimbursementController::class, 'store'])->name('store');
+        Route::post('/bulk-keputusan', [ReimbursementController::class, 'bulkDecide'])->name('bulk-decide');
+        Route::post('/bulk-bayar', [ReimbursementController::class, 'bulkPay'])->name('bulk-pay');
         Route::post('/kategori', [ReimbursementController::class, 'storeCategory'])->name('category.store');
         Route::put('/kategori/{category}', [ReimbursementController::class, 'updateCategory'])->name('category.update');
         Route::post('/{reimbursement}/keputusan', [ReimbursementController::class, 'decide'])->name('decide');

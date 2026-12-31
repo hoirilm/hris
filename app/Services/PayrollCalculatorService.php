@@ -338,6 +338,7 @@ class PayrollCalculatorService
 
                     // Approved payroll-settled reimbursements within cut-off date
                     $payrollReimb = Reimbursement::query()
+                        ->with('category:id,name,is_taxable')
                         ->where('employee_id', $employee->id)
                         ->where('status', 'approved')
                         ->where('payout_method', 'payroll')
@@ -346,16 +347,23 @@ class PayrollCalculatorService
 
                     foreach ($payrollReimb as $claim) {
                         $effectiveAmount = $claim->effectiveAmount();
+                        $isTaxable = (bool) ($claim->category?->is_taxable ?? false);
                         $lines[] = [
                             'line_type' => 'earning',
                             'component_code' => 'reimburse',
-                            'label' => "Reimbursement: {$claim->merchant}",
+                            'label' => "Reimbursement: {$claim->merchant}".($isTaxable ? ' (Objek PPh 21)' : ''),
                             'amount' => $effectiveAmount,
-                            'is_taxable' => false,
+                            'is_taxable' => $isTaxable,
                             'reimbursement_id' => $claim->id,
-                            'meta' => ['public_id' => $claim->public_id],
+                            'meta' => [
+                                'public_id' => $claim->public_id,
+                                'category_taxable' => $isTaxable,
+                            ],
                         ];
                         $totalEarnings += $effectiveAmount;
+                        if ($isTaxable) {
+                            $taxableEarnings += $effectiveAmount;
+                        }
                     }
 
                     // Late penalty deduction

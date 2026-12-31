@@ -9,6 +9,8 @@ use App\Models\ReimbursementCategory;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\ReimbursementService;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -16,12 +18,22 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReimbursementController extends Controller
 {
+    private const STATUS_LABELS = [
+        'pending_manager' => 'Menunggu Atasan',
+        'pending_finance' => 'Menunggu Finance',
+        'approved' => 'Siap Cair',
+        'paid' => 'Sudah Dibayar',
+        'rejected' => 'Ditolak',
+        'cancelled' => 'Dibatalkan',
+    ];
+
     public function __construct(private readonly ReimbursementService $service) {}
 
     public function index(Request $request): Response
@@ -49,14 +61,18 @@ class ReimbursementController extends Controller
             $activeTab = 'klaim';
         }
 
-        $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+        $tz = (string) config('hris.default_timezone', 'Asia/Jakarta');
+        $today = Carbon::now($tz)->toDateString();
         $categories = ReimbursementCategory::query()
             ->where('company_id', $companyId)
             ->orderBy('name')
             ->get();
 
+        $mySearch = trim((string) $request->query('my_search', ''));
+        $myStatus = (string) $request->query('my_status', '');
         $myUsage = [];
-        $myClaims = [];
+        $myClaims = $this->emptyPaginator();
+
         if ($employee !== null) {
             foreach ($categories->where('is_active', true) as $cat) {
                 $usage = $this->service->usageSummary($employee, $cat, $today);
@@ -70,20 +86,51 @@ class ReimbursementController extends Controller
                 ];
             }
 
-            $myClaims = Reimbursement::query()
-                ->with(['employee.manager:id,full_name', 'category:id,code,name', 'receipt:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'financeApprover:id,name'])
+            $myPaginator = Reimbursement::query()
+                ->with([
+                    'employee.manager:id,full_name',
+                    'category:id,code,name,is_taxable',
+                    'receipt:id,public_id,original_name,mime_type',
+                    'paymentProof:id,public_id,original_name,mime_type',
+                    'managerApprover:id,name',
+                    'financeApprover:id,name',
+                    'paidBy:id,name',
+                ])
                 ->where('employee_id', $employee->id)
+                ->when($myStatus !== '' && array_key_exists($myStatus, self::STATUS_LABELS), fn ($q) => $q->where('status', $myStatus))
+                ->when($mySearch !== '', function (Builder $q) use ($mySearch) {
+                    $like = '%'.mb_strtolower($mySearch).'%';
+                    $q->where(function (Builder $sub) use ($like) {
+                        $sub->whereRaw('LOWER(merchant) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(description) LIKE ?', [$like])
+                            ->orWhereHas('category', fn (Builder $cq) => $cq->whereRaw('LOWER(name) LIKE ?', [$like]));
+                    });
+                })
                 ->orderByDesc('id')
-                ->limit(50)
-                ->get()
-                ->map(fn (Reimbursement $c) => $this->serialize($c))
-                ->all();
+                ->paginate(15, ['*'], 'my_page')
+                ->withQueryString();
+
+            $myLinked = $this->service->linkedPayrollRunLabelsByIds($myPaginator->getCollection()->pluck('id')->all());
+            $myClaims = $this->formatPaginator(
+                $myPaginator,
+                fn (Reimbursement $c) => $this->serialize($c, false, null, null, $today, $myLinked[$c->id] ?? null),
+            );
         }
 
         $pendingQueue = [];
         if ($canApprove) {
             $q = Reimbursement::query()
-                ->with(['employee:id,public_id,nip,full_name,branch_id,manager_id', 'employee.branch:id,code,name', 'employee.manager:id,full_name', 'category:id,code,name,monthly_limit,annual_limit', 'receipt:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'financeApprover:id,name'])
+                ->with([
+                    'employee:id,public_id,nip,full_name,branch_id,manager_id',
+                    'employee.branch:id,code,name',
+                    'employee.manager:id,full_name',
+                    'category:id,code,name,monthly_limit,annual_limit,is_taxable',
+                    'receipt:id,public_id,original_name,mime_type',
+                    'paymentProof:id,public_id,original_name,mime_type',
+                    'managerApprover:id,name',
+                    'financeApprover:id,name',
+                    'paidBy:id,name',
+                ])
                 ->whereIn('status', ['pending_manager', 'pending_finance'])
                 ->orderBy('transaction_date');
 
@@ -115,31 +162,99 @@ class ReimbursementController extends Controller
             })->all();
         }
 
-        $financeRecords = [];
-        $financeStats = ['awaiting_payout' => 0, 'awaiting_amount' => 0, 'paid_month_count' => 0, 'paid_month_amount' => 0];
-        $statusFilter = (string) $request->query('status', '');
+        $financeRecords = $this->emptyPaginator();
+        $financeStats = [
+            'awaiting_payout' => 0,
+            'awaiting_amount' => 0,
+            'awaiting_separate_count' => 0,
+            'awaiting_payroll_count' => 0,
+            'pending_approval_count' => 0,
+            'pending_approval_amount' => 0,
+            'paid_month_count' => 0,
+            'paid_month_amount' => 0,
+            'paid_year_count' => 0,
+            'paid_year_amount' => 0,
+        ];
+
+        $financeFilters = [
+            'status' => (string) $request->query('status', ''),
+            'search' => trim((string) $request->query('search', '')),
+            'category_id' => (string) $request->query('category_id', ''),
+            'payout_method' => (string) $request->query('payout_method', ''),
+            'month' => (string) $request->query('month', ''),
+        ];
 
         if ($isFinance) {
-            $now = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'));
-            $finQ = Reimbursement::query()
-                ->with(['employee:id,public_id,nip,full_name,branch_id,manager_id', 'employee.branch:id,code,name', 'employee.manager:id,full_name', 'category:id,code,name', 'receipt:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'financeApprover:id,name'])
-                ->when($statusFilter !== '' && in_array($statusFilter, ['approved', 'paid', 'rejected', 'pending_manager', 'pending_finance'], true), fn ($q) => $q->where('status', $statusFilter))
-                ->orderByDesc('id')
-                ->limit(100);
+            $now = Carbon::now($tz);
+            $finQuery = Reimbursement::query()
+                ->with([
+                    'employee:id,public_id,nip,full_name,branch_id,manager_id,bank_name,bank_account_holder,bank_account_encrypted',
+                    'employee.branch:id,code,name',
+                    'employee.manager:id,full_name',
+                    'category:id,code,name,is_taxable',
+                    'receipt:id,public_id,original_name,mime_type',
+                    'paymentProof:id,public_id,original_name,mime_type',
+                    'managerApprover:id,name',
+                    'financeApprover:id,name',
+                    'paidBy:id,name',
+                ])
+                ->orderByDesc('id');
 
-            $financeModels = $finQ->get();
-            $finDupMap = $this->detectDuplicates($financeModels);
-            $financeRecords = $financeModels->map(fn (Reimbursement $c) => $this->serialize($c, true, $finDupMap[$c->id] ?? null, null, $today))->all();
+            $this->applyFinanceFilters($finQuery, $financeFilters);
+
+            $finPaginator = $finQuery->paginate(20, ['*'], 'fin_page')->withQueryString();
+            $finModels = $finPaginator->getCollection();
+            $finDupMap = $this->detectDuplicates($finModels);
+            $finLinked = $this->service->linkedPayrollRunLabelsByIds($finModels->pluck('id')->all());
+
+            $financeRecords = $this->formatPaginator(
+                $finPaginator,
+                fn (Reimbursement $c) => $this->serialize($c, true, $finDupMap[$c->id] ?? null, null, $today, $finLinked[$c->id] ?? null, true),
+            );
 
             $awaiting = Reimbursement::query()->where('status', 'approved');
+            $pendingApproval = Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance']);
             $paidMonth = Reimbursement::query()->where('status', 'paid')->whereYear('paid_at', $now->year)->whereMonth('paid_at', $now->month);
+            $paidYear = Reimbursement::query()->where('status', 'paid')->whereYear('paid_at', $now->year);
 
             $financeStats = [
                 'awaiting_payout' => (clone $awaiting)->count(),
                 'awaiting_amount' => (int) (clone $awaiting)->sum(DB::raw('COALESCE(approved_amount, amount)')),
+                'awaiting_separate_count' => (clone $awaiting)->where('payout_method', 'separate')->count(),
+                'awaiting_payroll_count' => (clone $awaiting)->where('payout_method', 'payroll')->count(),
+                'pending_approval_count' => (clone $pendingApproval)->count(),
+                'pending_approval_amount' => (int) (clone $pendingApproval)->sum(DB::raw('COALESCE(approved_amount, amount)')),
                 'paid_month_count' => (clone $paidMonth)->count(),
                 'paid_month_amount' => (int) (clone $paidMonth)->sum(DB::raw('COALESCE(approved_amount, amount)')),
+                'paid_year_count' => (clone $paidYear)->count(),
+                'paid_year_amount' => (int) (clone $paidYear)->sum(DB::raw('COALESCE(approved_amount, amount)')),
             ];
+        }
+
+        $availableMonths = [];
+        if ($isFinance) {
+            $now = Carbon::now($tz);
+            $monthKeys = collect();
+            for ($i = 0; $i < 12; $i++) {
+                $monthKeys->push($now->copy()->startOfMonth()->subMonths($i)->format('Y-m'));
+            }
+            $dbMonths = Reimbursement::query()
+                ->select('transaction_date')
+                ->distinct()
+                ->orderByDesc('transaction_date')
+                ->limit(200)
+                ->pluck('transaction_date')
+                ->map(fn ($d) => Carbon::parse($d)->format('Y-m'));
+            $availableMonths = $monthKeys
+                ->merge($dbMonths)
+                ->unique()
+                ->sortDesc()
+                ->values()
+                ->map(fn (string $ym) => [
+                    'value' => $ym,
+                    'label' => Carbon::createFromFormat('Y-m', $ym)->locale('id')->translatedFormat('F Y'),
+                ])
+                ->all();
         }
 
         return Inertia::render('reimbursement/index', [
@@ -160,10 +275,15 @@ class ReimbursementController extends Controller
             ])->values()->all(),
             'myUsage' => $myUsage,
             'myClaims' => $myClaims,
+            'myFilters' => [
+                'search' => $mySearch,
+                'status' => $myStatus,
+            ],
             'pendingQueue' => $pendingQueue,
             'financeRecords' => $financeRecords,
             'financeStats' => $financeStats,
-            'statusFilter' => $statusFilter,
+            'financeFilters' => $financeFilters,
+            'availableMonths' => $availableMonths,
         ]);
     }
 
@@ -174,15 +294,22 @@ class ReimbursementController extends Controller
         $employee = $user->employee()->first();
         abort_unless($employee !== null, 403, 'Akun Anda belum terhubung dengan profil karyawan.');
 
+        $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+
         $data = $request->validate([
             'category_id' => ['required', 'integer', 'exists:reimbursement_categories,id'],
-            'transaction_date' => ['required', 'date'],
+            'transaction_date' => ['required', 'date', "before_or_equal:{$today}"],
             'merchant' => ['required', 'string', 'max:150'],
             'amount' => ['required', 'integer', 'min:1000', 'max:500000000'],
             'description' => ['required', 'string', 'max:500'],
             'payout_method' => ['nullable', Rule::in(['separate', 'payroll'])],
             'receipt' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'transaction_date.before_or_equal' => 'Tanggal transaksi tidak boleh melebihi hari ini.',
         ]);
+
+        // Employee web submissions default to separate; Finance determines payroll merge during approval.
+        $data['payout_method'] = $data['payout_method'] ?? 'separate';
 
         $this->service->submit($employee, $data, $request->file('receipt'), $user);
 
@@ -193,9 +320,11 @@ class ReimbursementController extends Controller
     {
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject'])],
-            'decision_note' => ['nullable', 'string', 'max:500'],
+            'decision_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
             'payout_method' => ['nullable', Rule::in(['separate', 'payroll'])],
             'approved_amount' => ['nullable', 'integer', 'min:1000', 'max:500000000'],
+        ], [
+            'decision_note.required_if' => 'Alasan penolakan wajib diisi saat menolak klaim.',
         ]);
 
         $updated = $this->service->decide(
@@ -217,15 +346,124 @@ class ReimbursementController extends Controller
         return back()->with('success', $msg);
     }
 
-    public function pay(Request $request, Reimbursement $reimbursement): RedirectResponse
+    public function bulkDecide(Request $request): RedirectResponse
     {
         $data = $request->validate([
+            'public_ids' => ['required', 'array', 'min:1', 'max:50'],
+            'public_ids.*' => ['required', 'uuid'],
+            'decision' => ['required', Rule::in(['approve', 'reject'])],
+            'decision_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
             'payout_method' => ['nullable', Rule::in(['separate', 'payroll'])],
+        ], [
+            'decision_note.required_if' => 'Alasan penolakan wajib diisi saat menolak klaim.',
         ]);
 
-        $this->service->markPaid($reimbursement, $request->user(), $data['payout_method'] ?? null);
+        $claims = Reimbursement::query()->whereIn('public_id', $data['public_ids'])->get();
+        $succeeded = 0;
+        $skipped = 0;
+
+        foreach ($claims as $claim) {
+            try {
+                $this->service->decide(
+                    $claim,
+                    $request->user(),
+                    $data['decision'],
+                    $data['decision_note'] ?? null,
+                    $data['payout_method'] ?? null,
+                );
+                $succeeded++;
+            } catch (\Throwable) {
+                $skipped++;
+            }
+        }
+
+        if ($succeeded === 0) {
+            return back()->with('error', 'Tidak ada klaim yang dapat diproses dari pilihan tersebut.');
+        }
+
+        $verb = $data['decision'] === 'approve' ? 'disetujui' : 'ditolak';
+        $msg = "{$succeeded} klaim berhasil {$verb}.";
+        if ($skipped > 0) {
+            $msg .= " {$skipped} klaim dilewati (bukan wewenang atau sudah diproses).";
+        }
+
+        return back()->with('success', $msg);
+    }
+
+    public function pay(Request $request, Reimbursement $reimbursement): RedirectResponse
+    {
+        $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+
+        $data = $request->validate([
+            'payout_method' => ['nullable', Rule::in(['separate', 'payroll'])],
+            'paid_date' => ['nullable', 'date', "before_or_equal:{$today}"],
+            'payment_reference' => ['nullable', 'string', 'max:100'],
+            'payment_note' => ['nullable', 'string', 'max:500'],
+            'payment_proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'paid_date.before_or_equal' => 'Tanggal transfer tidak boleh melebihi hari ini.',
+        ]);
+
+        $this->service->markPaid(
+            $reimbursement,
+            $request->user(),
+            $data['payout_method'] ?? null,
+            $data['paid_date'] ?? null,
+            $data['payment_reference'] ?? null,
+            $data['payment_note'] ?? null,
+            $request->file('payment_proof'),
+        );
 
         return back()->with('success', 'Klaim ditandai sudah dibayar.');
+    }
+
+    public function bulkPay(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canManageReimbursements(), 403, 'Hanya Finance/Super Admin yang dapat menandai pencairan massal.');
+
+        $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+
+        $data = $request->validate([
+            'public_ids' => ['required', 'array', 'min:1', 'max:50'],
+            'public_ids.*' => ['required', 'uuid'],
+            'paid_date' => ['nullable', 'date', "before_or_equal:{$today}"],
+            'payment_reference' => ['nullable', 'string', 'max:100'],
+            'payment_note' => ['nullable', 'string', 'max:500'],
+        ], [
+            'paid_date.before_or_equal' => 'Tanggal transfer tidak boleh melebihi hari ini.',
+        ]);
+
+        $claims = Reimbursement::query()->whereIn('public_id', $data['public_ids'])->get();
+        $paid = 0;
+        $skipped = 0;
+
+        foreach ($claims as $claim) {
+            try {
+                $this->service->markPaid(
+                    $claim,
+                    $user,
+                    null,
+                    $data['paid_date'] ?? null,
+                    $data['payment_reference'] ?? null,
+                    $data['payment_note'] ?? null,
+                );
+                $paid++;
+            } catch (ValidationException) {
+                $skipped++;
+            }
+        }
+
+        if ($paid === 0) {
+            return back()->with('error', 'Tidak ada klaim yang dapat ditandai dibayar (pastikan berstatus Siap Cair & Transfer Terpisah).');
+        }
+
+        $msg = "{$paid} klaim berhasil ditandai sudah dibayar.";
+        if ($skipped > 0) {
+            $msg .= " {$skipped} klaim dilewati (via payroll atau sudah dibayar).";
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function cancel(Request $request, Reimbursement $reimbursement): RedirectResponse
@@ -240,41 +478,99 @@ class ReimbursementController extends Controller
         $user = $request->user();
         abort_unless($user->canManageReimbursements(), 403);
 
-        $status = (string) $request->query('status', '');
-        $rows = Reimbursement::query()
-            ->with(['employee:id,nip,full_name,branch_id', 'employee.branch:id,name', 'category:id,name'])
-            ->when($status !== '' && in_array($status, ['approved', 'paid', 'rejected', 'pending_manager', 'pending_finance'], true), fn ($q) => $q->where('status', $status))
-            ->orderByDesc('transaction_date')
-            ->get();
+        $format = (string) $request->query('format', 'report');
+        $filters = [
+            'status' => (string) $request->query('status', ''),
+            'search' => trim((string) $request->query('search', '')),
+            'category_id' => (string) $request->query('category_id', ''),
+            'payout_method' => (string) $request->query('payout_method', ''),
+            'month' => (string) $request->query('month', ''),
+        ];
 
-        AuditLogger::record('reimbursement.exported', null, null, ['count' => $rows->count(), 'status' => $status], null, $user);
+        $query = Reimbursement::query()
+            ->with([
+                'employee:id,nip,full_name,branch_id,work_email,bank_name,bank_branch,bank_account_holder,bank_account_encrypted',
+                'employee.branch:id,name',
+                'category:id,name,is_taxable',
+            ])
+            ->orderByDesc('transaction_date');
 
-        return response()->streamDownload(function () use ($rows): void {
+        $this->applyFinanceFilters($query, $filters);
+
+        if ($format === 'bank' && $filters['status'] === '') {
+            $query->where('status', 'approved')->where('payout_method', 'separate');
+        }
+
+        $rows = $query->get();
+
+        // NEVER log plaintext bank account numbers in audit log!
+        AuditLogger::record('reimbursement.exported', null, null, [
+            'format' => $format === 'bank' ? 'bank' : 'report',
+            'count' => $rows->count(),
+            'filters' => array_filter($filters, fn ($v) => $v !== ''),
+        ], null, $user);
+
+        $filename = $format === 'bank'
+            ? 'transfer-reimbursement-'.now()->format('Ymd-His').'.csv'
+            : 'reimbursement-'.now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($rows, $format): void {
             $out = fopen('php://output', 'w');
             if ($out === false) {
                 return;
             }
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Tanggal', 'NIP', 'Karyawan', 'Cabang', 'Kategori', 'Merchant', 'Nominal Diajukan (Rp)', 'Nominal Disetujui (Rp)', 'Metode Pencairan', 'Status', 'Keterangan']);
-            foreach ($rows as $c) {
+
+            if ($format === 'bank') {
                 fputcsv($out, [
-                    $c->transaction_date->toDateString(),
-                    $c->employee?->nip ?? '',
-                    $c->employee?->full_name ?? '',
-                    $c->employee?->branch?->name ?? '',
-                    $c->category?->name ?? '',
-                    $c->merchant,
-                    $c->amount,
-                    $c->effectiveAmount(),
-                    $c->payout_method === 'payroll' ? 'Via Payroll' : 'Transfer Terpisah',
-                    strtoupper($c->status),
-                    $c->description,
+                    'NIP', 'Nama Karyawan', 'Bank', 'Cabang Bank', 'Atas Nama',
+                    'No. Rekening', 'Nominal Transfer (Rp)', 'Merchant', 'Berita / Keterangan', 'Email',
                 ]);
+                foreach ($rows as $c) {
+                    $emp = $c->employee;
+                    fputcsv($out, [
+                        $this->safeCsvCell($emp?->nip ?? ''),
+                        $this->safeCsvCell($emp?->full_name ?? ''),
+                        $this->safeCsvCell($emp?->bank_name ?? ''),
+                        $this->safeCsvCell($emp?->bank_branch ?? ''),
+                        $this->safeCsvCell($emp?->bank_account_holder ?? $emp?->full_name ?? ''),
+                        $this->safeCsvCell($emp?->bank_account_encrypted ?? ''),
+                        $c->effectiveAmount(),
+                        $this->safeCsvCell($c->merchant),
+                        $this->safeCsvCell("Reimb {$c->transaction_date->toDateString()} - {$c->category?->name}"),
+                        $this->safeCsvCell($emp?->work_email ?? ''),
+                    ]);
+                }
+            } else {
+                fputcsv($out, [
+                    'Tanggal', 'NIP', 'Karyawan', 'Cabang', 'Kategori', 'Kena PPh 21',
+                    'Merchant', 'Nominal Diajukan (Rp)', 'Nominal Disetujui (Rp)',
+                    'Metode Pencairan', 'Status', 'Tanggal Bayar', 'Ref. Transfer', 'Keterangan',
+                ]);
+                foreach ($rows as $c) {
+                    fputcsv($out, [
+                        $c->transaction_date->toDateString(),
+                        $this->safeCsvCell($c->employee?->nip ?? ''),
+                        $this->safeCsvCell($c->employee?->full_name ?? ''),
+                        $this->safeCsvCell($c->employee?->branch?->name ?? ''),
+                        $this->safeCsvCell($c->category?->name ?? ''),
+                        $c->category?->is_taxable ? 'Ya' : 'Tidak',
+                        $this->safeCsvCell($c->merchant),
+                        $c->amount,
+                        $c->effectiveAmount(),
+                        $c->payout_method === 'payroll' ? 'Via Payroll' : 'Transfer Terpisah',
+                        self::STATUS_LABELS[$c->status] ?? $c->status,
+                        $c->paid_at?->toDateString() ?? '',
+                        $this->safeCsvCell($c->payment_reference ?? ''),
+                        $this->safeCsvCell($c->description),
+                    ]);
+                }
             }
             fclose($out);
-        }, 'reimbursement-'.now()->format('Ymd-His').'.csv', [
+        }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
         ]);
     }
 
@@ -302,7 +598,7 @@ class ReimbursementController extends Controller
             'is_active' => true,
         ]);
 
-        AuditLogger::record('reimbursement.category_created', $cat, null, $cat->only(['code', 'name', 'monthly_limit', 'annual_limit']), null, $user);
+        AuditLogger::record('reimbursement.category_created', $cat, null, $cat->only(['code', 'name', 'monthly_limit', 'annual_limit', 'is_taxable']), null, $user);
 
         return back()->with('success', "Kategori {$cat->name} ditambahkan.");
     }
@@ -337,14 +633,50 @@ class ReimbursementController extends Controller
     }
 
     /**
+     * @param  Builder<Reimbursement>  $query
+     * @param  array{status: string, search: string, category_id: string, payout_method: string, month: string}  $filters
+     */
+    private function applyFinanceFilters(Builder $query, array $filters): void
+    {
+        if ($filters['status'] !== '' && array_key_exists($filters['status'], self::STATUS_LABELS)) {
+            $query->where('status', $filters['status']);
+        }
+
+        if ($filters['category_id'] !== '' && ctype_digit($filters['category_id'])) {
+            $query->where('category_id', (int) $filters['category_id']);
+        }
+
+        if (in_array($filters['payout_method'], ['separate', 'payroll'], true)) {
+            $query->where('payout_method', $filters['payout_method']);
+        }
+
+        if (preg_match('/^\d{4}-\d{2}$/', $filters['month']) === 1) {
+            [$year, $month] = explode('-', $filters['month']);
+            $query->whereYear('transaction_date', (int) $year)->whereMonth('transaction_date', (int) $month);
+        }
+
+        if ($filters['search'] !== '') {
+            $like = '%'.mb_strtolower($filters['search']).'%';
+            $query->where(function (Builder $sub) use ($like) {
+                $sub->whereRaw('LOWER(merchant) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(description) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(payment_reference, \'\')) LIKE ?', [$like])
+                    ->orWhereHas('employee', fn (Builder $eq) => $eq
+                        ->whereRaw('LOWER(full_name) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(nip) LIKE ?', [$like]));
+            });
+        }
+    }
+
+    /**
      * Batch-detect possible duplicate claims for the same employee:
-     * - same transaction_date + same amount, OR
+     * - same transaction_date + same amount + (same merchant OR same category), OR
      * - same merchant (case-insensitive) + same amount within 7 days.
      *
      * @param  Collection<int, Reimbursement>  $claims
      * @return array<int, string>
      */
-    private function detectDuplicates($claims): array
+    private function detectDuplicates(Collection $claims): array
     {
         if ($claims->isEmpty()) {
             return [];
@@ -361,7 +693,7 @@ class ReimbursementController extends Controller
                 Carbon::parse($minDate)->subDays(7)->toDateString(),
                 Carbon::parse($maxDate)->addDays(7)->toDateString(),
             ])
-            ->get(['id', 'employee_id', 'transaction_date', 'merchant', 'amount', 'status']);
+            ->get(['id', 'employee_id', 'category_id', 'transaction_date', 'merchant', 'amount', 'status']);
 
         $flags = [];
         foreach ($claims as $claim) {
@@ -378,9 +710,10 @@ class ReimbursementController extends Controller
 
                 $sameDate = $other->transaction_date->toDateString() === $claimDate->toDateString();
                 $sameMerchant = mb_strtolower(trim($other->merchant)) === $merchantKey;
+                $sameCategory = (int) $other->category_id === (int) $claim->category_id;
                 $dayDiff = abs($other->transaction_date->diffInDays($claimDate, false));
 
-                if ($sameDate) {
+                if ($sameDate && ($sameMerchant || $sameCategory)) {
                     $flags[$claim->id] = 'Nominal & tanggal sama dengan klaim lain';
                     break;
                 }
@@ -404,13 +737,26 @@ class ReimbursementController extends Controller
         ?string $duplicateHint = null,
         ?array $quotaUsage = null,
         ?string $today = null,
+        ?string $linkedPayrollRun = null,
+        bool $includeBankPreview = false,
     ): array {
         $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
+        $receiptMime = $c->receipt?->mime_type;
+        $canInlineReceipt = $receiptMime !== null && (str_starts_with($receiptMime, 'image/') || $receiptMime === 'application/pdf');
         $receiptUrl = $c->receipt !== null
             ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $c->receipt->public_id])
             : null;
-        $receiptInlineUrl = $c->receipt !== null && str_starts_with((string) $c->receipt->mime_type, 'image/')
+        $receiptInlineUrl = $c->receipt !== null && $canInlineReceipt
             ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $c->receipt->public_id, 'inline' => 1])
+            : null;
+
+        $proofMime = $c->paymentProof?->mime_type;
+        $canInlineProof = $proofMime !== null && (str_starts_with($proofMime, 'image/') || $proofMime === 'application/pdf');
+        $proofUrl = $c->paymentProof !== null
+            ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $c->paymentProof->public_id])
+            : null;
+        $proofInlineUrl = $c->paymentProof !== null && $canInlineProof
+            ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $c->paymentProof->public_id, 'inline' => 1])
             : null;
 
         $refDate = $today !== null ? Carbon::parse($today) : Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'));
@@ -420,6 +766,7 @@ class ReimbursementController extends Controller
             'public_id' => $c->public_id,
             'category_name' => $c->category?->name,
             'category_code' => $c->category?->code,
+            'is_taxable' => (bool) ($c->category?->is_taxable ?? false),
             'transaction_date' => $c->transaction_date->toDateString(),
             'merchant' => $c->merchant,
             'amount' => $c->amount,
@@ -428,9 +775,18 @@ class ReimbursementController extends Controller
             'description' => $c->description,
             'status' => $c->status,
             'payout_method' => $c->payout_method,
+            'linked_payroll_run' => $linkedPayrollRun,
             'receipt_name' => $c->receipt?->original_name,
+            'receipt_mime' => $receiptMime,
             'receipt_url' => $receiptUrl,
             'receipt_inline_url' => $receiptInlineUrl,
+            'payment_reference' => $c->payment_reference,
+            'payment_note' => $c->payment_note,
+            'paid_by_name' => $c->paidBy?->name,
+            'payment_proof_name' => $c->paymentProof?->original_name,
+            'payment_proof_mime' => $proofMime,
+            'payment_proof_url' => $proofUrl,
+            'payment_proof_inline_url' => $proofInlineUrl,
             'manager_approver_name' => $c->managerApprover?->name,
             'expected_manager_name' => $c->employee?->manager?->full_name,
             'finance_approver_name' => $c->financeApprover?->name,
@@ -444,15 +800,72 @@ class ReimbursementController extends Controller
         ];
 
         if ($includeEmployee && $c->employee !== null) {
-            $payload['employee'] = [
+            $empData = [
                 'public_id' => $c->employee->public_id,
                 'nip' => $c->employee->nip,
                 'full_name' => $c->employee->full_name,
                 'branch_code' => $c->employee->branch?->code,
                 'branch_name' => $c->employee->branch?->name,
             ];
+
+            if ($includeBankPreview) {
+                $rawAcc = (string) ($c->employee->bank_account_encrypted ?? '');
+                $empData['bank_name'] = $c->employee->bank_name;
+                $empData['bank_account_holder'] = $c->employee->bank_account_holder;
+                $empData['bank_account_masked'] = $rawAcc !== ''
+                    ? '•••• '.mb_substr(preg_replace('/\s+/', '', $rawAcc) ?? $rawAcc, -4)
+                    : null;
+            }
+
+            $payload['employee'] = $empData;
         }
 
         return $payload;
+    }
+
+    /**
+     * @return array{data: array<int, mixed>, current_page: int, last_page: int, total: int, per_page: int, from: int|null, to: int|null}
+     */
+    private function emptyPaginator(): array
+    {
+        return [
+            'data' => [],
+            'current_page' => 1,
+            'last_page' => 1,
+            'total' => 0,
+            'per_page' => 20,
+            'from' => null,
+            'to' => null,
+        ];
+    }
+
+    /**
+     * @param  LengthAwarePaginator<int, Reimbursement>  $paginator
+     * @param  callable(Reimbursement): array<string, mixed>  $mapper
+     * @return array{data: array<int, array<string, mixed>>, current_page: int, last_page: int, total: int, per_page: int, from: int|null, to: int|null}
+     */
+    private function formatPaginator(LengthAwarePaginator $paginator, callable $mapper): array
+    {
+        return [
+            'data' => $paginator->getCollection()->map($mapper)->values()->all(),
+            'current_page' => $paginator->currentPage(),
+            'last_page' => $paginator->lastPage(),
+            'total' => $paginator->total(),
+            'per_page' => $paginator->perPage(),
+            'from' => $paginator->firstItem(),
+            'to' => $paginator->lastItem(),
+        ];
+    }
+
+    /**
+     * Neutralize CSV formula injection in Excel/Sheets (leading =, +, -, @, tab, CR).
+     */
+    private function safeCsvCell(string $value): string
+    {
+        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 }

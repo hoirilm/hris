@@ -95,14 +95,18 @@ class ReimbursementController extends Controller
             return response()->json(['message' => 'Akun belum terhubung dengan profil karyawan.'], 403);
         }
 
+        $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+
         $data = $request->validate([
             'category_id' => ['required', 'integer', 'exists:reimbursement_categories,id'],
-            'transaction_date' => ['required', 'date'],
+            'transaction_date' => ['required', 'date', "before_or_equal:{$today}"],
             'merchant' => ['required', 'string', 'max:150'],
             'amount' => ['required', 'integer', 'min:1000', 'max:500000000'],
             'description' => ['required', 'string', 'max:500'],
             'payout_method' => ['nullable', Rule::in(['separate', 'payroll'])],
             'receipt' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'transaction_date.before_or_equal' => 'Tanggal transaksi tidak boleh melebihi hari ini.',
         ]);
 
         $claim = $this->service->submit($employee, $data, $request->file('receipt'), $user);

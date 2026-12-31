@@ -45,6 +45,8 @@ class EmployeeController extends Controller
         $branchFilter = $request->query('branch_id');
         $statusFilter = $canManage ? $request->query('status') : null;
         $deptFilter = $request->query('department_id');
+        $expiringFilter = $canManage && $request->query('expiring') === '60';
+        $missingPinFilter = $canManage && $request->boolean('missing_pin');
         $sort = (string) $request->query('sort', 'nip');
         $dir = strtolower((string) $request->query('dir', 'asc')) === 'desc' ? 'desc' : 'asc';
 
@@ -57,6 +59,14 @@ class EmployeeController extends Controller
 
         $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, $canManage)
             ->when(! $canManage, fn ($q) => $q->where('is_active', true))
+            ->when($expiringFilter, function ($q): void {
+                $today = now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+                $end = now((string) config('hris.default_timezone', 'Asia/Jakarta'))->addDays(60)->toDateString();
+                $q->where('is_active', true)
+                    ->whereNotNull('contract_end_date')
+                    ->whereBetween('contract_end_date', [$today, $end]);
+            })
+            ->when($missingPinFilter, fn ($q) => $q->where('is_active', true)->whereNull('fingerprint_pin'))
             ->orderBy($sort, $dir);
 
         $employees = $query->paginate(15)->withQueryString()->through(fn (Employee $emp) => [
@@ -83,6 +93,8 @@ class EmployeeController extends Controller
                 'branch_id' => $branchFilter ? (string) $branchFilter : '',
                 'department_id' => $deptFilter ? (string) $deptFilter : '',
                 'status' => $statusFilter ? (string) $statusFilter : '',
+                'expiring' => $expiringFilter ? '60' : '',
+                'missing_pin' => $missingPinFilter ? '1' : '',
                 'sort' => $sort,
                 'dir' => $dir,
             ],

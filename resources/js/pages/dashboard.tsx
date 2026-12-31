@@ -39,6 +39,7 @@ import {
 } from '@/lib/format';
 
 type Props = {
+    todayLabel: string;
     myToday: {
         status: string;
         work_mode: string;
@@ -52,6 +53,8 @@ type Props = {
         month_late: number;
         month_wfa: number;
         my_pending_count: number;
+        my_pending_href: string;
+        my_pending_breakdown: string[];
         latest_payslip: {
             public_id: string;
             period_key: string | null;
@@ -75,6 +78,12 @@ type Props = {
     } | null;
     managerSummary: {
         pending_approvals: number;
+        breakdown: Array<{
+            key: string;
+            label: string;
+            count: number;
+            href: string;
+        }>;
         present_today: number | null;
         review_today: number | null;
         primary_href: string;
@@ -123,8 +132,13 @@ type Props = {
         loans_remaining_total: number;
     } | null;
     statutoryCaps: {
+        effective_year: number;
         bpjs_kes_cap: number | null;
+        bpjs_kes_company_rate: number;
+        bpjs_kes_employee_rate: number;
         bpjs_jp_cap: number | null;
+        bpjs_jp_company_rate: number;
+        bpjs_jp_employee_rate: number;
         bpjs_jp_ref: string | null;
     } | null;
     recentLogs: Array<{
@@ -168,16 +182,54 @@ const requestStatusVariant = (
     return 'outline';
 };
 
-function todayLabelId(): string {
-    return new Intl.DateTimeFormat('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-    }).format(new Date());
+const payrollRunStatusLabel: Record<string, string> = {
+    draft: 'Draft',
+    review: 'Menunggu Approval',
+    finalized: 'Terkunci (Final)',
+    paid: 'Dibayar',
+};
+
+const auditActionLabel: Record<string, string> = {
+    'payroll.generated': 'Payroll dihitung',
+    'payroll.submitted_for_review': 'Payroll diajukan approval',
+    'payroll.review_rejected': 'Review payroll dikembalikan',
+    'payroll.finalized': 'Payroll disetujui & dikunci',
+    'payroll.paid': 'Payroll ditandai dibayar',
+    'payroll.reopened': 'Payroll dibuka kembali',
+    'payroll.draft_deleted': 'Draft payroll dihapus',
+    'payroll.adjustment_added': 'Penyesuaian payroll ditambah',
+    'payroll.adjustment_removed': 'Penyesuaian payroll dihapus',
+    'payroll.bulk_bonus_applied': 'Bonus massal diterapkan',
+    'payroll.bank_exported': 'CSV transfer bank diekspor',
+    'payroll.statutory_exported': 'Rekap pajak/BPJS diekspor',
+    'payroll.settings_updated': 'Pengaturan payroll diubah',
+    'payroll.branch_settings_updated': 'Override payroll cabang diubah',
+    'payroll.branch_settings_reset': 'Override payroll cabang direset',
+    'payroll.statutory_rate_updated': 'Tarif regulasi diperbarui',
+    'loan.requested': 'Kasbon diajukan',
+    'loan.approved': 'Kasbon disetujui',
+    'loan.rejected': 'Kasbon ditolak',
+    'loan.cancelled': 'Kasbon dibatalkan',
+    'loan.installment_skipped': 'Cicilan kasbon ditunda',
+    'loan.early_payoff': 'Pelunasan dini kasbon dicatat',
+    'employee.created': 'Karyawan baru ditambahkan',
+    'employee.updated': 'Data karyawan diperbarui',
+    'employee.deleted': 'Data karyawan dihapus',
+    'employee.exported': 'Data karyawan diekspor',
+    'employee.payroll_info_updated': 'Info pajak/BPJS diubah',
+    'employee.salary_updated': 'Kompensasi karyawan diubah',
+    'user.avatar_updated': 'Foto profil diperbarui',
+};
+
+function formatPct(decimal: number): string {
+    return `${(decimal * 100)
+        .toFixed(2)
+        .replace(/\.?0+$/, '')
+        .replace('.', ',')}%`;
 }
 
 export default function Dashboard({
+    todayLabel,
     myToday,
     ess,
     managerSummary,
@@ -263,7 +315,7 @@ export default function Dashboard({
                       hrAnalytics.stats.expiring_contracts > 0
                           ? 'Perlu tinjauan perpanjangan segera'
                           : 'Semua kontrak aman saat ini',
-                  href: '/karyawan?status=pkwt',
+                  href: '/karyawan?expiring=60',
                   icon: AlertTriangle,
                   tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
               },
@@ -274,7 +326,7 @@ export default function Dashboard({
                       hrAnalytics.stats.missing_pin > 0
                           ? 'Lengkapi untuk impor CSV fingerprint'
                           : 'Semua karyawan siap fingerprint',
-                  href: '/karyawan',
+                  href: '/karyawan?missing_pin=1',
                   icon: Fingerprint,
                   tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
               },
@@ -286,10 +338,10 @@ export default function Dashboard({
               {
                   label: 'Payroll Run Terakhir',
                   value: financeAnalytics.latest_run
-                      ? financeAnalytics.latest_run.period_key
+                      ? financeAnalytics.latest_run.label
                       : 'Belum ada',
                   sub: financeAnalytics.latest_run
-                      ? `${financeAnalytics.latest_run.status.toUpperCase()} · ${formatRupiah(financeAnalytics.latest_run.total_thp)}`
+                      ? `${payrollRunStatusLabel[financeAnalytics.latest_run.status] ?? financeAnalytics.latest_run.status} · ${formatRupiah(financeAnalytics.latest_run.total_thp)}`
                       : 'Buat payroll run pertama Anda',
                   href: financeAnalytics.latest_run
                       ? `/payroll?tab=proses&run=${financeAnalytics.latest_run.public_id}`
@@ -367,7 +419,7 @@ export default function Dashboard({
                             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-background/80 px-2.5 py-1 font-medium text-foreground shadow-xs ring-1 ring-border/70">
                                     <Calendar className="size-3.5 text-primary" />
-                                    {todayLabelId()}
+                                    {todayLabel}
                                 </span>
                                 {auth.user.roles?.map((r) => (
                                     <Badge
@@ -388,15 +440,11 @@ export default function Dashboard({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5">
-                            {hasEmployee && (
+                            {financeAnalytics && (
                                 <Button asChild size="default">
-                                    <Link href="/kehadiran">
-                                        <Clock className="size-4" />
-                                        {!myToday
-                                            ? 'Clock-In Sekarang'
-                                            : !myToday.clock_out_at
-                                              ? 'Clock-Out Sekarang'
-                                              : 'Buka Kehadiran'}
+                                    <Link href="/payroll?tab=proses">
+                                        <Calculator className="size-4" />
+                                        Proses Payroll
                                     </Link>
                                 </Button>
                             )}
@@ -404,8 +452,14 @@ export default function Dashboard({
                                 <Button
                                     asChild
                                     size="default"
-                                    variant="outline"
-                                    className="bg-card/90"
+                                    variant={
+                                        financeAnalytics ? 'outline' : 'default'
+                                    }
+                                    className={
+                                        financeAnalytics
+                                            ? 'bg-card/90'
+                                            : undefined
+                                    }
                                 >
                                     <Link href="/karyawan/tambah">
                                         <UserPlus className="size-4" />
@@ -413,6 +467,16 @@ export default function Dashboard({
                                     </Link>
                                 </Button>
                             )}
+                            {hasEmployee &&
+                                !financeAnalytics &&
+                                !auth.user.permissions?.manage_employees && (
+                                    <Button asChild size="default">
+                                        <Link href="/kehadiran?tab=cuti">
+                                            <CalendarDays className="size-4" />
+                                            Ajukan Cuti
+                                        </Link>
+                                    </Button>
+                                )}
                         </div>
                     </div>
                 </section>
@@ -535,7 +599,7 @@ export default function Dashboard({
                                             </div>
                                         </div>
 
-                                        <div className="flex flex-wrap items-center gap-2">
+                                        <div className="flex flex-wrap items-center gap-1.5">
                                             {managerSummary.present_today !==
                                                 null && (
                                                 <Badge variant="success">
@@ -545,19 +609,34 @@ export default function Dashboard({
                                                     hadir
                                                 </Badge>
                                             )}
-                                            <Badge
-                                                variant={
-                                                    managerSummary.pending_approvals >
-                                                    0
-                                                        ? 'warning'
-                                                        : 'secondary'
-                                                }
-                                            >
-                                                {
-                                                    managerSummary.pending_approvals
-                                                }{' '}
-                                                menunggu approval
-                                            </Badge>
+                                            {managerSummary.breakdown.length >
+                                            0 ? (
+                                                managerSummary.breakdown.map(
+                                                    (b) => (
+                                                        <Link
+                                                            key={b.key}
+                                                            href={b.href}
+                                                        >
+                                                            <Badge
+                                                                variant={
+                                                                    b.key ===
+                                                                    'payroll'
+                                                                        ? 'info'
+                                                                        : 'warning'
+                                                                }
+                                                                className="cursor-pointer hover:opacity-85"
+                                                            >
+                                                                {b.count}{' '}
+                                                                {b.label}
+                                                            </Badge>
+                                                        </Link>
+                                                    ),
+                                                )
+                                            ) : (
+                                                <Badge variant="secondary">
+                                                    Semua beres
+                                                </Badge>
+                                            )}
                                             {(managerSummary.review_today ??
                                                 0) > 0 && (
                                                 <Badge variant="destructive">
@@ -659,6 +738,26 @@ export default function Dashboard({
                                             Klaim
                                         </Link>
                                     </Button>
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-full px-2.5 text-xs"
+                                    >
+                                        <Link href="/payroll?tab=kasbon">
+                                            Kasbon
+                                        </Link>
+                                    </Button>
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-full px-2.5 text-xs"
+                                    >
+                                        <Link href="/payroll?tab=slip">
+                                            Slip Gaji
+                                        </Link>
+                                    </Button>
                                 </div>
                             )}
                         </div>
@@ -719,7 +818,7 @@ export default function Dashboard({
                             </Link>
 
                             <Link
-                                href="/kehadiran?tab=cuti"
+                                href={ess.my_pending_href}
                                 className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
@@ -736,8 +835,10 @@ export default function Dashboard({
                                             {ess.my_pending_count}
                                         </div>
                                         <p className="text-xs text-muted-foreground">
-                                            {ess.my_pending_count > 0
-                                                ? 'Menunggu persetujuan'
+                                            {ess.my_pending_breakdown.length > 0
+                                                ? ess.my_pending_breakdown.join(
+                                                      ' · ',
+                                                  )
                                                 : 'Tidak ada pengajuan tertunda'}
                                         </p>
                                     </CardContent>
@@ -922,7 +1023,7 @@ export default function Dashboard({
                                                             <Icon className="size-4" />
                                                         </span>
                                                     </div>
-                                                    <div className="truncate text-3xl font-semibold tracking-tight tabular-nums">
+                                                    <div className="truncate text-xl font-semibold tracking-tight">
                                                         {item.value}
                                                     </div>
                                                     <p className="text-xs text-muted-foreground">
@@ -994,7 +1095,8 @@ export default function Dashboard({
                                                 <span className="flex size-8 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
                                                     <ShieldCheck className="size-4" />
                                                 </span>
-                                                Parameter Regulasi Aktif (2026)
+                                                Parameter Regulasi Aktif (
+                                                {statutoryCaps.effective_year})
                                             </CardTitle>
                                             <CardDescription>
                                                 Tarif dinamis di database
@@ -1012,14 +1114,21 @@ export default function Dashboard({
                                                     )}
                                                 </div>
                                                 <div className="mt-0.5 text-xs text-muted-foreground">
-                                                    4% perusahaan · 1% karyawan
+                                                    {formatPct(
+                                                        statutoryCaps.bpjs_kes_company_rate,
+                                                    )}{' '}
+                                                    perusahaan ·{' '}
+                                                    {formatPct(
+                                                        statutoryCaps.bpjs_kes_employee_rate,
+                                                    )}{' '}
+                                                    karyawan
                                                 </div>
                                             </div>
                                             <div className="rounded-xl border border-sky-200/70 bg-sky-50/50 p-3.5 dark:border-sky-500/25 dark:bg-sky-500/10">
                                                 <div className="text-xs font-medium text-sky-800 dark:text-sky-300">
                                                     Plafon BPJS JP (
                                                     {statutoryCaps.bpjs_jp_ref ??
-                                                        '2026'}
+                                                        statutoryCaps.effective_year}
                                                     )
                                                 </div>
                                                 <div className="mt-1 text-xl font-semibold tabular-nums">
@@ -1028,7 +1137,14 @@ export default function Dashboard({
                                                     )}
                                                 </div>
                                                 <div className="mt-0.5 text-xs text-muted-foreground">
-                                                    2% perusahaan · 1% karyawan
+                                                    {formatPct(
+                                                        statutoryCaps.bpjs_jp_company_rate,
+                                                    )}{' '}
+                                                    perusahaan ·{' '}
+                                                    {formatPct(
+                                                        statutoryCaps.bpjs_jp_employee_rate,
+                                                    )}{' '}
+                                                    karyawan
                                                 </div>
                                             </div>
                                         </CardContent>
@@ -1068,17 +1184,20 @@ export default function Dashboard({
                                                     <div className="divide-y divide-border/70">
                                                         {recentLogs.map(
                                                             (log) => (
-                                                                <div
+                                                                <Link
                                                                     key={log.id}
-                                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                                                    href={`/pengaturan/audit-log?q=${encodeURIComponent(log.action)}`}
+                                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
                                                                 >
                                                                     <div className="flex min-w-0 items-center gap-2.5">
                                                                         <span className="size-2 shrink-0 rounded-full bg-primary/70" />
                                                                         <div className="min-w-0">
                                                                             <div className="truncate font-medium">
-                                                                                {
-                                                                                    log.action
-                                                                                }
+                                                                                {auditActionLabel[
+                                                                                    log
+                                                                                        .action
+                                                                                ] ??
+                                                                                    log.action}
                                                                             </div>
                                                                             <div className="text-xs text-muted-foreground">
                                                                                 {
@@ -1095,7 +1214,7 @@ export default function Dashboard({
                                                                             log.created_at,
                                                                         )}
                                                                     </span>
-                                                                </div>
+                                                                </Link>
                                                             ),
                                                         )}
                                                     </div>

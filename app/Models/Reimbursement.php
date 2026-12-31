@@ -25,6 +25,10 @@ use Illuminate\Support\Str;
  * @property int|null $finance_approver_id
  * @property string|null $decision_note
  * @property Carbon|null $paid_at
+ * @property string|null $payment_reference
+ * @property string|null $payment_note
+ * @property int|null $payment_proof_id
+ * @property int|null $paid_by_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -33,6 +37,7 @@ use Illuminate\Support\Str;
     'merchant', 'amount', 'approved_amount', 'description', 'receipt_id',
     'status', 'payout_method', 'manager_approver_id',
     'finance_approver_id', 'decision_note', 'paid_at',
+    'payment_reference', 'payment_note', 'payment_proof_id', 'paid_by_id',
 ])]
 class Reimbursement extends Model
 {
@@ -95,5 +100,17 @@ class Reimbursement extends Model
     public function financeApprover(): BelongsTo
     {
         return $this->belongsTo(User::class, 'finance_approver_id');
+    }
+
+    /** @return BelongsTo<Attachment, $this> */
+    public function paymentProof(): BelongsTo
+    {
+        return $this->belongsTo(Attachment::class, 'payment_proof_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function paidBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'paid_by_id');
     }
 }

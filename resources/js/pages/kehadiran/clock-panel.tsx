@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AttendanceHeatmap } from '@/components/attendance-heatmap';
+import { AttendanceMiniMap } from '@/components/attendance-mini-map';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -453,7 +454,11 @@ export function ClockPanel({
                                             <span
                                                 className={`ml-1 font-medium ${outOfRadius ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}
                                             >
-                                                · {distanceM} m dari kantor
+                                                ·{' '}
+                                                {distanceM.toLocaleString(
+                                                    'id-ID',
+                                                )}{' '}
+                                                m dari kantor
                                             </span>
                                         )}
                                     </div>
@@ -464,6 +469,26 @@ export function ClockPanel({
                                             : 'Opsional untuk WFA — lokasi tetap dicatat jika diaktifkan.'}
                                     </p>
                                 )}
+                                <AttendanceMiniMap
+                                    office={
+                                        branch &&
+                                        branch.latitude !== null &&
+                                        branch.longitude !== null
+                                            ? {
+                                                  name: branch.name,
+                                                  code: branch.code,
+                                                  lat: branch.latitude,
+                                                  lng: branch.longitude,
+                                                  radiusMeters:
+                                                      branch.geofence_radius_m,
+                                              }
+                                            : null
+                                    }
+                                    userCoords={coords}
+                                    outOfRadius={outOfRadius}
+                                    distanceMeters={distanceM}
+                                    workMode={form.data.work_mode}
+                                />
                                 {outOfRadius && (
                                     <p className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
                                         <AlertTriangle className="size-3.5 shrink-0" />

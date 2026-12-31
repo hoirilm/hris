@@ -165,6 +165,22 @@
     }
 }
 
+/* Leaflet mini-map dark mode support using free OpenStreetMap tiles (no API key required) */
+.dark .hris-mini-map .leaflet-tile-pane {
+    filter: invert(100%) hue-rotate(180deg) brightness(0.92) contrast(0.9);
+}
+
+.dark .hris-mini-map .leaflet-control-zoom a {
+    background-color: #1f2937;
+    color: #e5e7eb;
+    border-color: #374151;
+}
+
+.dark .hris-mini-map .leaflet-control-zoom a:hover {
+    background-color: #374151;
+    color: #ffffff;
+}
+
 @page {
     size: A4 portrait;
     margin: 14mm 15mm;

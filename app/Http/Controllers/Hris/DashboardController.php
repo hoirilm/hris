@@ -19,6 +19,7 @@ use App\Models\PayrollRun;
 use App\Models\Reimbursement;
 use App\Models\StatutoryRate;
 use App\Services\LeaveService;
+use App\Services\PayrollCalculatorService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,7 @@ class DashboardController extends Controller
 {
     public function __construct(
         private readonly LeaveService $leaveService,
+        private readonly PayrollCalculatorService $payrollCalculator,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -37,16 +39,20 @@ class DashboardController extends Controller
         $user->loadMissing(['roles:id,slug,name', 'branchScopes:id,code,name', 'employee.branch:id,code,name,timezone']);
 
         $defaultTz = (string) config('hris.default_timezone', 'Asia/Jakarta');
+        $employee = $user->employee;
+        $displayTz = $employee?->branch?->timezone ?? $defaultTz;
+        $nowDisplay = Carbon::now($displayTz)->locale('id');
         $today = Carbon::now($defaultTz)->toDateString();
         $canHr = $user->canManageEmployees();
         $canFinance = $user->canViewCompensation();
         $canAudit = $user->canViewAuditLogs();
+        $companyIdForPolicy = (int) ($employee?->company_id ?? Company::query()->value('id'));
+        $canApprovePayroll = $this->payrollCalculator->canUserApprovePayroll($user, $companyIdForPolicy);
         $allowedBranchIds = $user->accessibleBranchIds();
 
         // --- Personal ESS summary (for any user linked to an employee profile) ---
         $myToday = null;
         $ess = null;
-        $employee = $user->employee;
 
         if ($employee !== null) {
             $tz = $employee->branch?->timezone ?? $defaultTz;
@@ -106,10 +112,15 @@ class DashboardController extends Controller
                 ->count();
 
             $latestSlip = PayrollItem::query()
+                ->select('payroll_items.*')
+                ->join('payroll_runs', 'payroll_runs.id', '=', 'payroll_items.payroll_run_id')
                 ->with('payrollRun:id,public_id,period_key,label,pay_date,status')
-                ->where('employee_id', $employee->id)
-                ->whereHas('payrollRun', fn ($q) => $q->whereIn('status', ['finalized', 'paid']))
-                ->orderByDesc('id')
+                ->where('payroll_items.employee_id', $employee->id)
+                ->whereIn('payroll_runs.status', ['finalized', 'paid'])
+                ->orderByDesc('payroll_runs.pay_date')
+                ->orderByDesc('payroll_runs.period_key')
+                ->orderByRaw("CASE WHEN payroll_runs.run_type = 'regular' THEN 0 ELSE 1 END")
+                ->orderByDesc('payroll_items.id')
                 ->first();
 
             // Recent personal requests merged & sorted by newest created_at/id
@@ -209,12 +220,27 @@ class DashboardController extends Controller
                 ])
                 ->all();
 
+            $pendingPrimaryHref = $pendingLeaves > 0
+                ? '/kehadiran?tab=cuti'
+                : ($pendingOvertimes > 0
+                    ? '/kehadiran?tab=lembur'
+                    : ($pendingReimb > 0
+                        ? '/reimbursement?tab=klaim'
+                        : ($pendingLoans > 0 ? '/payroll?tab=kasbon' : '/kehadiran?tab=cuti')));
+
             $ess = [
                 'annual_leave_remaining' => $annualRemaining,
                 'month_attended' => (int) ($monthRecs?->attended ?? 0),
                 'month_late' => (int) ($monthRecs?->late ?? 0),
                 'month_wfa' => (int) ($monthRecs?->wfa ?? 0),
                 'my_pending_count' => $pendingLeaves + $pendingOvertimes + $pendingReimb + $pendingLoans,
+                'my_pending_href' => $pendingPrimaryHref,
+                'my_pending_breakdown' => array_values(array_filter([
+                    $pendingLeaves > 0 ? "{$pendingLeaves} cuti" : null,
+                    $pendingOvertimes > 0 ? "{$pendingOvertimes} lembur" : null,
+                    $pendingReimb > 0 ? "{$pendingReimb} klaim" : null,
+                    $pendingLoans > 0 ? "{$pendingLoans} kasbon" : null,
+                ])),
                 'latest_payslip' => $latestSlip !== null ? [
                     'public_id' => $latestSlip->public_id,
                     'period_key' => $latestSlip->payrollRun?->period_key,
@@ -226,9 +252,10 @@ class DashboardController extends Controller
             ];
         }
 
-        // --- Manager / Approver queue summary ---
+        // --- Manager / Approver / Payroll Reviewer queue summary (impacts all non-employee roles!) ---
         $managerSummary = null;
-        if ($user->canApproveTeam() || $user->canManageReimbursements()) {
+        if ($user->canApproveTeam() || $user->canManageReimbursements() || $canApprovePayroll || $canFinance) {
+            $breakdown = [];
             $pendingApprovals = 0;
             $excludeEmployeeId = ! $user->hasRole('super_admin') ? $employee?->id : null;
 
@@ -254,20 +281,53 @@ class DashboardController extends Controller
                     $leaveQ->where('employee_id', '!=', $excludeEmployeeId);
                     $otQ->where('employee_id', '!=', $excludeEmployeeId);
                 }
-                $pendingApprovals += $leaveQ->count() + $otQ->count();
+                $leaveCnt = $leaveQ->count();
+                $otCnt = $otQ->count();
+                if ($leaveCnt > 0) {
+                    $breakdown[] = ['key' => 'leave', 'label' => 'cuti', 'count' => $leaveCnt, 'href' => '/kehadiran?tab=persetujuan'];
+                    $pendingApprovals += $leaveCnt;
+                }
+                if ($otCnt > 0) {
+                    $breakdown[] = ['key' => 'overtime', 'label' => 'lembur', 'count' => $otCnt, 'href' => '/kehadiran?tab=persetujuan'];
+                    $pendingApprovals += $otCnt;
+                }
             }
 
+            $reimbCnt = 0;
             if ($user->canManageReimbursements()) {
                 $reimbQ = Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance']);
                 if ($excludeEmployeeId !== null) {
                     $reimbQ->where('employee_id', '!=', $excludeEmployeeId);
                 }
-                $pendingApprovals += $reimbQ->count();
+                $reimbCnt = $reimbQ->count();
             } elseif ($employee !== null && $employee->subordinates()->exists()) {
-                $pendingApprovals += Reimbursement::query()
+                $reimbCnt = Reimbursement::query()
                     ->where('status', 'pending_manager')
                     ->whereIn('employee_id', $user->subordinateEmployeeIds())
                     ->count();
+            }
+            if ($reimbCnt > 0) {
+                $breakdown[] = ['key' => 'reimbursement', 'label' => 'reimburse', 'count' => $reimbCnt, 'href' => '/reimbursement?tab=persetujuan'];
+                $pendingApprovals += $reimbCnt;
+            }
+
+            if ($canFinance) {
+                $loanCnt = EmployeeLoan::query()->where('status', 'pending')->count();
+                if ($loanCnt > 0) {
+                    $breakdown[] = ['key' => 'loan', 'label' => 'kasbon', 'count' => $loanCnt, 'href' => '/payroll?tab=kelola_kasbon'];
+                    $pendingApprovals += $loanCnt;
+                }
+            }
+
+            if ($canApprovePayroll) {
+                $payrollReviewCnt = PayrollRun::query()
+                    ->where('company_id', $companyIdForPolicy)
+                    ->where('status', 'review')
+                    ->count();
+                if ($payrollReviewCnt > 0) {
+                    $breakdown[] = ['key' => 'payroll', 'label' => 'payroll', 'count' => $payrollReviewCnt, 'href' => '/payroll?tab=proses'];
+                    $pendingApprovals += $payrollReviewCnt;
+                }
             }
 
             $presentToday = null;
@@ -280,11 +340,17 @@ class DashboardController extends Controller
                 $reviewToday = (clone $todayAttendance)->where('needs_review', true)->count();
             }
 
+            $primaryHref = $breakdown[0]['href']
+                ?? ($user->canApproveTeam()
+                    ? '/kehadiran?tab=persetujuan'
+                    : ($canApprovePayroll || $canFinance ? '/payroll?tab=proses' : '/reimbursement?tab=persetujuan'));
+
             $managerSummary = [
                 'pending_approvals' => $pendingApprovals,
+                'breakdown' => $breakdown,
                 'present_today' => $presentToday,
                 'review_today' => $reviewToday,
-                'primary_href' => $user->canApproveTeam() ? '/kehadiran?tab=persetujuan' : '/reimbursement?tab=persetujuan',
+                'primary_href' => $primaryHref,
             ];
         }
 
@@ -351,6 +417,7 @@ class DashboardController extends Controller
                 ->withCount('items')
                 ->withSum('items', 'take_home_pay')
                 ->orderByDesc('period_key')
+                ->orderByRaw("CASE WHEN run_type = 'regular' THEN 0 ELSE 1 END")
                 ->orderByDesc('id')
                 ->first();
 
@@ -395,8 +462,13 @@ class DashboardController extends Controller
                 ->first();
 
             $statutoryCaps = [
+                'effective_year' => (int) ($bpjsJp?->effective_from?->year ?? $bpjsKes?->effective_from?->year ?? $nowDisplay->year),
                 'bpjs_kes_cap' => $bpjsKes?->payload['wage_cap'] ?? null,
+                'bpjs_kes_company_rate' => isset($bpjsKes?->payload['company_rate']) ? (float) $bpjsKes->payload['company_rate'] : 0.04,
+                'bpjs_kes_employee_rate' => isset($bpjsKes?->payload['employee_rate']) ? (float) $bpjsKes->payload['employee_rate'] : 0.01,
                 'bpjs_jp_cap' => $bpjsJp?->payload['wage_cap'] ?? null,
+                'bpjs_jp_company_rate' => isset($bpjsJp?->payload['company_rate']) ? (float) $bpjsJp->payload['company_rate'] : 0.02,
+                'bpjs_jp_employee_rate' => isset($bpjsJp?->payload['employee_rate']) ? (float) $bpjsJp->payload['employee_rate'] : 0.01,
                 'bpjs_jp_ref' => $bpjsJp?->reference_doc,
             ];
         }
@@ -413,6 +485,7 @@ class DashboardController extends Controller
             : null;
 
         return Inertia::render('dashboard', [
+            'todayLabel' => $nowDisplay->translatedFormat('l, j F Y'),
             'myToday' => $myToday,
             'ess' => $ess,
             'managerSummary' => $managerSummary,

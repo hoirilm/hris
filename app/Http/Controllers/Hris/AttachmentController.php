@@ -54,7 +54,7 @@ class AttachmentController extends Controller
             $allowed = $isSelf || $isManager || ($user->canManageAttendance() && ($branchIds === null || in_array((int) $emp->branch_id, $branchIds, true)));
         } elseif (($claim = Reimbursement::query()
             ->with('employee:id,branch_id,user_id,manager_id')
-            ->where('receipt_id', $attachment->id)
+            ->where(fn ($q) => $q->where('receipt_id', $attachment->id)->orWhere('payment_proof_id', $attachment->id))
             ->first()) && $claim->employee) {
             $emp = $claim->employee;
             $isSelf = $user->employee?->id === $emp->id;
@@ -77,9 +77,13 @@ class AttachmentController extends Controller
         $disk = Storage::disk($attachment->disk);
         abort_unless($disk->exists($attachment->storage_path), 404);
 
-        $inline = $request->boolean('inline') && str_starts_with($attachment->mime_type, 'image/');
+        $inline = $request->boolean('inline') && (
+            str_starts_with($attachment->mime_type, 'image/')
+            || $attachment->mime_type === 'application/pdf'
+        );
         if ($inline) {
             return $disk->response($attachment->storage_path, $attachment->original_name, [
+                'Content-Type' => $attachment->mime_type,
                 'X-Content-Type-Options' => 'nosniff',
             ]);
         }

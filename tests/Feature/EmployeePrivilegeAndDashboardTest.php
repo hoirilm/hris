@@ -5,8 +5,11 @@ namespace Tests\Feature;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Employee;
+use App\Models\EmployeeLoan;
 use App\Models\Holiday;
 use App\Models\LeaveType;
+use App\Models\PayrollItem;
+use App\Models\PayrollRun;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -184,6 +187,121 @@ class EmployeePrivilegeAndDashboardTest extends TestCase
                 ->has('financeAnalytics.loans_pending_count')
                 ->has('statutoryCaps')
                 ->has('recentLogs')
+        );
+    }
+
+    public function test_dashboard_queue_breakdown_latest_run_payslip_order_and_hr_filters(): void
+    {
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-Q1', '3001');
+        [$hrUser] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-Q1', '3002');
+        [$finUser] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-Q1', '3003');
+        [$superUser] = $this->makeEmpUser(Role::SUPER_ADMIN, 'SUP-Q1', '3004');
+        [, $noPinEmp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-NP', '3005');
+        $noPinEmp->update(['fingerprint_pin' => null]);
+
+        // Newer pay_date created FIRST (lower ID)
+        $novRun = PayrollRun::query()->create([
+            'company_id' => $this->company->id,
+            'period_key' => '2026-11',
+            'run_type' => 'regular',
+            'label' => 'Gaji November 2026',
+            'pay_date' => '2026-11-25',
+            'status' => 'paid',
+        ]);
+        PayrollItem::query()->create([
+            'payroll_run_id' => $novRun->id,
+            'employee_id' => $emp->id,
+            'branch_id' => $this->jkt->id,
+            'ptkp_snapshot' => 'TK/0',
+            'take_home_pay' => 8000000,
+        ]);
+
+        // Older pay_date created LATER (higher ID) -> must NOT win latest_payslip!
+        $octRun = PayrollRun::query()->create([
+            'company_id' => $this->company->id,
+            'period_key' => '2026-10',
+            'run_type' => 'regular',
+            'label' => 'Gaji Oktober 2026',
+            'pay_date' => '2026-10-25',
+            'status' => 'paid',
+        ]);
+        PayrollItem::query()->create([
+            'payroll_run_id' => $octRun->id,
+            'employee_id' => $emp->id,
+            'branch_id' => $this->jkt->id,
+            'ptkp_snapshot' => 'TK/0',
+            'take_home_pay' => 7500000,
+        ]);
+
+        // December regular run in 'review' + December bonus draft (higher ID)
+        PayrollRun::query()->create([
+            'company_id' => $this->company->id,
+            'period_key' => '2026-12',
+            'run_type' => 'regular',
+            'label' => 'Gaji Desember 2026',
+            'pay_date' => '2026-12-25',
+            'status' => 'review',
+        ]);
+        PayrollRun::query()->create([
+            'company_id' => $this->company->id,
+            'period_key' => '2026-12',
+            'run_type' => 'bonus',
+            'label' => 'Bonus Akhir Tahun',
+            'pay_date' => '2026-12-30',
+            'status' => 'draft',
+        ]);
+
+        // Pending kasbon for Finance
+        EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 1000000,
+            'tenor_months' => 1,
+            'installment_amount' => 1000000,
+            'remaining_amount' => 1000000,
+            'start_period' => '2027-01',
+            'reason' => 'Uji dashboard',
+            'status' => 'pending',
+        ]);
+
+        // Employee sees chronologically newest payslip (2026-11), not 2026-10
+        $this->actingAs($empUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('ess.latest_payslip.period_key', '2026-11')
+                ->where('managerSummary', null)
+        );
+
+        // HR Head sees payroll review in managerSummary breakdown
+        $this->actingAs($hrUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('managerSummary.breakdown.0.key', 'payroll')
+                ->where('managerSummary.breakdown.0.count', 1)
+                ->has('statutoryCaps.effective_year')
+        );
+
+        // Finance sees regular December run (not Bonus draft) + kasbon in breakdown
+        $this->actingAs($finUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('financeAnalytics.latest_run.label', 'Gaji Desember 2026')
+                ->where('managerSummary.breakdown.0.key', 'loan')
+                ->where('managerSummary.breakdown.0.count', 1)
+        );
+
+        // Super Admin sees both loan & payroll in breakdown
+        $this->actingAs($superUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('managerSummary.pending_approvals', 2)
+                ->has('managerSummary.breakdown', 2)
+        );
+
+        // HR filters match KPI links
+        $this->actingAs($hrUser)->get('/karyawan?missing_pin=1')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->has('employees.data', 1)
+                ->where('employees.data.0.nip', 'EMP-NP')
+        );
+        $this->actingAs($hrUser)->get('/karyawan?expiring=60')->assertOk()->assertInertia(
+            fn (Assert $page) => $page->has('employees.data', 5)
         );
     }
 }
