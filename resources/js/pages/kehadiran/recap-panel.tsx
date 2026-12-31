@@ -1,15 +1,27 @@
 import { router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
+    CalendarDays,
     CalendarPlus,
     Camera,
+    CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     ClipboardEdit,
+    Clock,
+    Download,
+    Home,
     Plus,
+    Search,
     Trash2,
+    Users,
+    UserX,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AttendanceMiniMap } from '@/components/attendance-mini-map';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
+import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +39,12 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -48,6 +66,8 @@ import type {
     BranchEmployeeOption,
     BranchOption,
     HolidayRow,
+    MonthOption,
+    NotClockedInEmployee,
 } from './types';
 
 function statusVariant(
@@ -71,25 +91,48 @@ function statusVariant(
     }
 }
 
+function shiftDate(dateStr: string, days: number): string {
+    const dt = new Date(`${dateStr}T00:00:00`);
+    dt.setDate(dt.getDate() + days);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
 export function RecapPanel({
+    today,
+    availableMonths,
     filters,
     summary,
     records,
+    notClockedInEmployees,
     branches,
     branchEmployees,
     holidays,
     canManageHolidays,
 }: {
-    filters: { date: string; branch_id: string; needs_review: boolean };
+    today: string;
+    availableMonths: MonthOption[];
+    filters: {
+        date: string;
+        branch_id: string;
+        needs_review: boolean;
+        search: string;
+        status: string;
+    };
     summary: {
         total_active: number;
         present: number;
         late: number;
         wfa: number;
         leave_sick: number;
+        absent: number;
+        not_clocked_in: number;
         needs_review: number;
     };
     records: AttendanceRow[];
+    notClockedInEmployees: NotClockedInEmployee[];
     branches: BranchOption[];
     branchEmployees: BranchEmployeeOption[];
     holidays: HolidayRow[];
@@ -100,9 +143,15 @@ export function RecapPanel({
     );
     const [manualOpen, setManualOpen] = useState(false);
     const [holidayOpen, setHolidayOpen] = useState(false);
+    const [showAbsentList, setShowAbsentList] = useState(false);
+    const [searchInput, setSearchInput] = useState(filters.search);
     const [selfieUrl, setSelfieUrl] = useState<string | null>(null);
     const [deleteHolidayId, setDeleteHolidayId] = useState<number | null>(null);
     const [deletingHoliday, setDeletingHoliday] = useState(false);
+
+    useEffect(() => {
+        setSearchInput(filters.search);
+    }, [filters.search]);
 
     const reviewForm = useForm({
         work_mode: 'wfo' as 'wfo' | 'wfa',
@@ -138,9 +187,41 @@ export function RecapPanel({
                 date: merged.date,
                 branch_id: merged.branch_id || undefined,
                 needs_review: merged.needs_review ? '1' : undefined,
+                search: merged.search || undefined,
+                status: merged.status || undefined,
             },
             { preserveState: true, preserveScroll: true },
         );
+    };
+
+    const buildExportUrl = (format: 'daily' | 'monthly') => {
+        const params = new URLSearchParams({ format });
+        if (filters.branch_id) params.set('branch_id', filters.branch_id);
+        if (format === 'monthly') {
+            params.set(
+                'month',
+                filters.date.slice(0, 7) || availableMonths[0]?.value || '',
+            );
+        } else {
+            params.set('date', filters.date);
+            if (filters.status) params.set('status', filters.status);
+            if (filters.needs_review) params.set('needs_review', '1');
+        }
+        return `/kehadiran/rekap/export?${params.toString()}`;
+    };
+
+    const openManualForEmployee = (emp: NotClockedInEmployee) => {
+        manualForm.setData({
+            employee_id: String(emp.id),
+            work_date: filters.date,
+            work_mode: emp.work_mode === 'wfa' ? 'wfa' : 'wfo',
+            status: 'auto',
+            clock_in_time: '08:30',
+            clock_out_time: '17:30',
+            notes: '',
+        });
+        manualForm.clearErrors();
+        setManualOpen(true);
     };
 
     const openReview = (row: AttendanceRow) => {
@@ -202,95 +283,265 @@ export function RecapPanel({
     return (
         <div className="space-y-5">
             {/* Summary strip */}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-                <Card>
-                    <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">
-                            Karyawan Aktif
-                        </div>
-                        <div className="text-2xl font-semibold tabular-nums">
-                            {summary.total_active}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">
-                            Hadir Tepat
-                        </div>
-                        <div className="text-2xl font-semibold text-emerald-600 tabular-nums">
-                            {summary.present}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">
-                            Terlambat
-                        </div>
-                        <div className="text-2xl font-semibold text-destructive tabular-nums">
-                            {summary.late}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">WFA</div>
-                        <div className="text-2xl font-semibold text-sky-600 tabular-nums">
-                            {summary.wfa}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">
-                            Cuti / Sakit
-                        </div>
-                        <div className="text-2xl font-semibold tabular-nums">
-                            {summary.leave_sick}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">
-                            Perlu Tinjauan
-                        </div>
-                        <div className="text-2xl font-semibold text-amber-600 tabular-nums">
-                            {summary.needs_review}
-                        </div>
-                    </CardContent>
-                </Card>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+                <StatCard
+                    compact
+                    label="Karyawan Aktif"
+                    value={summary.total_active}
+                    description="Total cakupan cabang"
+                    icon={Users}
+                    tone="neutral"
+                />
+                <StatCard
+                    compact
+                    label="Hadir Tepat"
+                    value={summary.present}
+                    description="Tepat waktu WFO"
+                    icon={CheckCircle2}
+                    tone="emerald"
+                />
+                <StatCard
+                    compact
+                    label="Terlambat"
+                    value={summary.late}
+                    description="Lewat batas toleransi"
+                    icon={Clock}
+                    tone="rose"
+                />
+                <StatCard
+                    compact
+                    label="WFA"
+                    value={summary.wfa}
+                    description="Kerja dari luar kantor"
+                    icon={Home}
+                    tone="sky"
+                />
+                <StatCard
+                    compact
+                    label="Cuti / Sakit"
+                    value={summary.leave_sick}
+                    description="Izin resmi disetujui"
+                    icon={CalendarDays}
+                    tone="teal"
+                />
+                <StatCard
+                    compact
+                    label="Belum Absen"
+                    value={summary.not_clocked_in}
+                    description="Klik untuk lihat daftar"
+                    icon={UserX}
+                    tone="neutral"
+                    onClick={() => setShowAbsentList((prev) => !prev)}
+                    title="Klik untuk lihat daftar karyawan belum absen"
+                />
+                <StatCard
+                    compact
+                    label="Perlu Tinjauan"
+                    value={summary.needs_review}
+                    description="Luar radius / konflik"
+                    icon={AlertTriangle}
+                    tone="amber"
+                />
             </div>
+
+            {/* Expandable Not-Clocked-In Employees */}
+            {showAbsentList && (
+                <Card>
+                    <CardHeader className="pb-2">
+                        <div className="flex items-center justify-between gap-2">
+                            <CardTitle className="flex items-center gap-2 text-sm">
+                                <UserX className="size-4 text-muted-foreground" />
+                                Karyawan Belum Absen —{' '}
+                                {formatDateId(filters.date)} (
+                                {summary.not_clocked_in})
+                            </CardTitle>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setShowAbsentList(false)}
+                            >
+                                Tutup
+                            </Button>
+                        </div>
+                    </CardHeader>
+                    <CardContent>
+                        {notClockedInEmployees.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">
+                                Semua karyawan aktif sudah tercatat kehadirannya
+                                hari ini.
+                            </p>
+                        ) : (
+                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {notClockedInEmployees.map((emp) => (
+                                    <div
+                                        key={emp.id}
+                                        className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                                    >
+                                        <div className="min-w-0">
+                                            <div className="truncate font-medium">
+                                                {emp.full_name}
+                                            </div>
+                                            <div className="truncate text-muted-foreground">
+                                                {emp.nip} · {emp.branch_code}
+                                                {emp.department
+                                                    ? ` · ${emp.department}`
+                                                    : ''}
+                                            </div>
+                                        </div>
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-7 shrink-0 px-2 text-[11px]"
+                                            onClick={() =>
+                                                openManualForEmployee(emp)
+                                            }
+                                        >
+                                            Catat
+                                        </Button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+            )}
 
             {/* Filters + Actions */}
             <Card>
-                <CardHeader className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                        <CardTitle className="text-base">
-                            Rekap Kehadiran Cabang
-                        </CardTitle>
-                        <CardDescription>
-                            Data harian hasil absensi web, PWA, dan impor
-                            fingerprint
-                        </CardDescription>
+                <CardHeader className="space-y-3">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div>
+                            <CardTitle className="text-base">
+                                Rekap Kehadiran Cabang
+                            </CardTitle>
+                            <CardDescription>
+                                Data harian hasil absensi web, mobile, dan impor
+                                fingerprint
+                            </CardDescription>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button size="sm" variant="outline">
+                                        <Download className="mr-1.5 size-3.5" />
+                                        Export CSV
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem asChild>
+                                        <a href={buildExportUrl('daily')}>
+                                            Rekap Harian ({filters.date})
+                                        </a>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <a href={buildExportUrl('monthly')}>
+                                            Rekap Bulanan (
+                                            {filters.date.slice(0, 7)})
+                                        </a>
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setHolidayOpen(true)}
+                            >
+                                <CalendarPlus className="mr-1.5 size-3.5" />
+                                Hari Libur
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => {
+                                    manualForm.setData(
+                                        'work_date',
+                                        filters.date,
+                                    );
+                                    manualForm.clearErrors();
+                                    setManualOpen(true);
+                                }}
+                            >
+                                <Plus className="mr-1.5 size-3.5" />
+                                Input Manual
+                            </Button>
+                        </div>
                     </div>
+
                     <div className="flex flex-wrap items-center gap-2">
-                        <Input
-                            type="date"
-                            className="w-40"
-                            value={filters.date}
-                            onChange={(e) =>
-                                applyFilter({ date: e.target.value })
-                            }
-                        />
+                        <div className="inline-flex items-center rounded-md border">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-9 rounded-r-none px-2"
+                                onClick={() =>
+                                    applyFilter({
+                                        date: shiftDate(filters.date, -1),
+                                    })
+                                }
+                                aria-label="Hari sebelumnya"
+                            >
+                                <ChevronLeft className="size-4" />
+                            </Button>
+                            <Input
+                                type="date"
+                                className="h-9 w-36 rounded-none border-y-0 text-xs"
+                                value={filters.date}
+                                onChange={(e) =>
+                                    applyFilter({ date: e.target.value })
+                                }
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-9 rounded-l-none px-2"
+                                onClick={() =>
+                                    applyFilter({
+                                        date: shiftDate(filters.date, 1),
+                                    })
+                                }
+                                aria-label="Hari berikutnya"
+                            >
+                                <ChevronRight className="size-4" />
+                            </Button>
+                        </div>
+                        {filters.date !== today && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-9 text-xs"
+                                onClick={() => applyFilter({ date: today })}
+                            >
+                                Hari Ini
+                            </Button>
+                        )}
+                        <form
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                applyFilter({ search: searchInput });
+                            }}
+                            className="relative flex-1 sm:max-w-xs"
+                        >
+                            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                value={searchInput}
+                                onChange={(e) => setSearchInput(e.target.value)}
+                                placeholder="Cari nama, NIP, departemen..."
+                                className="h-9 pl-8 text-xs"
+                            />
+                        </form>
                         <Select
                             value={filters.branch_id || 'all'}
                             onValueChange={(v) =>
                                 applyFilter({ branch_id: v === 'all' ? '' : v })
                             }
                         >
-                            <SelectTrigger className="w-44">
+                            <SelectTrigger className="h-9 w-44 text-xs">
                                 <SelectValue placeholder="Semua cabang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -304,9 +555,34 @@ export function RecapPanel({
                                 ))}
                             </SelectContent>
                         </Select>
+                        <Select
+                            value={filters.status || 'all'}
+                            onValueChange={(v) =>
+                                applyFilter({ status: v === 'all' ? '' : v })
+                            }
+                        >
+                            <SelectTrigger className="h-9 w-36 text-xs">
+                                <SelectValue placeholder="Semua status" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">
+                                    Semua Status
+                                </SelectItem>
+                                <SelectItem value="present">Hadir</SelectItem>
+                                <SelectItem value="late">Terlambat</SelectItem>
+                                <SelectItem value="wfa">WFA</SelectItem>
+                                <SelectItem value="incomplete">
+                                    Belum Pulang
+                                </SelectItem>
+                                <SelectItem value="leave">Cuti</SelectItem>
+                                <SelectItem value="sick">Sakit</SelectItem>
+                                <SelectItem value="absent">Alpa</SelectItem>
+                            </SelectContent>
+                        </Select>
                         <Button
                             type="button"
                             size="sm"
+                            className="h-9 text-xs"
                             variant={
                                 filters.needs_review ? 'default' : 'outline'
                             }
@@ -318,26 +594,6 @@ export function RecapPanel({
                         >
                             <AlertTriangle className="mr-1.5 size-3.5" />
                             Perlu Review ({summary.needs_review})
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setHolidayOpen(true)}
-                        >
-                            <CalendarPlus className="mr-1.5 size-3.5" />
-                            Hari Libur
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                                manualForm.setData('work_date', filters.date);
-                                setManualOpen(true);
-                            }}
-                        >
-                            <Plus className="mr-1.5 size-3.5" />
-                            Input Manual
                         </Button>
                     </div>
                 </CardHeader>
@@ -521,13 +777,57 @@ export function RecapPanel({
                 open={reviewTarget !== null}
                 onOpenChange={(o) => !o && setReviewTarget(null)}
             >
-                <DialogContent className="max-w-md">
+                <DialogContent className="w-[95vw] sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>
                             Tinjau Kehadiran —{' '}
                             {reviewTarget?.employee?.full_name}
                         </DialogTitle>
                     </DialogHeader>
+                    {reviewTarget?.clock_in_lat != null &&
+                        reviewTarget?.clock_in_lng != null && (
+                            <div className="space-y-1">
+                                <div className="text-xs font-medium text-muted-foreground">
+                                    Lokasi Clock-In vs Titik Kantor
+                                    {reviewTarget.clock_in_distance_m != null
+                                        ? ` (${reviewTarget.clock_in_distance_m} m)`
+                                        : ''}
+                                </div>
+                                <AttendanceMiniMap
+                                    office={
+                                        reviewTarget.branch_lat != null &&
+                                        reviewTarget.branch_lng != null
+                                            ? {
+                                                  name:
+                                                      reviewTarget.branch_name ??
+                                                      'Kantor',
+                                                  lat: reviewTarget.branch_lat,
+                                                  lng: reviewTarget.branch_lng,
+                                                  radiusMeters:
+                                                      reviewTarget.geofence_radius_m ??
+                                                      150,
+                                              }
+                                            : null
+                                    }
+                                    userCoords={{
+                                        lat: reviewTarget.clock_in_lat,
+                                        lng: reviewTarget.clock_in_lng,
+                                    }}
+                                    outOfRadius={
+                                        reviewTarget.clock_in_distance_m !=
+                                            null &&
+                                        reviewTarget.geofence_radius_m !=
+                                            null &&
+                                        reviewTarget.clock_in_distance_m >
+                                            reviewTarget.geofence_radius_m
+                                    }
+                                    distanceMeters={
+                                        reviewTarget.clock_in_distance_m
+                                    }
+                                    workMode={reviewTarget.work_mode}
+                                />
+                            </div>
+                        )}
                     <form onSubmit={submitReview} className="space-y-3">
                         <div className="grid grid-cols-2 gap-3">
                             <div className="grid gap-1.5">
@@ -613,6 +913,9 @@ export function RecapPanel({
                                             e.target.value,
                                         )
                                     }
+                                />
+                                <InputError
+                                    message={reviewForm.errors.clock_out_time}
                                 />
                             </div>
                         </div>
@@ -740,6 +1043,9 @@ export function RecapPanel({
                                             e.target.value,
                                         )
                                     }
+                                />
+                                <InputError
+                                    message={manualForm.errors.clock_out_time}
                                 />
                             </div>
                         </div>

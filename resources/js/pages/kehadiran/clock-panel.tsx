@@ -27,6 +27,13 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import {
     attendanceSourceLabel,
@@ -34,7 +41,12 @@ import {
     formatDateId,
     formatMinutes,
 } from '@/lib/format';
-import type { AttendanceRow, EmployeeProfile } from './types';
+import type {
+    AttendanceRow,
+    EmployeeProfile,
+    MonthOption,
+    PersonalAttendanceSummary,
+} from './types';
 
 function estimateDistanceMeters(
     lat1: number,
@@ -79,12 +91,16 @@ export function ClockPanel({
     employeeProfile,
     todayRecord,
     myHistory,
+    mySummary,
+    availableMonths,
     serverNow,
     month,
 }: {
     employeeProfile: EmployeeProfile | null;
     todayRecord: AttendanceRow | null;
     myHistory: AttendanceRow[];
+    mySummary: PersonalAttendanceSummary;
+    availableMonths: MonthOption[];
     serverNow: string;
     month: string;
 }) {
@@ -635,16 +651,54 @@ export function ClockPanel({
                                 <span className="hidden sm:inline">Daftar</span>
                             </button>
                         </div>
-                        <Input
-                            type="month"
-                            className="w-36"
-                            aria-label="Pilih bulan riwayat kehadiran"
-                            value={month}
-                            onChange={(e) => handleMonthChange(e.target.value)}
-                        />
+                        <Select value={month} onValueChange={handleMonthChange}>
+                            <SelectTrigger
+                                className="h-9 w-44 text-xs"
+                                aria-label="Pilih bulan riwayat kehadiran"
+                            >
+                                <Calendar className="size-3.5 shrink-0 text-muted-foreground" />
+                                <SelectValue placeholder="Pilih Bulan" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {availableMonths.map((m) => (
+                                    <SelectItem key={m.value} value={m.value}>
+                                        {m.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
                     </div>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-4">
+                    {/* Compact Personal Monthly Summary Strip */}
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/25 px-3 py-2 text-xs">
+                        <span className="font-medium text-muted-foreground">
+                            Ringkasan:
+                        </span>
+                        <Badge variant="success">
+                            Hadir {mySummary.present}
+                        </Badge>
+                        <Badge variant="warning">
+                            Telat {mySummary.late}
+                            {mySummary.late_minutes > 0
+                                ? ` (${mySummary.late_minutes} mnt)`
+                                : ''}
+                        </Badge>
+                        <Badge variant="info">WFA {mySummary.wfa}</Badge>
+                        <Badge variant="secondary">
+                            Cuti/Sakit {mySummary.leave_sick}
+                        </Badge>
+                        {mySummary.incomplete > 0 && (
+                            <Badge variant="destructive">
+                                Belum Pulang {mySummary.incomplete}
+                            </Badge>
+                        )}
+                        <span className="ml-auto font-medium tabular-nums">
+                            Total Kerja:{' '}
+                            {formatMinutes(mySummary.total_work_minutes)}
+                        </span>
+                    </div>
+
                     {historyView === 'heatmap' ? (
                         <AttendanceHeatmap month={month} records={myHistory} />
                     ) : myHistory.length === 0 ? (

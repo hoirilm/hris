@@ -5,15 +5,18 @@ import {
     CalendarClock,
     Check,
     CheckCircle2,
+    Clock,
     FastForward,
     Info,
     Search,
+    Wallet,
     X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
+import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -326,59 +329,39 @@ export function LoanManagementPanel({
     return (
         <div className="space-y-5">
             {/* Summary KPI Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Menunggu Persetujuan
-                        </div>
-                        <div className="text-2xl font-semibold text-amber-600 tabular-nums dark:text-amber-400">
-                            {effectiveStats.pending_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(effectiveStats.pending_amount)}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Kasbon Aktif (Sisa Piutang)
-                        </div>
-                        <div className="text-2xl font-semibold text-sky-600 tabular-nums dark:text-sky-400">
-                            {effectiveStats.active_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(effectiveStats.active_remaining)}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Total Dicairkan
-                        </div>
-                        <div className="text-2xl font-semibold tabular-nums">
-                            {formatRupiah(effectiveStats.disbursed_amount)}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            Akumulasi pokok aktif & lunas
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Sudah Lunas
-                        </div>
-                        <div className="text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
-                            {effectiveStats.paid_off_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(effectiveStats.paid_off_amount)}
-                        </div>
-                    </CardContent>
-                </Card>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                    label="Menunggu Persetujuan"
+                    value={effectiveStats.pending_count}
+                    description={formatRupiah(effectiveStats.pending_amount)}
+                    hint="Perlu verifikasi Finance"
+                    icon={Clock}
+                    tone="amber"
+                />
+                <StatCard
+                    label="Kasbon Aktif (Sisa Piutang)"
+                    value={effectiveStats.active_count}
+                    description={formatRupiah(effectiveStats.active_remaining)}
+                    hint="Dipotong bertahap via payroll"
+                    icon={Wallet}
+                    tone="sky"
+                />
+                <StatCard
+                    label="Total Dicairkan"
+                    value={formatRupiah(effectiveStats.disbursed_amount)}
+                    description="Akumulasi pokok aktif & lunas"
+                    hint="Seluruh pinjaman disetujui"
+                    icon={Banknote}
+                    tone="teal"
+                />
+                <StatCard
+                    label="Sudah Lunas"
+                    value={effectiveStats.paid_off_count}
+                    description={formatRupiah(effectiveStats.paid_off_amount)}
+                    hint="Cicilan selesai dibayar"
+                    icon={CheckCircle2}
+                    tone="emerald"
+                />
             </div>
 
             {/* Table Card */}

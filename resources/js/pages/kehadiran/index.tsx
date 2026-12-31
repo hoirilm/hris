@@ -25,7 +25,10 @@ import type {
     LeaveBalanceRow,
     LeaveRequestRow,
     LeaveTypeOption,
+    MonthOption,
+    NotClockedInEmployee,
     OvertimeRequestRow,
+    PersonalAttendanceSummary,
 } from './types';
 
 type Props = {
@@ -36,6 +39,9 @@ type Props = {
     employeeProfile: EmployeeProfile | null;
     todayRecord: AttendanceRow | null;
     myHistory: AttendanceRow[];
+    mySummary: PersonalAttendanceSummary;
+    availableMonths: MonthOption[];
+    leaveHolidayDates: string[];
     myLeaveBalances: LeaveBalanceRow[];
     myLeaveRequests: LeaveRequestRow[];
     myOvertimeRequests: OvertimeRequestRow[];
@@ -43,16 +49,25 @@ type Props = {
     delegateOptions: DelegateOption[];
     pendingLeaves: LeaveRequestRow[];
     pendingOvertimes: OvertimeRequestRow[];
-    recapFilters: { date: string; branch_id: string; needs_review: boolean };
+    recapFilters: {
+        date: string;
+        branch_id: string;
+        needs_review: boolean;
+        search: string;
+        status: string;
+    };
     recapSummary: {
         total_active: number;
         present: number;
         late: number;
         wfa: number;
         leave_sick: number;
+        absent: number;
+        not_clocked_in: number;
         needs_review: number;
     };
     recapRecords: AttendanceRow[];
+    notClockedInEmployees: NotClockedInEmployee[];
     branches: BranchOption[];
     branchEmployees: BranchEmployeeOption[];
     holidays: HolidayRow[];
@@ -145,6 +160,8 @@ export default function KehadiranIndex(props: Props) {
                         employeeProfile={props.employeeProfile}
                         todayRecord={props.todayRecord}
                         myHistory={props.myHistory}
+                        mySummary={props.mySummary}
+                        availableMonths={props.availableMonths}
                         serverNow={props.serverNow}
                         month={props.month}
                     />
@@ -156,6 +173,7 @@ export default function KehadiranIndex(props: Props) {
                         leaveBalances={props.myLeaveBalances}
                         leaveTypes={props.leaveTypes}
                         delegateOptions={props.delegateOptions}
+                        holidayDates={props.leaveHolidayDates}
                         myRequests={props.myLeaveRequests}
                     />
                 )}
@@ -177,9 +195,12 @@ export default function KehadiranIndex(props: Props) {
 
                 {props.activeTab === 'rekap' && perms?.manage_attendance && (
                     <RecapPanel
+                        today={props.today}
+                        availableMonths={props.availableMonths}
                         filters={props.recapFilters}
                         summary={props.recapSummary}
                         records={props.recapRecords}
+                        notClockedInEmployees={props.notClockedInEmployees}
                         branches={props.branches}
                         branchEmployees={props.branchEmployees}
                         holidays={props.holidays}

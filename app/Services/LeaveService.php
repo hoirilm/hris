@@ -113,6 +113,21 @@ class LeaveService
             ]);
         }
 
+        if (! empty($data['delegate_employee_id'])) {
+            $delegateConflict = LeaveRequest::query()
+                ->where('employee_id', (int) $data['delegate_employee_id'])
+                ->whereIn('status', ['pending_manager', 'pending_hr', 'approved'])
+                ->whereDate('start_date', '<=', $data['end_date'])
+                ->whereDate('end_date', '>=', $data['start_date'])
+                ->exists();
+
+            if ($delegateConflict) {
+                throw ValidationException::withMessages([
+                    'delegate_employee_id' => 'Rekan pengganti yang dipilih sedang/mengajukan cuti pada rentang tanggal yang sama.',
+                ]);
+            }
+        }
+
         $year = (int) Carbon::parse($data['start_date'])->year;
         if ($leaveType->deducts_annual) {
             $annualType = $this->resolveAnnualType($employee, $leaveType);
@@ -330,6 +345,97 @@ class LeaveService
         AuditLogger::record('leave.cancelled', $leave, ['status' => $oldStatus], ['status' => 'cancelled'], null, $actor);
 
         return $leave->refresh();
+    }
+
+    /**
+     * Revoke an already-approved leave (HR/Branch Admin in scope or Super Admin),
+     * refunding annual balance and cleaning up untouched leave/sick attendance rows.
+     */
+    public function revoke(LeaveRequest $leave, User $actor, string $reason): LeaveRequest
+    {
+        /** @var Employee $employee */
+        $employee = $leave->employee()->with(['branch', 'workSchedule'])->firstOrFail();
+        $branchIds = $actor->accessibleBranchIds();
+        $isHrInScope = $actor->canManageAttendance() && ($branchIds === null || in_array((int) $employee->branch_id, $branchIds, true));
+        abort_unless($isHrInScope, 403, 'Hanya HR/Admin cabang yang dapat membatalkan cuti yang sudah disetujui.');
+
+        if ($leave->status !== 'approved') {
+            throw ValidationException::withMessages([
+                'revoke' => 'Hanya pengajuan cuti berstatus disetujui yang dapat dibatalkan oleh HR.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($leave, $employee, $actor, $reason): LeaveRequest {
+            /** @var LeaveRequest $locked */
+            $locked = LeaveRequest::query()->lockForUpdate()->with('leaveType')->findOrFail($leave->id);
+            if ($locked->status !== 'approved') {
+                throw ValidationException::withMessages([
+                    'revoke' => 'Pengajuan cuti ini sudah tidak berstatus disetujui.',
+                ]);
+            }
+
+            /** @var LeaveType $leaveType */
+            $leaveType = $locked->leaveType;
+            $daysCount = (float) $locked->days_count;
+            $year = (int) $locked->start_date->year;
+
+            if ($leaveType->deducts_annual) {
+                $annualType = $this->resolveAnnualType($employee, $leaveType);
+                $balance = LeaveBalance::query()
+                    ->where('employee_id', $employee->id)
+                    ->where('leave_type_id', $annualType->id)
+                    ->where('year', $year)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($balance !== null) {
+                    $balance->update([
+                        'used_days' => max(0, round((float) $balance->used_days - $daysCount, 2)),
+                    ]);
+                }
+            }
+
+            // Clean up untouched auto-generated leave/sick attendance rows
+            $workingDates = $this->workingDatesBetween(
+                (int) $employee->company_id,
+                (int) $employee->branch_id,
+                $locked->start_date->toDateString(),
+                $locked->end_date->toDateString(),
+                $this->attendanceService->resolveSchedule($employee),
+            );
+
+            foreach ($workingDates as $date) {
+                $existing = AttendanceRecord::query()
+                    ->where('employee_id', $employee->id)
+                    ->whereDate('work_date', $date)
+                    ->first();
+
+                if ($existing === null) {
+                    continue;
+                }
+
+                if ($existing->clock_in_at === null && $existing->clock_out_at === null && in_array($existing->status, ['leave', 'sick'], true)) {
+                    $existing->delete();
+                } elseif ($existing->clock_in_at !== null && $existing->needs_review) {
+                    $existing->update([
+                        'needs_review' => false,
+                        'notes' => trim(($existing->notes ? $existing->notes.' ' : '')."Cuti dibatalkan HR: {$reason}"),
+                    ]);
+                }
+            }
+
+            $locked->update([
+                'status' => 'cancelled',
+                'decision_note' => trim(($locked->decision_note ? $locked->decision_note.' | ' : '')."Dibatalkan HR: {$reason}"),
+            ]);
+
+            AuditLogger::record('leave.revoked', $locked, ['status' => 'approved'], [
+                'status' => 'cancelled',
+                'refunded_days' => $leaveType->deducts_annual ? $daysCount : 0,
+            ], $reason, $actor);
+
+            return $locked->refresh();
+        });
     }
 
     private function resolveAnnualType(Employee $employee, LeaveType $fallback): LeaveType

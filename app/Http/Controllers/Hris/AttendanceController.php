@@ -19,6 +19,7 @@ use App\Services\AuditLogger;
 use App\Services\FingerprintImportService;
 use App\Services\LeaveService;
 use App\Services\OvertimeService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,9 +28,21 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceController extends Controller
 {
+    private const STATUS_LABELS = [
+        'present' => 'Hadir',
+        'late' => 'Terlambat',
+        'wfa' => 'WFA',
+        'leave' => 'Cuti',
+        'sick' => 'Sakit',
+        'holiday' => 'Libur',
+        'absent' => 'Alpa',
+        'incomplete' => 'Belum Pulang',
+    ];
+
     public function __construct(
         private readonly AttendanceService $attendanceService,
         private readonly FingerprintImportService $fingerprintService,
@@ -80,6 +93,16 @@ class AttendanceController extends Controller
         $myLeaveBalances = [];
         $myLeaveRequests = [];
         $myOvertimeRequests = [];
+        $mySummary = [
+            'present' => 0,
+            'late' => 0,
+            'late_minutes' => 0,
+            'wfa' => 0,
+            'leave_sick' => 0,
+            'incomplete' => 0,
+            'absent' => 0,
+            'total_work_minutes' => 0,
+        ];
 
         if ($employee !== null) {
             $rec = AttendanceRecord::query()
@@ -90,24 +113,39 @@ class AttendanceController extends Controller
 
             $todayRecord = $rec !== null ? $this->serializeAttendance($rec, $branchTz) : null;
 
-            $myHistory = AttendanceRecord::query()
+            $myHistoryModels = AttendanceRecord::query()
                 ->with(['clockInSelfie:id,public_id,original_name', 'clockOutSelfie:id,public_id,original_name'])
                 ->where('employee_id', $employee->id)
                 ->whereBetween('work_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
                 ->orderByDesc('work_date')
-                ->get()
+                ->get();
+
+            $myHistory = $myHistoryModels
                 ->map(fn (AttendanceRecord $r) => $this->serializeAttendance($r, $branchTz))
                 ->all();
 
-            $annualType = LeaveType::query()
-                ->where('company_id', $companyId)
-                ->where('code', 'annual')
-                ->first();
+            $mySummary = [
+                'present' => $myHistoryModels->where('status', 'present')->count(),
+                'late' => $myHistoryModels->where('status', 'late')->count(),
+                'late_minutes' => (int) $myHistoryModels->sum('late_minutes'),
+                'wfa' => $myHistoryModels->where('status', 'wfa')->count(),
+                'leave_sick' => $myHistoryModels->whereIn('status', ['leave', 'sick'])->count(),
+                'incomplete' => $myHistoryModels->where('status', 'incomplete')->count(),
+                'absent' => $myHistoryModels->where('status', 'absent')->count(),
+                'total_work_minutes' => (int) $myHistoryModels->sum('work_minutes'),
+            ];
 
-            if ($annualType !== null) {
-                $balance = $this->leaveService->ensureBalance($employee, $annualType, $currentYear);
+            $quotaTypes = LeaveType::query()
+                ->where('company_id', $companyId)
+                ->where('is_active', true)
+                ->where(fn (Builder $q) => $q->where('code', 'annual')->orWhere('default_quota_days', '>', 0))
+                ->orderBy('id')
+                ->get();
+
+            foreach ($quotaTypes as $qt) {
+                $balance = $this->leaveService->ensureBalance($employee, $qt, $currentYear);
                 $myLeaveBalances[] = [
-                    'leave_type' => $annualType->name,
+                    'leave_type' => $qt->name,
                     'year' => $balance->year,
                     'quota_days' => (float) $balance->quota_days,
                     'carry_over' => (float) $balance->carry_over,
@@ -120,7 +158,7 @@ class AttendanceController extends Controller
                 ->with(['employee.manager:id,full_name', 'leaveType:id,code,name,is_paid', 'delegateEmployee:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
                 ->where('employee_id', $employee->id)
                 ->orderByDesc('id')
-                ->limit(30)
+                ->limit(50)
                 ->get()
                 ->map(fn (LeaveRequest $lr) => $this->serializeLeaveRequest($lr))
                 ->all();
@@ -129,11 +167,38 @@ class AttendanceController extends Controller
                 ->with(['employee.manager:id,full_name', 'attachment:id,public_id,original_name,mime_type', 'managerApprover:id,name', 'hrApprover:id,name'])
                 ->where('employee_id', $employee->id)
                 ->orderByDesc('id')
-                ->limit(30)
+                ->limit(50)
                 ->get()
                 ->map(fn (OvertimeRequest $ot) => $this->serializeOvertimeRequest($ot))
                 ->all();
         }
+
+        // Holidays for client-side leave working-day preview
+        $leaveHolidayDates = Holiday::query()
+            ->where('company_id', $companyId)
+            ->when($employee !== null, fn (Builder $q) => $q->where(fn (Builder $sq) => $sq->whereNull('branch_id')->orWhere('branch_id', $employee->branch_id)))
+            ->whereYear('holiday_date', '>=', $currentYear)
+            ->pluck('holiday_date')
+            ->map(fn ($d) => Carbon::parse($d)->toDateString())
+            ->values()
+            ->all();
+
+        // Available months for ClockPanel Indonesian month dropdown
+        $nowTz = Carbon::now($branchTz);
+        $monthKeys = collect();
+        for ($i = 0; $i < 12; $i++) {
+            $monthKeys->push($nowTz->copy()->startOfMonth()->subMonths($i)->format('Y-m'));
+        }
+        $monthKeys->push($monthParam);
+        $availableMonths = $monthKeys
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->map(fn (string $ym) => [
+                'value' => $ym,
+                'label' => Carbon::createFromFormat('Y-m', $ym)->locale('id')->translatedFormat('F Y'),
+            ])
+            ->all();
 
         // --- Leave types & delegate options ---
         $leaveTypes = LeaveType::query()
@@ -218,10 +283,13 @@ class AttendanceController extends Controller
         }
         $recapBranchId = $request->query('branch_id');
         $reviewOnly = $request->boolean('needs_review');
+        $recapSearch = trim((string) $request->query('search', ''));
+        $recapStatus = (string) $request->query('status', '');
 
         $branches = [];
         $recapRecords = [];
-        $recapSummary = ['total_active' => 0, 'present' => 0, 'late' => 0, 'wfa' => 0, 'leave_sick' => 0, 'needs_review' => 0];
+        $recapSummary = ['total_active' => 0, 'present' => 0, 'late' => 0, 'wfa' => 0, 'leave_sick' => 0, 'absent' => 0, 'not_clocked_in' => 0, 'needs_review' => 0];
+        $notClockedInEmployees = [];
         $branchEmployees = [];
         $holidays = [];
         $imports = [];
@@ -238,7 +306,7 @@ class AttendanceController extends Controller
                 ->with([
                     'employee:id,public_id,nip,full_name,fingerprint_pin,department_id',
                     'employee.department:id,name',
-                    'branch:id,code,name,timezone',
+                    'branch:id,code,name,timezone,latitude,longitude,geofence_radius_m',
                     'clockInSelfie:id,public_id,original_name',
                     'clockOutSelfie:id,public_id,original_name',
                     'reviewer:id,name',
@@ -247,6 +315,14 @@ class AttendanceController extends Controller
                 ->when($recapBranchId && is_numeric($recapBranchId), fn ($q) => $q->where('branch_id', (int) $recapBranchId))
                 ->whereDate('work_date', $recapDate)
                 ->when($reviewOnly, fn ($q) => $q->where('needs_review', true))
+                ->when($recapStatus !== '' && array_key_exists($recapStatus, self::STATUS_LABELS), fn ($q) => $q->where('status', $recapStatus))
+                ->when($recapSearch !== '', function (Builder $q) use ($recapSearch) {
+                    $like = '%'.mb_strtolower($recapSearch).'%';
+                    $q->whereHas('employee', fn (Builder $eq) => $eq
+                        ->whereRaw('LOWER(full_name) LIKE ?', [$like])
+                        ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
+                        ->orWhereHas('department', fn (Builder $dq) => $dq->whereRaw('LOWER(name) LIKE ?', [$like])));
+                })
                 ->orderBy('branch_id')
                 ->orderBy('employee_id');
 
@@ -258,6 +334,7 @@ class AttendanceController extends Controller
             ))->all();
 
             $activeEmpQuery = Employee::query()
+                ->with(['branch:id,code,name', 'department:id,name'])
                 ->where('is_active', true)
                 ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
                 ->when($recapBranchId && is_numeric($recapBranchId), fn ($q) => $q->where('branch_id', (int) $recapBranchId));
@@ -267,12 +344,34 @@ class AttendanceController extends Controller
                 ->when($recapBranchId && is_numeric($recapBranchId), fn ($q) => $q->where('branch_id', (int) $recapBranchId))
                 ->whereDate('work_date', $recapDate);
 
+            $recordedEmpIds = (clone $allDayQuery)->pluck('employee_id')->unique()->all();
+            $notClockedInQuery = (clone $activeEmpQuery)
+                ->when(! empty($recordedEmpIds), fn ($q) => $q->whereNotIn('id', $recordedEmpIds))
+                ->orderBy('full_name');
+
+            $notClockedInCount = (clone $notClockedInQuery)->count();
+            $notClockedInEmployees = (clone $notClockedInQuery)
+                ->limit(100)
+                ->get(['id', 'nip', 'full_name', 'branch_id', 'department_id', 'work_mode'])
+                ->map(fn (Employee $e) => [
+                    'id' => $e->id,
+                    'nip' => $e->nip,
+                    'full_name' => $e->full_name,
+                    'branch_id' => $e->branch_id,
+                    'branch_code' => $e->branch?->code,
+                    'department' => $e->department?->name,
+                    'work_mode' => $e->work_mode,
+                ])
+                ->all();
+
             $recapSummary = [
                 'total_active' => (clone $activeEmpQuery)->count(),
                 'present' => (clone $allDayQuery)->where('status', 'present')->count(),
                 'late' => (clone $allDayQuery)->where('status', 'late')->count(),
                 'wfa' => (clone $allDayQuery)->where('status', 'wfa')->count(),
                 'leave_sick' => (clone $allDayQuery)->whereIn('status', ['leave', 'sick'])->count(),
+                'absent' => (clone $allDayQuery)->where('status', 'absent')->count(),
+                'not_clocked_in' => $notClockedInCount,
                 'needs_review' => (clone $allDayQuery)->where('needs_review', true)->count(),
             ];
 
@@ -353,6 +452,9 @@ class AttendanceController extends Controller
             ] : null,
             'todayRecord' => $todayRecord,
             'myHistory' => $myHistory,
+            'mySummary' => $mySummary,
+            'availableMonths' => $availableMonths,
+            'leaveHolidayDates' => $leaveHolidayDates,
             'myLeaveBalances' => $myLeaveBalances,
             'myLeaveRequests' => $myLeaveRequests,
             'myOvertimeRequests' => $myOvertimeRequests,
@@ -364,9 +466,12 @@ class AttendanceController extends Controller
                 'date' => $recapDate,
                 'branch_id' => $recapBranchId ? (string) $recapBranchId : '',
                 'needs_review' => $reviewOnly,
+                'search' => $recapSearch,
+                'status' => $recapStatus,
             ],
             'recapSummary' => $recapSummary,
             'recapRecords' => $recapRecords,
+            'notClockedInEmployees' => $notClockedInEmployees,
             'branches' => $branches,
             'branchEmployees' => $branchEmployees,
             'holidays' => $holidays,
@@ -503,7 +608,9 @@ class AttendanceController extends Controller
         $user = $request->user();
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject'])],
-            'decision_note' => ['nullable', 'string', 'max:500'],
+            'decision_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
+        ], [
+            'decision_note.required_if' => 'Alasan penolakan wajib diisi saat menolak pengajuan cuti/izin.',
         ]);
 
         $result = $this->leaveService->decide($leaveRequest, $user, $data['decision'], $data['decision_note'] ?? null);
@@ -516,6 +623,53 @@ class AttendanceController extends Controller
         };
 
         return back()->with('success', $msg);
+    }
+
+    public function bulkDecideLeave(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['required', 'integer'],
+            'decision' => ['required', Rule::in(['approve', 'reject'])],
+            'decision_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
+        ], [
+            'decision_note.required_if' => 'Alasan penolakan wajib diisi saat menolak pengajuan cuti/izin.',
+        ]);
+
+        $items = LeaveRequest::query()->whereIn('id', $data['ids'])->get();
+        $succeeded = 0;
+        $skipped = 0;
+
+        foreach ($items as $item) {
+            try {
+                $this->leaveService->decide($item, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+                $succeeded++;
+            } catch (\Throwable) {
+                $skipped++;
+            }
+        }
+
+        if ($succeeded === 0) {
+            return back()->with('error', 'Tidak ada pengajuan cuti yang dapat diproses dari pilihan tersebut.');
+        }
+
+        $verb = $data['decision'] === 'approve' ? 'disetujui' : 'ditolak';
+        $msg = "{$succeeded} pengajuan cuti berhasil {$verb}.".($skipped > 0 ? " {$skipped} dilewati." : '');
+
+        return back()->with('success', $msg);
+    }
+
+    public function revokeLeave(Request $request, LeaveRequest $leaveRequest): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+        ], [
+            'reason.required' => 'Alasan pembatalan cuti wajib diisi.',
+        ]);
+
+        $this->leaveService->revoke($leaveRequest, $request->user(), $data['reason']);
+
+        return back()->with('success', 'Cuti yang disetujui berhasil dibatalkan & saldo dikembalikan.');
     }
 
     public function cancelLeave(Request $request, LeaveRequest $leaveRequest): RedirectResponse
@@ -551,8 +705,10 @@ class AttendanceController extends Controller
         $user = $request->user();
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject'])],
-            'decision_note' => ['nullable', 'string', 'max:500'],
+            'decision_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
             'approved_minutes' => ['nullable', 'integer', 'min:1', 'max:720'],
+        ], [
+            'decision_note.required_if' => 'Alasan penolakan wajib diisi saat menolak pengajuan lembur.',
         ]);
 
         $result = $this->overtimeService->decide(
@@ -571,6 +727,189 @@ class AttendanceController extends Controller
         };
 
         return back()->with('success', $msg);
+    }
+
+    public function bulkDecideOvertime(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:50'],
+            'ids.*' => ['required', 'integer'],
+            'decision' => ['required', Rule::in(['approve', 'reject'])],
+            'decision_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
+        ], [
+            'decision_note.required_if' => 'Alasan penolakan wajib diisi saat menolak pengajuan lembur.',
+        ]);
+
+        $items = OvertimeRequest::query()->whereIn('id', $data['ids'])->get();
+        $succeeded = 0;
+        $skipped = 0;
+
+        foreach ($items as $item) {
+            try {
+                $this->overtimeService->decide($item, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+                $succeeded++;
+            } catch (\Throwable) {
+                $skipped++;
+            }
+        }
+
+        if ($succeeded === 0) {
+            return back()->with('error', 'Tidak ada pengajuan lembur yang dapat diproses dari pilihan tersebut.');
+        }
+
+        $verb = $data['decision'] === 'approve' ? 'disetujui' : 'ditolak';
+        $msg = "{$succeeded} pengajuan lembur berhasil {$verb}.".($skipped > 0 ? " {$skipped} dilewati." : '');
+
+        return back()->with('success', $msg);
+    }
+
+    public function exportRecap(Request $request): StreamedResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        abort_unless($user->canManageAttendance(), 403);
+
+        $allowedBranchIds = $user->accessibleBranchIds();
+        $tz = (string) config('hris.default_timezone', 'Asia/Jakarta');
+        $format = (string) $request->query('format', 'daily');
+        $branchId = $request->query('branch_id');
+        $branchIdInt = ($branchId && is_numeric($branchId)) ? (int) $branchId : null;
+        if ($branchIdInt !== null && $allowedBranchIds !== null) {
+            abort_unless(in_array($branchIdInt, $allowedBranchIds, true), 403);
+        }
+
+        if ($format === 'monthly') {
+            $month = (string) $request->query('month', Carbon::now($tz)->format('Y-m'));
+            if (preg_match('/^\d{4}-\d{2}$/', $month) !== 1) {
+                $month = Carbon::now($tz)->format('Y-m');
+            }
+            $start = Carbon::createFromFormat('Y-m-d', $month.'-01', $tz)->startOfMonth();
+            $end = $start->copy()->endOfMonth();
+
+            $employees = Employee::query()
+                ->with(['branch:id,code,name', 'department:id,name'])
+                ->where('is_active', true)
+                ->when($allowedBranchIds !== null, fn (Builder $q) => $q->whereIn('branch_id', $allowedBranchIds))
+                ->when($branchIdInt !== null, fn (Builder $q) => $q->where('branch_id', $branchIdInt))
+                ->orderBy('branch_id')
+                ->orderBy('full_name')
+                ->get();
+
+            $recordsByEmp = AttendanceRecord::query()
+                ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
+                ->whereIn('employee_id', $employees->pluck('id')->all())
+                ->get()
+                ->groupBy('employee_id');
+
+            $overtimeByEmp = OvertimeRequest::query()
+                ->where('status', 'approved')
+                ->whereBetween('work_date', [$start->toDateString(), $end->toDateString()])
+                ->whereIn('employee_id', $employees->pluck('id')->all())
+                ->get()
+                ->groupBy('employee_id');
+
+            AuditLogger::record('attendance.exported', null, null, [
+                'format' => 'monthly',
+                'month' => $month,
+                'employees' => $employees->count(),
+            ], null, $user);
+
+            return response()->streamDownload(function () use ($employees, $recordsByEmp, $overtimeByEmp, $month): void {
+                $out = fopen('php://output', 'w');
+                if ($out === false) {
+                    return;
+                }
+                fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['Periode', 'NIP', 'Nama Karyawan', 'Cabang', 'Departemen', 'Hadir', 'Terlambat (hr)', 'Total Telat (mnt)', 'WFA', 'Cuti', 'Sakit', 'Alpa', 'Belum Pulang', 'Perlu Review', 'Total Jam Kerja', 'Lembur Disetujui (jam)']);
+                foreach ($employees as $emp) {
+                    $recs = $recordsByEmp->get($emp->id, collect());
+                    $ots = $overtimeByEmp->get($emp->id, collect());
+                    $otMinutes = (int) $ots->sum(fn (OvertimeRequest $ot) => $ot->effectiveMinutes());
+                    fputcsv($out, [
+                        $month,
+                        $this->safeCsvCell($emp->nip),
+                        $this->safeCsvCell($emp->full_name),
+                        $this->safeCsvCell($emp->branch?->name ?? ''),
+                        $this->safeCsvCell($emp->department?->name ?? ''),
+                        $recs->where('status', 'present')->count(),
+                        $recs->where('status', 'late')->count(),
+                        (int) $recs->sum('late_minutes'),
+                        $recs->where('status', 'wfa')->count(),
+                        $recs->where('status', 'leave')->count(),
+                        $recs->where('status', 'sick')->count(),
+                        $recs->where('status', 'absent')->count(),
+                        $recs->where('status', 'incomplete')->count(),
+                        $recs->where('needs_review', true)->count(),
+                        round(((int) $recs->sum('work_minutes')) / 60, 1),
+                        round($otMinutes / 60, 1),
+                    ]);
+                }
+                fclose($out);
+            }, "rekap-kehadiran-{$month}.csv", [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, no-store, max-age=0',
+            ]);
+        }
+
+        // Daily CSV
+        $date = (string) $request->query('date', Carbon::now($tz)->toDateString());
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            $date = Carbon::now($tz)->toDateString();
+        }
+        $statusFilter = (string) $request->query('status', '');
+        $reviewOnly = $request->boolean('needs_review');
+
+        $rows = AttendanceRecord::query()
+            ->with(['employee:id,nip,full_name,department_id', 'employee.department:id,name', 'branch:id,code,name,timezone'])
+            ->whereDate('work_date', $date)
+            ->when($allowedBranchIds !== null, fn (Builder $q) => $q->whereIn('branch_id', $allowedBranchIds))
+            ->when($branchIdInt !== null, fn (Builder $q) => $q->where('branch_id', $branchIdInt))
+            ->when($reviewOnly, fn (Builder $q) => $q->where('needs_review', true))
+            ->when($statusFilter !== '' && array_key_exists($statusFilter, self::STATUS_LABELS), fn (Builder $q) => $q->where('status', $statusFilter))
+            ->orderBy('branch_id')
+            ->orderBy('employee_id')
+            ->get();
+
+        AuditLogger::record('attendance.exported', null, null, [
+            'format' => 'daily',
+            'date' => $date,
+            'count' => $rows->count(),
+        ], null, $user);
+
+        return response()->streamDownload(function () use ($rows, $tz): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Tanggal', 'NIP', 'Nama Karyawan', 'Cabang', 'Departemen', 'Mode', 'Status', 'Jam Masuk', 'Jam Pulang', 'Telat (mnt)', 'Pulang Cepat (mnt)', 'Durasi Kerja (mnt)', 'Jarak Masuk (m)', 'Perlu Review', 'Catatan']);
+            foreach ($rows as $r) {
+                $rowTz = $r->branch?->timezone ?? $tz;
+                fputcsv($out, [
+                    $r->work_date->toDateString(),
+                    $this->safeCsvCell($r->employee?->nip ?? ''),
+                    $this->safeCsvCell($r->employee?->full_name ?? ''),
+                    $this->safeCsvCell($r->branch?->name ?? ''),
+                    $this->safeCsvCell($r->employee?->department?->name ?? ''),
+                    strtoupper($r->work_mode),
+                    self::STATUS_LABELS[$r->status] ?? $r->status,
+                    $r->clock_in_at?->copy()->setTimezone($rowTz)->format('H:i') ?? '',
+                    $r->clock_out_at?->copy()->setTimezone($rowTz)->format('H:i') ?? '',
+                    $r->late_minutes,
+                    $r->early_leave_minutes,
+                    $r->work_minutes,
+                    $r->clock_in_distance_m ?? '',
+                    $r->needs_review ? 'Ya' : 'Tidak',
+                    $this->safeCsvCell($r->notes ?? ''),
+                ]);
+            }
+            fclose($out);
+        }, "rekap-kehadiran-{$date}.csv", [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
     }
 
     public function cancelOvertime(Request $request, OvertimeRequest $overtimeRequest): RedirectResponse
@@ -725,12 +1064,20 @@ class AttendanceController extends Controller
             'clock_in_iso' => $record->clock_in_at?->toISOString(),
             'clock_in_source' => $record->clock_in_source,
             'clock_in_distance_m' => $record->clock_in_distance_m,
+            'clock_in_lat' => $includeEmployee && $record->clock_in_lat !== null ? (float) $record->clock_in_lat : null,
+            'clock_in_lng' => $includeEmployee && $record->clock_in_lng !== null ? (float) $record->clock_in_lng : null,
             'clock_in_selfie_public_id' => $record->clockInSelfie?->public_id,
             'clock_out_at' => $record->clock_out_at?->copy()->setTimezone($timezone)->format('H:i'),
             'clock_out_iso' => $record->clock_out_at?->toISOString(),
             'clock_out_source' => $record->clock_out_source,
             'clock_out_distance_m' => $record->clock_out_distance_m,
+            'clock_out_lat' => $includeEmployee && $record->clock_out_lat !== null ? (float) $record->clock_out_lat : null,
+            'clock_out_lng' => $includeEmployee && $record->clock_out_lng !== null ? (float) $record->clock_out_lng : null,
             'clock_out_selfie_public_id' => $record->clockOutSelfie?->public_id,
+            'branch_lat' => $includeEmployee && $record->branch?->latitude !== null ? (float) $record->branch->latitude : null,
+            'branch_lng' => $includeEmployee && $record->branch?->longitude !== null ? (float) $record->branch->longitude : null,
+            'branch_name' => $includeEmployee ? $record->branch?->name : null,
+            'geofence_radius_m' => $includeEmployee ? $record->branch?->geofence_radius_m : null,
             'late_minutes' => $record->late_minutes,
             'early_leave_minutes' => $record->early_leave_minutes,
             'work_minutes' => $record->work_minutes,
@@ -760,6 +1107,16 @@ class AttendanceController extends Controller
      */
     private function serializeLeaveRequest(LeaveRequest $lr, bool $includeEmployee = false): array
     {
+        $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
+        $mime = $lr->attachment?->mime_type;
+        $canInline = $mime !== null && (str_starts_with($mime, 'image/') || $mime === 'application/pdf');
+        $attachmentUrl = $lr->attachment !== null
+            ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $lr->attachment->public_id])
+            : null;
+        $attachmentInlineUrl = $lr->attachment !== null && $canInline
+            ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $lr->attachment->public_id, 'inline' => 1])
+            : null;
+
         $payload = [
             'id' => $lr->id,
             'leave_type_name' => $lr->leaveType?->name,
@@ -772,6 +1129,9 @@ class AttendanceController extends Controller
             'delegate_name' => $lr->delegateEmployee?->full_name,
             'attachment_public_id' => $lr->attachment?->public_id,
             'attachment_name' => $lr->attachment?->original_name,
+            'attachment_mime' => $mime,
+            'attachment_url' => $attachmentUrl,
+            'attachment_inline_url' => $attachmentInlineUrl,
             'status' => $lr->status,
             'manager_approver_name' => $lr->managerApprover?->name,
             'expected_manager_name' => $lr->employee?->manager?->full_name,
@@ -803,10 +1163,12 @@ class AttendanceController extends Controller
         bool $includeCheck = false,
     ): array {
         $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
+        $otMime = $ot->attachment?->mime_type;
+        $canInlineOt = $otMime !== null && (str_starts_with($otMime, 'image/') || $otMime === 'application/pdf');
         $attachmentUrl = $ot->attachment !== null
             ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $ot->attachment->public_id])
             : null;
-        $attachmentInlineUrl = $ot->attachment !== null && str_starts_with((string) $ot->attachment->mime_type, 'image/')
+        $attachmentInlineUrl = $ot->attachment !== null && $canInlineOt
             ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $ot->attachment->public_id, 'inline' => 1])
             : null;
 
@@ -820,6 +1182,7 @@ class AttendanceController extends Controller
             'reason' => $ot->reason,
             'attachment_public_id' => $ot->attachment?->public_id,
             'attachment_name' => $ot->attachment?->original_name,
+            'attachment_mime' => $otMime,
             'attachment_url' => $attachmentUrl,
             'attachment_inline_url' => $attachmentInlineUrl,
             'status' => $ot->status,
@@ -930,5 +1293,17 @@ class AttendanceController extends Controller
                 ? URL::temporarySignedRoute('lampiran.signed', now()->addMinutes($ttl), ['attachment' => $rec->clockOutSelfie->public_id, 'inline' => 1])
                 : null,
         ];
+    }
+
+    /**
+     * Neutralize CSV formula injection in Excel/Sheets (leading =, +, -, @, tab, CR).
+     */
+    private function safeCsvCell(string $value): string
+    {
+        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 }

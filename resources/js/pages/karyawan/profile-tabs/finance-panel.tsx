@@ -1,5 +1,6 @@
-import { Banknote, Receipt, Wallet } from 'lucide-react';
+import { Banknote, CheckCircle2, Clock, Receipt, Wallet } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
+import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import {
     Card,
@@ -43,61 +44,39 @@ export function FinancePanel({ data }: { data: FinanceSummaryData }) {
     return (
         <div className="space-y-5">
             {/* Summary Strip */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Kasbon Berjalan
-                        </div>
-                        <div className="text-2xl font-semibold text-sky-600 tabular-nums dark:text-sky-400">
-                            {data.summary.active_loan_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            Sisa{' '}
-                            {formatRupiah(data.summary.active_loan_remaining)}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Kasbon Lunas
-                        </div>
-                        <div className="text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
-                            {data.summary.paid_off_loan_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            Total{' '}
-                            {formatRupiah(data.summary.paid_off_loan_amount)}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Klaim Diproses
-                        </div>
-                        <div className="text-2xl font-semibold text-amber-600 tabular-nums dark:text-amber-400">
-                            {data.summary.pending_reimb_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            Menunggu / siap cair
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Total Reimbursement Dibayar
-                        </div>
-                        <div className="text-xl font-semibold tabular-nums">
-                            {formatRupiah(data.summary.paid_reimb_amount)}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            Seluruh klaim selesai
-                        </div>
-                    </CardContent>
-                </Card>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                    label="Kasbon Berjalan"
+                    value={data.summary.active_loan_count}
+                    description={`Sisa ${formatRupiah(data.summary.active_loan_remaining)}`}
+                    hint="Potongan berjalan di payroll"
+                    icon={Wallet}
+                    tone="sky"
+                />
+                <StatCard
+                    label="Kasbon Lunas"
+                    value={data.summary.paid_off_loan_count}
+                    description={`Total ${formatRupiah(data.summary.paid_off_loan_amount)}`}
+                    hint="Cicilan selesai dibayar"
+                    icon={CheckCircle2}
+                    tone="emerald"
+                />
+                <StatCard
+                    label="Klaim Diproses"
+                    value={data.summary.pending_reimb_count}
+                    description="Menunggu / siap cair"
+                    hint="Reimbursement aktif"
+                    icon={Clock}
+                    tone="amber"
+                />
+                <StatCard
+                    label="Total Reimbursement Dibayar"
+                    value={formatRupiah(data.summary.paid_reimb_amount)}
+                    description="Seluruh klaim selesai"
+                    hint="Akumulasi pencairan"
+                    icon={Receipt}
+                    tone="teal"
+                />
             </div>
 
             {/* Kasbon & Pinjaman */}

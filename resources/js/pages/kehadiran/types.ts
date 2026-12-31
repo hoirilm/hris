@@ -33,12 +33,20 @@ export type AttendanceRow = {
     clock_in_iso: string | null;
     clock_in_source: string | null;
     clock_in_distance_m: number | null;
+    clock_in_lat?: number | null;
+    clock_in_lng?: number | null;
     clock_in_selfie_public_id: string | null;
     clock_out_at: string | null;
     clock_out_iso: string | null;
     clock_out_source: string | null;
     clock_out_distance_m: number | null;
+    clock_out_lat?: number | null;
+    clock_out_lng?: number | null;
     clock_out_selfie_public_id: string | null;
+    branch_lat?: number | null;
+    branch_lng?: number | null;
+    branch_name?: string | null;
+    geofence_radius_m?: number | null;
     late_minutes: number;
     early_leave_minutes: number;
     work_minutes: number;
@@ -88,6 +96,9 @@ export type LeaveRequestRow = {
     delegate_name: string | null;
     attachment_public_id: string | null;
     attachment_name: string | null;
+    attachment_mime: string | null;
+    attachment_url: string | null;
+    attachment_inline_url: string | null;
     status: string;
     manager_approver_name: string | null;
     expected_manager_name: string | null;
@@ -132,6 +143,7 @@ export type OvertimeRequestRow = {
     reason: string;
     attachment_public_id: string | null;
     attachment_name: string | null;
+    attachment_mime: string | null;
     attachment_url: string | null;
     attachment_inline_url: string | null;
     status: string;
@@ -200,4 +212,30 @@ export type DelegateOption = {
     id: number;
     nip: string;
     full_name: string;
+};
+
+export type MonthOption = {
+    value: string;
+    label: string;
+};
+
+export type PersonalAttendanceSummary = {
+    present: number;
+    late: number;
+    late_minutes: number;
+    wfa: number;
+    leave_sick: number;
+    incomplete: number;
+    absent: number;
+    total_work_minutes: number;
+};
+
+export type NotClockedInEmployee = {
+    id: number;
+    nip: string;
+    full_name: string;
+    branch_id: number;
+    branch_code: string | null;
+    department: string | null;
+    work_mode: string;
 };

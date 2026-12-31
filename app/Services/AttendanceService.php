@@ -193,6 +193,11 @@ class AttendanceService
         $needsReview = false;
         $autoNotes = [];
 
+        if ($this->isHoliday((int) $employee->company_id, (int) $branch->id, $workDate)) {
+            $needsReview = true;
+            $autoNotes[] = 'Clock-In tercatat pada hari libur/cuti bersama.';
+        }
+
         if ($workMode === 'wfo' && $branch->latitude !== null && $branch->longitude !== null) {
             if ($lat === null || $lng === null) {
                 throw ValidationException::withMessages([
@@ -398,6 +403,12 @@ class AttendanceService
             $clockOutSource = 'manual';
         }
 
+        if ($clockInAt !== null && $clockOutAt !== null && $clockOutAt->lessThanOrEqualTo($clockInAt)) {
+            throw ValidationException::withMessages([
+                'clock_out_time' => 'Jam pulang harus lebih besar dari jam masuk.',
+            ]);
+        }
+
         $schedule = $this->resolveSchedule($employee);
         $metrics = $this->calculateMetrics($workDate, $data['work_mode'], $clockInAt, $clockOutAt, $schedule, $tz);
 
@@ -446,6 +457,12 @@ class AttendanceService
 
         $clockInAt = ! empty($data['clock_in_time']) ? Carbon::parse($workDate.' '.$data['clock_in_time'], $tz)->utc() : null;
         $clockOutAt = ! empty($data['clock_out_time']) ? Carbon::parse($workDate.' '.$data['clock_out_time'], $tz)->utc() : null;
+
+        if ($clockInAt !== null && $clockOutAt !== null && $clockOutAt->lessThanOrEqualTo($clockInAt)) {
+            throw ValidationException::withMessages([
+                'clock_out_time' => 'Jam pulang harus lebih besar dari jam masuk.',
+            ]);
+        }
 
         $schedule = $this->resolveSchedule($employee);
         $metrics = $this->calculateMetrics($workDate, $data['work_mode'], $clockInAt, $clockOutAt, $schedule, $tz);

@@ -9,8 +9,13 @@ import {
     Paperclip,
     X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApprovalStepper } from '@/components/approval-stepper';
+import {
+    AttachmentPreviewDialog,
+    type AttachmentPreviewTarget,
+} from '@/components/attachment-preview-dialog';
+import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +25,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -39,8 +45,9 @@ import type {
 } from './types';
 
 type DecisionTarget = {
-    kind: 'leave' | 'overtime';
-    id: number;
+    kind: 'leave' | 'overtime' | 'bulk_leave' | 'bulk_overtime';
+    id?: number;
+    ids?: number[];
     decision: 'approve' | 'reject';
     label: string;
     requestedMinutes?: number;
@@ -79,10 +86,21 @@ export function ApprovalsPanel({
     pendingOvertimes: OvertimeRequestRow[];
 }) {
     const [target, setTarget] = useState<DecisionTarget | null>(null);
-    const [previewImage, setPreviewImage] = useState<{
-        title: string;
-        url: string;
-    } | null>(null);
+    const [preview, setPreview] = useState<AttachmentPreviewTarget | null>(
+        null,
+    );
+    const [selectedLeaveIds, setSelectedLeaveIds] = useState<number[]>([]);
+    const [selectedOtIds, setSelectedOtIds] = useState<number[]>([]);
+
+    useEffect(() => {
+        const validLeaves = new Set(pendingLeaves.map((l) => l.id));
+        setSelectedLeaveIds((prev) => prev.filter((id) => validLeaves.has(id)));
+    }, [pendingLeaves]);
+
+    useEffect(() => {
+        const validOts = new Set(pendingOvertimes.map((o) => o.id));
+        setSelectedOtIds((prev) => prev.filter((id) => validOts.has(id)));
+    }, [pendingOvertimes]);
 
     const form = useForm({
         decision: 'approve' as 'approve' | 'reject',
@@ -101,11 +119,37 @@ export function ApprovalsPanel({
             decision_note: '',
             approved_minutes: defaultMinutes,
         });
+        form.clearErrors();
     };
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!target) return;
+
+        if (target.kind === 'bulk_leave' || target.kind === 'bulk_overtime') {
+            const url =
+                target.kind === 'bulk_leave'
+                    ? '/kehadiran/bulk-cuti'
+                    : '/kehadiran/bulk-lembur';
+            form.transform((d) => ({
+                ids: target.ids ?? [],
+                decision: d.decision,
+                decision_note: d.decision_note,
+            }));
+            form.post(url, {
+                preserveScroll: true,
+                onSuccess: () => {
+                    if (target.kind === 'bulk_leave') {
+                        setSelectedLeaveIds([]);
+                    } else {
+                        setSelectedOtIds([]);
+                    }
+                    setTarget(null);
+                },
+            });
+            return;
+        }
+
         const url =
             target.kind === 'leave'
                 ? `/kehadiran/cuti/${target.id}/keputusan`
@@ -146,6 +190,60 @@ export function ApprovalsPanel({
                     <CardDescription>
                         Pengajuan bawahan / cabang yang perlu keputusan
                     </CardDescription>
+                    {pendingLeaves.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-xs">
+                                <Checkbox
+                                    checked={
+                                        selectedLeaveIds.length ===
+                                        pendingLeaves.length
+                                    }
+                                    onCheckedChange={(v) =>
+                                        setSelectedLeaveIds(
+                                            v
+                                                ? pendingLeaves.map((l) => l.id)
+                                                : [],
+                                        )
+                                    }
+                                />
+                                Pilih semua
+                            </label>
+                            {selectedLeaveIds.length > 0 && (
+                                <>
+                                    <Button
+                                        size="sm"
+                                        onClick={() =>
+                                            openDecision({
+                                                kind: 'bulk_leave',
+                                                ids: selectedLeaveIds,
+                                                decision: 'approve',
+                                                label: `Setujui ${selectedLeaveIds.length} Pengajuan Cuti?`,
+                                            })
+                                        }
+                                    >
+                                        <Check className="mr-1 size-3.5" />
+                                        Setujui ({selectedLeaveIds.length})
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="text-destructive hover:text-destructive"
+                                        onClick={() =>
+                                            openDecision({
+                                                kind: 'bulk_leave',
+                                                ids: selectedLeaveIds,
+                                                decision: 'reject',
+                                                label: `Tolak ${selectedLeaveIds.length} Pengajuan Cuti?`,
+                                            })
+                                        }
+                                    >
+                                        <X className="mr-1 size-3.5" />
+                                        Tolak ({selectedLeaveIds.length})
+                                    </Button>
+                                </>
+                            )}
+                        </div>
+                    )}
                 </CardHeader>
                 <CardContent>
                     {pendingLeaves.length === 0 ? (
@@ -160,18 +258,49 @@ export function ApprovalsPanel({
                                     className="space-y-2 py-3 text-sm"
                                 >
                                     <div className="flex items-start justify-between gap-2">
-                                        <div>
-                                            <div className="font-semibold">
-                                                {lr.employee?.full_name}{' '}
-                                                <span className="font-normal text-muted-foreground">
-                                                    ({lr.employee?.branch_code})
-                                                </span>
-                                            </div>
-                                            <div className="text-xs text-muted-foreground">
-                                                {lr.leave_type_name} ·{' '}
-                                                {formatDateId(lr.start_date)} –{' '}
-                                                {formatDateId(lr.end_date)} (
-                                                {lr.days_count} hari)
+                                        <div className="flex items-start gap-2.5">
+                                            <Checkbox
+                                                className="mt-0.5"
+                                                checked={selectedLeaveIds.includes(
+                                                    lr.id,
+                                                )}
+                                                onCheckedChange={() =>
+                                                    setSelectedLeaveIds(
+                                                        (prev) =>
+                                                            prev.includes(lr.id)
+                                                                ? prev.filter(
+                                                                      (x) =>
+                                                                          x !==
+                                                                          lr.id,
+                                                                  )
+                                                                : [
+                                                                      ...prev,
+                                                                      lr.id,
+                                                                  ],
+                                                    )
+                                                }
+                                            />
+                                            <div>
+                                                <div className="font-semibold">
+                                                    {lr.employee?.full_name}{' '}
+                                                    <span className="font-normal text-muted-foreground">
+                                                        (
+                                                        {
+                                                            lr.employee
+                                                                ?.branch_code
+                                                        }
+                                                        )
+                                                    </span>
+                                                </div>
+                                                <div className="text-xs text-muted-foreground">
+                                                    {lr.leave_type_name} ·{' '}
+                                                    {formatDateId(
+                                                        lr.start_date,
+                                                    )}{' '}
+                                                    –{' '}
+                                                    {formatDateId(lr.end_date)}{' '}
+                                                    ({lr.days_count} hari)
+                                                </div>
                                             </div>
                                         </div>
                                         <Badge variant="outline">
@@ -188,16 +317,35 @@ export function ApprovalsPanel({
                                         }
                                         hrName={lr.hr_approver_name}
                                     />
-                                    {lr.attachment_public_id && (
-                                        <a
-                                            href={`/lampiran/${lr.attachment_public_id}`}
-                                            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                                        >
-                                            <Paperclip className="size-3" />
-                                            {lr.attachment_name ??
-                                                'Lihat Lampiran'}
-                                        </a>
-                                    )}
+                                    {lr.attachment_url &&
+                                        (lr.attachment_inline_url ? (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setPreview({
+                                                        title: `Lampiran Cuti — ${lr.employee?.full_name}`,
+                                                        url: lr.attachment_inline_url!,
+                                                        downloadUrl:
+                                                            lr.attachment_url,
+                                                        mime: lr.attachment_mime,
+                                                        name: lr.attachment_name,
+                                                    })
+                                                }
+                                                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                            >
+                                                <Eye className="size-3" />
+                                                Lihat Lampiran
+                                            </button>
+                                        ) : (
+                                            <a
+                                                href={lr.attachment_url}
+                                                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                                            >
+                                                <Paperclip className="size-3" />
+                                                {lr.attachment_name ??
+                                                    'Unduh Lampiran'}
+                                            </a>
+                                        ))}
                                     <div className="flex gap-2 pt-1">
                                         <Button
                                             size="sm"
@@ -249,6 +397,62 @@ export function ApprovalsPanel({
                     <CardDescription>
                         Lembur dengan verifikasi absensi aktual & bukti kerja
                     </CardDescription>
+                    {pendingOvertimes.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <label className="flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-xs">
+                                <Checkbox
+                                    checked={
+                                        selectedOtIds.length ===
+                                        pendingOvertimes.length
+                                    }
+                                    onCheckedChange={(v) =>
+                                        setSelectedOtIds(
+                                            v
+                                                ? pendingOvertimes.map(
+                                                      (o) => o.id,
+                                                  )
+                                                : [],
+                                        )
+                                    }
+                                />
+                                Pilih semua
+                            </label>
+                            {selectedOtIds.length > 0 && (
+                                <>
+                                    <Button
+                                        size="sm"
+                                        onClick={() =>
+                                            openDecision({
+                                                kind: 'bulk_overtime',
+                                                ids: selectedOtIds,
+                                                decision: 'approve',
+                                                label: `Setujui ${selectedOtIds.length} Pengajuan Lembur?`,
+                                            })
+                                        }
+                                    >
+                                        <Check className="mr-1 size-3.5" />
+                                        Setujui ({selectedOtIds.length})
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="text-destructive hover:text-destructive"
+                                        onClick={() =>
+                                            openDecision({
+                                                kind: 'bulk_overtime',
+                                                ids: selectedOtIds,
+                                                decision: 'reject',
+                                                label: `Tolak ${selectedOtIds.length} Pengajuan Lembur?`,
+                                            })
+                                        }
+                                    >
+                                        <X className="mr-1 size-3.5" />
+                                        Tolak ({selectedOtIds.length})
+                                    </Button>
+                                </>
+                            )}
+                        </div>
+                    )}
                 </CardHeader>
                 <CardContent>
                     {pendingOvertimes.length === 0 ? (
@@ -266,37 +470,64 @@ export function ApprovalsPanel({
                                         className="space-y-2.5 py-3 text-sm"
                                     >
                                         <div className="flex items-start justify-between gap-2">
-                                            <div>
-                                                <div className="font-semibold">
-                                                    {ot.employee?.full_name}{' '}
-                                                    <span className="font-normal text-muted-foreground">
-                                                        (
-                                                        {
-                                                            ot.employee
-                                                                ?.branch_code
-                                                        }
-                                                        )
-                                                    </span>
-                                                </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    {formatDateId(ot.work_date)}{' '}
-                                                    · {ot.start_time}–
-                                                    {ot.end_time} (
-                                                    {formatMinutes(
-                                                        ot.duration_minutes,
+                                            <div className="flex items-start gap-2.5">
+                                                <Checkbox
+                                                    className="mt-0.5"
+                                                    checked={selectedOtIds.includes(
+                                                        ot.id,
                                                     )}
-                                                    )
-                                                    {ot.approved_minutes !==
-                                                        null &&
-                                                        ot.approved_minutes !==
-                                                            ot.duration_minutes && (
-                                                            <span className="ml-1.5 font-medium text-primary">
-                                                                · Tahap 1:{' '}
-                                                                {formatMinutes(
-                                                                    ot.approved_minutes,
-                                                                )}
-                                                            </span>
+                                                    onCheckedChange={() =>
+                                                        setSelectedOtIds(
+                                                            (prev) =>
+                                                                prev.includes(
+                                                                    ot.id,
+                                                                )
+                                                                    ? prev.filter(
+                                                                          (x) =>
+                                                                              x !==
+                                                                              ot.id,
+                                                                      )
+                                                                    : [
+                                                                          ...prev,
+                                                                          ot.id,
+                                                                      ],
+                                                        )
+                                                    }
+                                                />
+                                                <div>
+                                                    <div className="font-semibold">
+                                                        {ot.employee?.full_name}{' '}
+                                                        <span className="font-normal text-muted-foreground">
+                                                            (
+                                                            {
+                                                                ot.employee
+                                                                    ?.branch_code
+                                                            }
+                                                            )
+                                                        </span>
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {formatDateId(
+                                                            ot.work_date,
+                                                        )}{' '}
+                                                        · {ot.start_time}–
+                                                        {ot.end_time} (
+                                                        {formatMinutes(
+                                                            ot.duration_minutes,
                                                         )}
+                                                        )
+                                                        {ot.approved_minutes !==
+                                                            null &&
+                                                            ot.approved_minutes !==
+                                                                ot.duration_minutes && (
+                                                                <span className="ml-1.5 font-medium text-primary">
+                                                                    · Tahap 1:{' '}
+                                                                    {formatMinutes(
+                                                                        ot.approved_minutes,
+                                                                    )}
+                                                                </span>
+                                                            )}
+                                                    </div>
                                                 </div>
                                             </div>
                                             <Badge variant="outline">
@@ -371,12 +602,11 @@ export function ApprovalsPanel({
                                                             <button
                                                                 type="button"
                                                                 onClick={() =>
-                                                                    setPreviewImage(
-                                                                        {
-                                                                            title: `Selfie Masuk — ${ot.employee?.full_name}`,
-                                                                            url: check.clock_in_selfie_url!,
-                                                                        },
-                                                                    )
+                                                                    setPreview({
+                                                                        title: `Selfie Masuk — ${ot.employee?.full_name}`,
+                                                                        url: check.clock_in_selfie_url!,
+                                                                        mime: 'image/jpeg',
+                                                                    })
                                                                 }
                                                                 className="inline-flex items-center gap-1 text-primary hover:underline"
                                                             >
@@ -388,12 +618,11 @@ export function ApprovalsPanel({
                                                             <button
                                                                 type="button"
                                                                 onClick={() =>
-                                                                    setPreviewImage(
-                                                                        {
-                                                                            title: `Selfie Pulang — ${ot.employee?.full_name}`,
-                                                                            url: check.clock_out_selfie_url!,
-                                                                        },
-                                                                    )
+                                                                    setPreview({
+                                                                        title: `Selfie Pulang — ${ot.employee?.full_name}`,
+                                                                        url: check.clock_out_selfie_url!,
+                                                                        mime: 'image/jpeg',
+                                                                    })
                                                                 }
                                                                 className="inline-flex items-center gap-1 text-primary hover:underline"
                                                             >
@@ -407,33 +636,35 @@ export function ApprovalsPanel({
                                         )}
 
                                         {/* Level 2: Overtime Evidence Attachment */}
-                                        {ot.attachment_url && (
-                                            <div className="flex flex-wrap items-center gap-3 text-xs">
-                                                {ot.attachment_inline_url && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setPreviewImage({
-                                                                title: `Bukti Lembur — ${ot.employee?.full_name}`,
-                                                                url: ot.attachment_inline_url!,
-                                                            })
-                                                        }
-                                                        className="inline-flex items-center gap-1 text-primary hover:underline"
-                                                    >
-                                                        <Eye className="size-3" />
-                                                        Lihat Bukti
-                                                    </button>
-                                                )}
+                                        {ot.attachment_url &&
+                                            (ot.attachment_inline_url ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setPreview({
+                                                            title: `Bukti Lembur — ${ot.employee?.full_name}`,
+                                                            url: ot.attachment_inline_url!,
+                                                            downloadUrl:
+                                                                ot.attachment_url,
+                                                            mime: ot.attachment_mime,
+                                                            name: ot.attachment_name,
+                                                        })
+                                                    }
+                                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                                >
+                                                    <Eye className="size-3" />
+                                                    Lihat Bukti Lembur
+                                                </button>
+                                            ) : (
                                                 <a
                                                     href={ot.attachment_url}
-                                                    className="inline-flex items-center gap-1 text-primary hover:underline"
+                                                    className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                                 >
                                                     <Paperclip className="size-3" />
                                                     {ot.attachment_name ??
                                                         'Unduh Bukti Lembur'}
                                                 </a>
-                                            </div>
-                                        )}
+                                            ))}
 
                                         <ApprovalStepper
                                             status={ot.status}
@@ -523,7 +754,7 @@ export function ApprovalsPanel({
                                         id="approved-minutes"
                                         type="number"
                                         min={1}
-                                        max={720}
+                                        max={target.requestedMinutes ?? 720}
                                         value={form.data.approved_minutes}
                                         onChange={(e) =>
                                             form.setData(
@@ -532,6 +763,9 @@ export function ApprovalsPanel({
                                             )
                                         }
                                         required
+                                    />
+                                    <InputError
+                                        message={form.errors.approved_minutes}
                                     />
                                     {target.suggestedMinutes &&
                                         target.suggestedMinutes > 0 &&
@@ -562,7 +796,9 @@ export function ApprovalsPanel({
                             )}
                         <div className="grid gap-1.5">
                             <Label htmlFor="decision-note">
-                                Catatan Keputusan (Opsional)
+                                {target?.decision === 'reject'
+                                    ? 'Alasan Penolakan *'
+                                    : 'Catatan Keputusan (Opsional)'}
                             </Label>
                             <Input
                                 id="decision-note"
@@ -575,10 +811,12 @@ export function ApprovalsPanel({
                                 }
                                 placeholder={
                                     target?.decision === 'reject'
-                                        ? 'Alasan penolakan'
+                                        ? 'Jelaskan alasan penolakan'
                                         : 'Catatan tambahan untuk karyawan'
                                 }
+                                required={target?.decision === 'reject'}
                             />
+                            <InputError message={form.errors.decision_note} />
                         </div>
                         <DialogFooter>
                             <Button
@@ -607,29 +845,11 @@ export function ApprovalsPanel({
                 </DialogContent>
             </Dialog>
 
-            {/* Selfie / Evidence Preview Dialog */}
-            <Dialog
-                open={previewImage !== null}
-                onOpenChange={(open) => !open && setPreviewImage(null)}
-            >
-                <DialogContent className="max-w-lg">
-                    <DialogHeader>
-                        <DialogTitle className="text-base">
-                            {previewImage?.title}
-                        </DialogTitle>
-                        <DialogDescription className="sr-only">
-                            Pratinjau gambar bukti absensi atau lembur.
-                        </DialogDescription>
-                    </DialogHeader>
-                    {previewImage && (
-                        <img
-                            src={previewImage.url}
-                            alt={previewImage.title}
-                            className="max-h-[70vh] w-full rounded-xl border object-contain"
-                        />
-                    )}
-                </DialogContent>
-            </Dialog>
+            {/* Selfie / Evidence Preview Dialog (Image & PDF) */}
+            <AttachmentPreviewDialog
+                preview={preview}
+                onClose={() => setPreview(null)}
+            />
         </div>
     );
 }

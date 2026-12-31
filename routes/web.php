@@ -72,13 +72,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/clock-in', [AttendanceController::class, 'clockIn'])->name('clock-in');
         Route::post('/clock-out', [AttendanceController::class, 'clockOut'])->name('clock-out');
         Route::post('/manual', [AttendanceController::class, 'storeManual'])->name('manual');
+        Route::get('/rekap/export', [AttendanceController::class, 'exportRecap'])->middleware('throttle:10,1')->name('recap.export');
         Route::post('/rekap/{record}/tinjau', [AttendanceController::class, 'reviewRecord'])->name('review');
 
         Route::post('/cuti', [AttendanceController::class, 'storeLeave'])->name('leave.store');
+        Route::post('/bulk-cuti', [AttendanceController::class, 'bulkDecideLeave'])->name('leave.bulk-decide');
         Route::post('/cuti/{leaveRequest}/keputusan', [AttendanceController::class, 'decideLeave'])->name('leave.decide');
         Route::post('/cuti/{leaveRequest}/batal', [AttendanceController::class, 'cancelLeave'])->name('leave.cancel');
+        Route::post('/cuti/{leaveRequest}/revoke', [AttendanceController::class, 'revokeLeave'])->name('leave.revoke');
 
         Route::post('/lembur', [AttendanceController::class, 'storeOvertime'])->name('overtime.store');
+        Route::post('/bulk-lembur', [AttendanceController::class, 'bulkDecideOvertime'])->name('overtime.bulk-decide');
         Route::post('/lembur/{overtimeRequest}/keputusan', [AttendanceController::class, 'decideOvertime'])->name('overtime.decide');
         Route::post('/lembur/{overtimeRequest}/batal', [AttendanceController::class, 'cancelOvertime'])->name('overtime.cancel');
 

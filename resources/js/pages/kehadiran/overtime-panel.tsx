@@ -1,8 +1,19 @@
 import { router, useForm } from '@inertiajs/react';
-import { Clock4, Paperclip, Send, X } from 'lucide-react';
+import { Clock4, Eye, Paperclip, Send, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ApprovalStepper } from '@/components/approval-stepper';
+import {
+    AttachmentPreviewDialog,
+    type AttachmentPreviewTarget,
+} from '@/components/attachment-preview-dialog';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import InputError from '@/components/input-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -49,6 +60,10 @@ export function OvertimePanel({
 }) {
     const [cancelTargetId, setCancelTargetId] = useState<number | null>(null);
     const [cancelling, setCancelling] = useState(false);
+    const [preview, setPreview] = useState<AttachmentPreviewTarget | null>(
+        null,
+    );
+    const [statusFilter, setStatusFilter] = useState('all');
     const form = useForm<{
         work_date: string;
         start_time: string;
@@ -63,12 +78,33 @@ export function OvertimePanel({
         attachment: null,
     });
 
-    const previewMinutes = useMemo(() => {
+    const { previewMinutes, isOvernight } = useMemo(() => {
         const [sh, sm] = form.data.start_time.split(':').map(Number);
         const [eh, em] = form.data.end_time.split(':').map(Number);
-        if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) return 0;
-        return eh * 60 + em - (sh * 60 + sm);
+        if ([sh, sm, eh, em].some((n) => Number.isNaN(n))) {
+            return { previewMinutes: 0, isOvernight: false };
+        }
+        const startMin = sh * 60 + sm;
+        const endMin = eh * 60 + em;
+        if (endMin === startMin) {
+            return { previewMinutes: 0, isOvernight: false };
+        }
+        const overnight = endMin < startMin;
+        return {
+            previewMinutes: overnight
+                ? endMin + 1440 - startMin
+                : endMin - startMin,
+            isOvernight: overnight,
+        };
     }, [form.data.start_time, form.data.end_time]);
+
+    const filteredRequests = useMemo(
+        () =>
+            statusFilter === 'all'
+                ? myRequests
+                : myRequests.filter((ot) => ot.status === statusFilter),
+        [myRequests, statusFilter],
+    );
 
     if (!employeeProfile) {
         return (
@@ -170,10 +206,17 @@ export function OvertimePanel({
                         <div className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
                             Estimasi durasi:{' '}
                             <span className="font-semibold text-foreground">
-                                {previewMinutes > 0
+                                {previewMinutes > 0 && previewMinutes <= 720
                                     ? formatMinutes(previewMinutes)
-                                    : 'Jam tidak valid'}
+                                    : previewMinutes > 720
+                                      ? `${formatMinutes(previewMinutes)} (melebihi maks. 12 jam)`
+                                      : 'Jam tidak valid'}
                             </span>
+                            {isOvernight && previewMinutes <= 720 && (
+                                <span className="ml-1.5 text-primary">
+                                    (lintas tengah malam)
+                                </span>
+                            )}
                         </div>
 
                         <div className="grid gap-1.5">
@@ -216,7 +259,11 @@ export function OvertimePanel({
                         <Button
                             type="submit"
                             className="w-full"
-                            disabled={form.processing || previewMinutes <= 0}
+                            disabled={
+                                form.processing ||
+                                previewMinutes <= 0 ||
+                                previewMinutes > 720
+                            }
                         >
                             {form.processing ? (
                                 <Spinner />
@@ -230,22 +277,48 @@ export function OvertimePanel({
             </Card>
 
             <Card className="lg:col-span-3">
-                <CardHeader>
-                    <CardTitle className="text-base">
-                        Riwayat Pengajuan Lembur
-                    </CardTitle>
-                    <CardDescription>
-                        Status persetujuan atasan & HR
-                    </CardDescription>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <CardTitle className="text-base">
+                            Riwayat Pengajuan Lembur
+                        </CardTitle>
+                        <CardDescription>
+                            Status persetujuan atasan & HR
+                        </CardDescription>
+                    </div>
+                    <Select
+                        value={statusFilter}
+                        onValueChange={setStatusFilter}
+                    >
+                        <SelectTrigger className="h-8 w-40 text-xs">
+                            <SelectValue placeholder="Semua Status" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem value="all">Semua Status</SelectItem>
+                            <SelectItem value="pending_manager">
+                                Menunggu Atasan
+                            </SelectItem>
+                            <SelectItem value="pending_hr">
+                                Menunggu HR
+                            </SelectItem>
+                            <SelectItem value="approved">Disetujui</SelectItem>
+                            <SelectItem value="rejected">Ditolak</SelectItem>
+                            <SelectItem value="cancelled">
+                                Dibatalkan
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
                 </CardHeader>
                 <CardContent>
-                    {myRequests.length === 0 ? (
+                    {filteredRequests.length === 0 ? (
                         <p className="py-8 text-center text-sm text-muted-foreground">
-                            Belum ada pengajuan lembur.
+                            {myRequests.length === 0
+                                ? 'Belum ada pengajuan lembur.'
+                                : 'Tidak ada pengajuan dengan status ini.'}
                         </p>
                     ) : (
                         <div className="divide-y">
-                            {myRequests.map((ot) => (
+                            {filteredRequests.map((ot) => (
                                 <div
                                     key={ot.id}
                                     className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between"
@@ -284,16 +357,35 @@ export function OvertimePanel({
                                         <div className="text-xs">
                                             {ot.reason}
                                         </div>
-                                        {ot.attachment_url && (
-                                            <a
-                                                href={ot.attachment_url}
-                                                className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                                            >
-                                                <Paperclip className="size-3" />
-                                                {ot.attachment_name ??
-                                                    'Unduh Bukti Lembur'}
-                                            </a>
-                                        )}
+                                        {ot.attachment_url &&
+                                            (ot.attachment_inline_url ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setPreview({
+                                                            title: `Bukti Lembur — ${formatDateId(ot.work_date)}`,
+                                                            url: ot.attachment_inline_url!,
+                                                            downloadUrl:
+                                                                ot.attachment_url,
+                                                            mime: ot.attachment_mime,
+                                                            name: ot.attachment_name,
+                                                        })
+                                                    }
+                                                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                                                >
+                                                    <Eye className="size-3" />
+                                                    Lihat Bukti Lembur
+                                                </button>
+                                            ) : (
+                                                <a
+                                                    href={ot.attachment_url}
+                                                    className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                                                >
+                                                    <Paperclip className="size-3" />
+                                                    {ot.attachment_name ??
+                                                        'Unduh Bukti Lembur'}
+                                                </a>
+                                            ))}
                                         {ot.decision_note && (
                                             <div className="text-xs text-muted-foreground italic">
                                                 Catatan: {ot.decision_note}
@@ -341,6 +433,11 @@ export function OvertimePanel({
                 confirmLabel="Ya, Batalkan"
                 loading={cancelling}
                 onConfirm={confirmCancel}
+            />
+
+            <AttachmentPreviewDialog
+                preview={preview}
+                onClose={() => setPreview(null)}
             />
         </div>
     );

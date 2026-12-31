@@ -1,5 +1,6 @@
-import { CalendarDays, Clock, Timer } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Clock, Timer } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
+import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import {
     Card,
@@ -57,61 +58,41 @@ export function TimeManagementPanel({ data }: { data: TimeManagementData }) {
     return (
         <div className="space-y-5">
             {/* Summary Strip */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Hadir ({data.month_label})
-                        </div>
-                        <div className="text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
-                            {data.summary.present_days} hr
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            Alpa: {data.summary.absent_days} hr
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Keterlambatan
-                        </div>
-                        <div className="text-2xl font-semibold text-amber-600 tabular-nums dark:text-amber-400">
-                            {data.summary.late_days}×
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            Total {data.summary.late_minutes} menit
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Lembur Disetujui
-                        </div>
-                        <div className="text-2xl font-semibold text-sky-600 tabular-nums dark:text-sky-400">
-                            {formatMinutes(
-                                data.summary.approved_overtime_minutes,
-                            )}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            Periode {data.month_label}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Sisa Cuti ({data.year})
-                        </div>
-                        <div className="text-2xl font-semibold tabular-nums">
-                            {data.summary.total_leave_remaining} hr
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                            Total seluruh jenis cuti
-                        </div>
-                    </CardContent>
-                </Card>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                    label={`Hadir (${data.month_label})`}
+                    value={`${data.summary.present_days} hr`}
+                    description={`Alpa: ${data.summary.absent_days} hr`}
+                    hint="Total kehadiran bulan ini"
+                    icon={CheckCircle2}
+                    tone="emerald"
+                />
+                <StatCard
+                    label="Keterlambatan"
+                    value={`${data.summary.late_days}×`}
+                    description={`Total ${data.summary.late_minutes} menit`}
+                    hint="Akumulasi telat bulan ini"
+                    icon={Clock}
+                    tone="amber"
+                />
+                <StatCard
+                    label="Lembur Disetujui"
+                    value={formatMinutes(
+                        data.summary.approved_overtime_minutes,
+                    )}
+                    description={`Periode ${data.month_label}`}
+                    hint="Masuk hitungan payroll"
+                    icon={Timer}
+                    tone="sky"
+                />
+                <StatCard
+                    label={`Sisa Cuti (${data.year})`}
+                    value={`${data.summary.total_leave_remaining} hr`}
+                    description="Total seluruh jenis cuti"
+                    hint="Saldo aktif tersedia"
+                    icon={CalendarDays}
+                    tone="teal"
+                />
             </div>
 
             {/* Kehadiran */}

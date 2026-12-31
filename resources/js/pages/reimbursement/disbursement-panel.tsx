@@ -2,15 +2,19 @@ import { router } from '@inertiajs/react';
 import {
     Banknote,
     Calendar,
+    CheckCircle2,
     ChevronLeft,
     ChevronRight,
+    Clock,
     Download,
     Info,
     RotateCcw,
     Search,
+    TrendingUp,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
+import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -174,75 +178,41 @@ export function DisbursementPanel({
     return (
         <div className="space-y-5">
             {/* 4 Balanced KPI Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Siap Dicairkan
-                        </div>
-                        <div className="text-2xl font-semibold tabular-nums">
-                            {financeStats.awaiting_payout}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(financeStats.awaiting_amount)}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground tabular-nums">
-                            {financeStats.awaiting_separate_count} transfer ·{' '}
-                            {financeStats.awaiting_payroll_count} via payroll
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Menunggu Persetujuan
-                        </div>
-                        <div className="text-2xl font-semibold text-amber-600 tabular-nums dark:text-amber-400">
-                            {financeStats.pending_approval_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(financeStats.pending_approval_amount)}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">
-                            Tahap atasan & finance
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Dibayar Bulan Ini
-                        </div>
-                        <div className="text-2xl font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
-                            {financeStats.paid_month_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(financeStats.paid_month_amount)}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">
-                            Realisasi bulan berjalan
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="space-y-1">
-                        <div className="text-xs text-muted-foreground">
-                            Total Dibayar Tahun Ini
-                        </div>
-                        <div className="text-2xl font-semibold tabular-nums">
-                            {financeStats.paid_year_count}
-                        </div>
-                        <div className="text-xs text-muted-foreground tabular-nums">
-                            {formatRupiah(financeStats.paid_year_amount)}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">
-                            Akumulasi tahun berjalan
-                        </div>
-                    </CardContent>
-                </Card>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                    label="Siap Dicairkan"
+                    value={financeStats.awaiting_payout}
+                    description={formatRupiah(financeStats.awaiting_amount)}
+                    hint={`${financeStats.awaiting_separate_count} transfer · ${financeStats.awaiting_payroll_count} via payroll`}
+                    icon={Banknote}
+                    tone="sky"
+                />
+                <StatCard
+                    label="Menunggu Persetujuan"
+                    value={financeStats.pending_approval_count}
+                    description={formatRupiah(
+                        financeStats.pending_approval_amount,
+                    )}
+                    hint="Tahap atasan & finance"
+                    icon={Clock}
+                    tone="amber"
+                />
+                <StatCard
+                    label="Dibayar Bulan Ini"
+                    value={financeStats.paid_month_count}
+                    description={formatRupiah(financeStats.paid_month_amount)}
+                    hint="Realisasi bulan berjalan"
+                    icon={CheckCircle2}
+                    tone="emerald"
+                />
+                <StatCard
+                    label="Total Dibayar Tahun Ini"
+                    value={financeStats.paid_year_count}
+                    description={formatRupiah(financeStats.paid_year_amount)}
+                    hint="Akumulasi tahun berjalan"
+                    icon={TrendingUp}
+                    tone="teal"
+                />
             </div>
 
             <Card>

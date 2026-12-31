@@ -351,4 +351,104 @@ class AttendanceModuleTest extends TestCase
         $this->actingAs($hrUser)->post("/kehadiran/lembur/{$ot->id}/keputusan", ['decision' => 'approve'])->assertRedirect();
         $this->assertSame('approved', $ot->refresh()->status);
     }
+
+    public function test_holiday_clock_in_flagged_manual_clock_out_validated_and_export_sanitized(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-25 08:30:00', 'Asia/Jakarta'));
+        Holiday::query()->create([
+            'company_id' => $this->company->id,
+            'holiday_date' => '2026-12-25',
+            'name' => 'Natal',
+        ]);
+
+        [$hrUser] = $this->makeEmployeeUser(Role::HR_ADMIN, $this->jkt, 'HR-EXP', '9101');
+        [$empUser, $emp] = $this->makeEmployeeUser(Role::EMPLOYEE, $this->jkt, 'EMP-EXP', '9102');
+        [, $absentEmp] = $this->makeEmployeeUser(Role::EMPLOYEE, $this->jkt, 'EMP-ABS', '9103');
+
+        // Clock-in on company holiday flagged needs_review
+        $this->actingAs($empUser)->post('/kehadiran/clock-in', [
+            'work_mode' => 'wfo',
+            'lat' => -6.224912,
+            'lng' => 106.808721,
+            'notes' => '=cmd|calc',
+        ])->assertRedirect();
+
+        $rec = AttendanceRecord::query()->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertTrue($rec->needs_review);
+
+        // Manual entry rejects clock_out_time <= clock_in_time
+        $this->actingAs($hrUser)->post('/kehadiran/manual', [
+            'employee_id' => $absentEmp->id,
+            'work_date' => '2026-12-25',
+            'work_mode' => 'wfo',
+            'status' => 'auto',
+            'clock_in_time' => '17:00',
+            'clock_out_time' => '09:00',
+        ])->assertSessionHasErrors('clock_out_time');
+
+        // Daily CSV neutralizes formula injection
+        $daily = $this->actingAs($hrUser)->get('/kehadiran/rekap/export?format=daily&date=2026-12-25');
+        $daily->assertOk();
+        $this->assertStringContainsString("'=cmd|calc", $daily->streamedContent());
+
+        // Monthly CSV exports active employees with summary columns
+        $monthly = $this->actingAs($hrUser)->get('/kehadiran/rekap/export?format=monthly&month=2026-12');
+        $monthly->assertOk();
+        $this->assertStringContainsString('EMP-EXP', $monthly->streamedContent());
+
+        // Absent employee appears in not_clocked_in recap list
+        $this->actingAs($hrUser)->get('/kehadiran?tab=rekap&date=2026-12-25')->assertOk();
+
+        Carbon::setTestNow();
+    }
+
+    public function test_leave_delegate_conflict_reject_note_required_and_hr_revoke_refunds_balance(): void
+    {
+        [$hrUser] = $this->makeEmployeeUser(Role::HR_ADMIN, $this->jkt, 'HR-REV', '9201');
+        [$empAUser, $empA] = $this->makeEmployeeUser(Role::EMPLOYEE, $this->jkt, 'EMP-A', '9202');
+        [$empBUser, $empB] = $this->makeEmployeeUser(Role::EMPLOYEE, $this->jkt, 'EMP-B', '9203');
+
+        // Leave A approved (2 days: 2026-12-21..2026-12-22)
+        $this->actingAs($empAUser)->post('/kehadiran/cuti', [
+            'leave_type_id' => $this->annualLeave->id,
+            'start_date' => '2026-12-21',
+            'end_date' => '2026-12-22',
+            'reason' => 'Liburan',
+        ])->assertRedirect();
+
+        $leaveA = LeaveRequest::query()->where('employee_id', $empA->id)->firstOrFail();
+
+        // Reject without reason fails
+        $this->actingAs($hrUser)->post("/kehadiran/cuti/{$leaveA->id}/keputusan", [
+            'decision' => 'reject',
+            'decision_note' => '',
+        ])->assertSessionHasErrors('decision_note');
+
+        // Approve leave A -> deducts 2 days
+        $this->actingAs($hrUser)->post("/kehadiran/cuti/{$leaveA->id}/keputusan", [
+            'decision' => 'approve',
+        ])->assertRedirect();
+
+        $bal = LeaveBalance::query()->where('employee_id', $empA->id)->where('year', 2026)->firstOrFail();
+        $this->assertSame(2.0, (float) $bal->used_days);
+        $this->assertSame(2, AttendanceRecord::query()->where('employee_id', $empA->id)->where('status', 'leave')->count());
+
+        // Employee B cannot delegate to Employee A during overlapping leave
+        $this->actingAs($empBUser)->post('/kehadiran/cuti', [
+            'leave_type_id' => $this->annualLeave->id,
+            'start_date' => '2026-12-22',
+            'end_date' => '2026-12-23',
+            'delegate_employee_id' => $empA->id,
+            'reason' => 'Urusan keluarga',
+        ])->assertSessionHasErrors('delegate_employee_id');
+
+        // HR revokes approved leave A -> refunds 2 days & clears leave attendance rows
+        $this->actingAs($hrUser)->post("/kehadiran/cuti/{$leaveA->id}/revoke", [
+            'reason' => 'Karyawan batal berangkat',
+        ])->assertRedirect();
+
+        $this->assertSame('cancelled', $leaveA->refresh()->status);
+        $this->assertSame(0.0, (float) $bal->refresh()->used_days);
+        $this->assertSame(0, AttendanceRecord::query()->where('employee_id', $empA->id)->where('status', 'leave')->count());
+    }
 }

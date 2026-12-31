@@ -175,4 +175,49 @@ class OvertimeVerificationTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_overtime_overlap_rejected_overnight_supported_and_approved_minutes_capped(): void
+    {
+        [$hrUser] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-OV');
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-OV');
+
+        // Overnight overtime 22:00 -> 02:00 = 240 min
+        $this->actingAs($empUser)->post('/kehadiran/lembur', [
+            'work_date' => '2026-12-30',
+            'start_time' => '22:00',
+            'end_time' => '02:00',
+            'reason' => 'Maintenance server malam',
+        ])->assertRedirect();
+
+        $ot = OvertimeRequest::query()->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertSame(240, $ot->duration_minutes);
+
+        // Overlapping submission rejected
+        $this->actingAs($empUser)->post('/kehadiran/lembur', [
+            'work_date' => '2026-12-30',
+            'start_time' => '23:00',
+            'end_time' => '01:00',
+            'reason' => 'Duplikat',
+        ])->assertSessionHasErrors('start_time');
+
+        // Reject without reason blocked
+        $this->actingAs($hrUser)->post("/kehadiran/lembur/{$ot->id}/keputusan", [
+            'decision' => 'reject',
+            'decision_note' => '',
+        ])->assertSessionHasErrors('decision_note');
+
+        // Approving more minutes than requested is blocked
+        $this->actingAs($hrUser)->post("/kehadiran/lembur/{$ot->id}/keputusan", [
+            'decision' => 'approve',
+            'approved_minutes' => 300,
+        ])->assertSessionHasErrors('approved_minutes');
+
+        // Bulk approve works
+        $this->actingAs($hrUser)->post('/kehadiran/bulk-lembur', [
+            'ids' => [$ot->id],
+            'decision' => 'approve',
+        ])->assertRedirect();
+
+        $this->assertSame('approved', $ot->refresh()->status);
+    }
 }
