@@ -1,8 +1,8 @@
 {
     "info": {
         "_postman_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
-        "name": "KaryaHR API v1 (ESS & MSS) — Latest",
-        "description": "Koleksi Postman v2.1 lengkap untuk seluruh endpoint API v1 KaryaHR (Laravel Sanctum). Diperbarui 2026-12-31 mencakup Auth Avatar, Update Password, Bukti Potong 1721-A1, dan field verifikasi approval (approved_minutes, approved_amount). Jalankan **1. Auth -> Login** terlebih dahulu agar variabel `{{token}}` terisi otomatis.",
+        "name": "KaryaHR API v1 (ESS & MSS)",
+        "description": "Koleksi Postman v2.1 untuk seluruh endpoint API v1 KaryaHR (Laravel Sanctum) — rilis v1.0.0. Jalankan **1. Auth -> Login** terlebih dahulu agar variabel `{{token}}` terisi otomatis. Token berlaku 30 hari dengan sliding expiration; gunakan **Refresh Token** untuk merotasi token secara eksplisit.",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -71,7 +71,48 @@
                     "name": "Me (Profile & Branch GPS)",
                     "request": {
                         "method": "GET",
-                        "url": "{{base_url}}/auth/me"
+                        "url": "{{base_url}}/auth/me",
+                        "description": "Profil, role, permission, dan cabang aktif. Field `token_expires_at` menunjukkan kedaluwarsa token saat ini (diperpanjang otomatis ke +30 hari bila sisa masa berlaku < 23 hari)."
+                    }
+                },
+                {
+                    "name": "Refresh Token (Rotate)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "if (pm.response.code === 200) {",
+                                    "    const res = pm.response.json();",
+                                    "    if (res.token) {",
+                                    "        pm.environment.set('token', res.token);",
+                                    "        console.log('Token baru tersimpan ke environment. Berlaku sampai: ' + res.expires_at);",
+                                    "    }",
+                                    "}"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/auth/refresh",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "refresh"
+                            ]
+                        },
+                        "description": "Merotasi token perangkat saat ini: token lama dicabut, token baru (30 hari) diterbitkan dengan nama perangkat yang sama. Rate limit 20/menit."
                     }
                 },
                 {
