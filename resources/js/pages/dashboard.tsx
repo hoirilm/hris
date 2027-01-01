@@ -14,18 +14,20 @@ import {
     CheckSquare,
     Clock,
     Clock4,
-    FileText,
     Fingerprint,
+    LayoutDashboard,
     LogIn,
     LogOut,
     Receipt,
     ReceiptText,
     ShieldCheck,
+    User,
     UserPlus,
     Users,
     Wallet,
 } from 'lucide-react';
 import { useState } from 'react';
+import { GroupedTabBar } from '@/components/grouped-tab-bar';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -354,6 +356,33 @@ export default function Dashboard({
     const hasRoleSection = Boolean(
         hrAnalytics || financeAnalytics || statutoryCaps || recentLogs,
     );
+    const hasManagementTab = Boolean(managerSummary || hasRoleSection);
+    const showTabBar = hasEmployee && hasManagementTab;
+
+    const getInitialTab = (): 'pribadi' | 'manajemen' => {
+        if (!hasEmployee) return 'manajemen';
+        if (!hasManagementTab) return 'pribadi';
+        if (typeof window !== 'undefined') {
+            const param = new URLSearchParams(window.location.search).get('tab');
+            if (param === 'manajemen') return 'manajemen';
+            if (param === 'pribadi') return 'pribadi';
+        }
+        return 'pribadi';
+    };
+
+    const [activeTab, setActiveTab] = useState<'pribadi' | 'manajemen'>(
+        getInitialTab,
+    );
+
+    const handleTabSelect = (next: string) => {
+        const value = next === 'manajemen' ? 'manajemen' : 'pribadi';
+        setActiveTab(value);
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', value);
+            window.history.replaceState({}, '', url.toString());
+        }
+    };
 
     const heroSubtitle =
         hrAnalytics && financeAnalytics
@@ -397,7 +426,37 @@ export default function Dashboard({
         },
     ];
 
-    const showSpotlightRight = Boolean(managerSummary) || hasEmployee;
+    const dashboardTabGroups = [
+        {
+            id: 'personal',
+            label: 'Saya',
+            tone: 'personal' as const,
+            items: hasEmployee
+                ? [
+                      {
+                          id: 'pribadi',
+                          label: 'Pribadi Saya',
+                          icon: User,
+                      },
+                  ]
+                : [],
+        },
+        {
+            id: 'management',
+            label: 'Tim & Manajemen',
+            tone: 'management' as const,
+            items: hasManagementTab
+                ? [
+                      {
+                          id: 'manajemen',
+                          label: 'Tim & Manajemen',
+                          icon: LayoutDashboard,
+                          badge: managerSummary?.pending_approvals ?? 0,
+                      },
+                  ]
+                : [],
+        },
+    ];
 
     const roleCards = [
         ...(hrAnalytics
@@ -597,12 +656,20 @@ export default function Dashboard({
                     </div>
                 </section>
 
-                {/* Spotlight Row — Always Balanced (no empty half-row!) */}
-                {(hasEmployee || managerSummary) && (
-                    <div
-                        className={`grid gap-4 ${hasEmployee && showSpotlightRight ? 'lg:grid-cols-2' : 'grid-cols-1'}`}
-                    >
-                        {hasEmployee && (
+                {/* Dashboard Context Tabs (shown only for combined roles) */}
+                {showTabBar && (
+                    <GroupedTabBar
+                        groups={dashboardTabGroups}
+                        activeTab={activeTab}
+                        onSelect={handleTabSelect}
+                        ariaLabel="Tampilan Beranda"
+                    />
+                )}
+
+                {/* TAB 1: Pribadi Saya (Attendance, Quick Actions, 3 Core KPIs, Recent Requests, Daily Feeds) */}
+                {activeTab === 'pribadi' && hasEmployee && (
+                    <div className="space-y-6">
+                        <div className="grid gap-4 lg:grid-cols-2">
                             <Card className="gap-4">
                                 <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="space-y-2.5">
@@ -691,10 +758,239 @@ export default function Dashboard({
                                     </Button>
                                 </CardContent>
                             </Card>
+
+                            <Card className="gap-3">
+                                <CardContent className="grid grid-cols-2 gap-2.5">
+                                    {quickActions.map((act) => {
+                                        const Icon = act.icon;
+                                        return (
+                                            <Link
+                                                key={act.href}
+                                                href={act.href}
+                                                className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/30 p-2.5 transition-colors hover:border-primary/40 hover:bg-muted/60"
+                                            >
+                                                <span
+                                                    className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${act.tone}`}
+                                                >
+                                                    <Icon className="size-4" />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <div className="truncate text-xs font-semibold">
+                                                        {act.label}
+                                                    </div>
+                                                    <div className="truncate text-[11px] text-muted-foreground">
+                                                        {act.sub}
+                                                    </div>
+                                                </div>
+                                            </Link>
+                                        );
+                                    })}
+                                </CardContent>
+                            </Card>
+                        </div>
+
+                        {ess && (
+                            <section className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+                                        Kebutuhan Pribadi Saya
+                                    </h2>
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 rounded-full px-2.5 text-xs"
+                                    >
+                                        <Link href="/payroll?tab=kasbon">
+                                            Ajukan Kasbon
+                                        </Link>
+                                    </Button>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
+                                    <Link
+                                        href="/kehadiran?tab=cuti"
+                                        className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    >
+                                        <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                            <CardContent className="space-y-3">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-sm font-medium text-muted-foreground">
+                                                        Sisa Cuti Tahunan
+                                                    </span>
+                                                    <span className="flex size-9 items-center justify-center rounded-xl bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
+                                                        <CalendarDays className="size-4" />
+                                                    </span>
+                                                </div>
+                                                <div className="text-3xl font-semibold tracking-tight tabular-nums">
+                                                    {ess.annual_leave_remaining ??
+                                                        0}{' '}
+                                                    <span className="text-base font-normal text-muted-foreground">
+                                                        hari
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    Saldo tersedia tahun berjalan
+                                                </p>
+                                            </CardContent>
+                                        </Card>
+                                    </Link>
+
+                                    <Link
+                                        href="/kehadiran"
+                                        className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    >
+                                        <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                            <CardContent className="space-y-3">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-sm font-medium text-muted-foreground">
+                                                        Kehadiran Bulan Ini
+                                                    </span>
+                                                    <span className="flex size-9 items-center justify-center rounded-xl bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
+                                                        <Clock className="size-4" />
+                                                    </span>
+                                                </div>
+                                                <div className="text-3xl font-semibold tracking-tight tabular-nums">
+                                                    {ess.month_attended}{' '}
+                                                    <span className="text-base font-normal text-muted-foreground">
+                                                        hari
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {ess.month_wfa} WFA ·{' '}
+                                                    {ess.month_late} terlambat
+                                                </p>
+                                            </CardContent>
+                                        </Card>
+                                    </Link>
+
+                                    <Link
+                                        href={
+                                            ess.latest_payslip
+                                                ? `/payroll/slip/${ess.latest_payslip.public_id}`
+                                                : '/payroll?tab=slip'
+                                        }
+                                        className="group col-span-2 block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:col-span-1"
+                                    >
+                                        <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                            <CardContent className="space-y-3">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-sm font-medium text-muted-foreground">
+                                                        Slip Gaji Terakhir
+                                                    </span>
+                                                    <span className="flex size-9 items-center justify-center rounded-xl bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
+                                                        <ReceiptText className="size-4" />
+                                                    </span>
+                                                </div>
+                                                <div className="truncate text-xl font-semibold tracking-tight">
+                                                    {ess.latest_payslip
+                                                        ?.period_key ??
+                                                        'Belum ada'}
+                                                </div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {ess.latest_payslip
+                                                        ? `Bayar ${formatDateId(ess.latest_payslip.pay_date)} · Klik untuk buka`
+                                                        : 'Slip gaji akan muncul setelah finalisasi'}
+                                                </p>
+                                            </CardContent>
+                                        </Card>
+                                    </Link>
+                                </div>
+
+                                <Card>
+                                    <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-3">
+                                        <div>
+                                            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                                                Pengajuan Terbaru Saya
+                                                {ess.my_pending_count > 0 ? (
+                                                    <Link
+                                                        href={
+                                                            ess.my_pending_href
+                                                        }
+                                                    >
+                                                        <Badge
+                                                            variant="warning"
+                                                            className="cursor-pointer hover:opacity-85"
+                                                        >
+                                                            {
+                                                                ess.my_pending_count
+                                                            }{' '}
+                                                            berjalan
+                                                            {ess
+                                                                .my_pending_breakdown
+                                                                .length > 0
+                                                                ? ` · ${ess.my_pending_breakdown.join(', ')}`
+                                                                : ''}
+                                                        </Badge>
+                                                    </Link>
+                                                ) : (
+                                                    <Badge variant="secondary">
+                                                        Semua selesai
+                                                    </Badge>
+                                                )}
+                                            </CardTitle>
+                                            <CardDescription className="mt-1">
+                                                Status cuti, lembur,
+                                                reimbursement & kasbon Anda
+                                            </CardDescription>
+                                        </div>
+                                    </CardHeader>
+                                    <CardContent>
+                                        {ess.recent_requests.length === 0 ? (
+                                            <FeedEmptyState
+                                                icon={CheckCircle2}
+                                                tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
+                                                title="Belum ada pengajuan"
+                                                description="Riwayat cuti, lembur, klaim, dan kasbon Anda akan muncul di sini."
+                                            />
+                                        ) : (
+                                            <div className="divide-y divide-border/70">
+                                                {ess.recent_requests.map(
+                                                    (req) => (
+                                                        <Link
+                                                            key={req.key}
+                                                            href={req.href}
+                                                            className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="truncate font-medium">
+                                                                    {req.type} ·{' '}
+                                                                    {req.title}
+                                                                </div>
+                                                                <div className="text-xs text-muted-foreground">
+                                                                    {formatDateId(
+                                                                        req.date,
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                            <Badge
+                                                                variant={requestStatusVariant(
+                                                                    req.status,
+                                                                )}
+                                                                className="shrink-0"
+                                                            >
+                                                                {requestStatusLabel[
+                                                                    req.status
+                                                                ] ?? req.status}
+                                                            </Badge>
+                                                        </Link>
+                                                    ),
+                                                )}
+                                            </div>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            </section>
                         )}
 
-                        {managerSummary ? (
-                            <Card className="gap-4">
+                    </div>
+                )}
+
+                {/* TAB 2: Tim & Manajemen (Operational Queue, Role Summary, Analytics, Contract Reminder, Audit) */}
+                {activeTab === 'manajemen' && hasManagementTab && (
+                    <div className="space-y-6">
+                        {managerSummary && (
+                            <Card className="border-amber-500/25 bg-amber-500/[0.03] dark:border-amber-400/20 dark:bg-amber-400/[0.04]">
                                 <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="space-y-2.5">
                                         <div className="flex items-center gap-2">
@@ -710,7 +1006,7 @@ export default function Dashboard({
                                                 </div>
                                                 <div className="text-xs text-muted-foreground">
                                                     Tindak lanjut cuti, lembur &
-                                                    reimbursement tim
+                                                    persetujuan tim
                                                 </div>
                                             </div>
                                         </div>
@@ -769,7 +1065,7 @@ export default function Dashboard({
                                         asChild
                                         size="sm"
                                         variant="outline"
-                                        className="shrink-0"
+                                        className="shrink-0 bg-card"
                                     >
                                         <Link
                                             href={managerSummary.primary_href}
@@ -780,632 +1076,10 @@ export default function Dashboard({
                                     </Button>
                                 </CardContent>
                             </Card>
-                        ) : (
-                            hasEmployee && (
-                                <Card className="gap-3">
-                                    <CardContent className="grid grid-cols-2 gap-2.5">
-                                        {quickActions.map((act) => {
-                                            const Icon = act.icon;
-                                            return (
-                                                <Link
-                                                    key={act.href}
-                                                    href={act.href}
-                                                    className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/30 p-2.5 transition-colors hover:border-primary/40 hover:bg-muted/60"
-                                                >
-                                                    <span
-                                                        className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${act.tone}`}
-                                                    >
-                                                        <Icon className="size-4" />
-                                                    </span>
-                                                    <div className="min-w-0">
-                                                        <div className="truncate text-xs font-semibold">
-                                                            {act.label}
-                                                        </div>
-                                                        <div className="truncate text-[11px] text-muted-foreground">
-                                                            {act.sub}
-                                                        </div>
-                                                    </div>
-                                                </Link>
-                                            );
-                                        })}
-                                    </CardContent>
-                                </Card>
-                            )
                         )}
-                    </div>
-                )}
 
-                {/* Personal ESS Widgets (shown for EVERY role that has an employee profile) */}
-                {ess && (
-                    <section className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                                Kebutuhan Pribadi Saya
-                            </h2>
-                            {managerSummary && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    <Button
-                                        asChild
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 rounded-full px-2.5 text-xs"
-                                    >
-                                        <Link href="/kehadiran?tab=cuti">
-                                            Ajukan Cuti
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 rounded-full px-2.5 text-xs"
-                                    >
-                                        <Link href="/kehadiran?tab=lembur">
-                                            Lembur
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 rounded-full px-2.5 text-xs"
-                                    >
-                                        <Link href="/reimbursement?tab=klaim">
-                                            Klaim
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 rounded-full px-2.5 text-xs"
-                                    >
-                                        <Link href="/payroll?tab=kasbon">
-                                            Kasbon
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 rounded-full px-2.5 text-xs"
-                                    >
-                                        <Link href="/payroll?tab=slip">
-                                            Slip Gaji
-                                        </Link>
-                                    </Button>
-                                </div>
-                            )}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-                            <Link
-                                href="/kehadiran?tab=cuti"
-                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            >
-                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                    <CardContent className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium text-muted-foreground">
-                                                Sisa Cuti Tahunan
-                                            </span>
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                                <CalendarDays className="size-4" />
-                                            </span>
-                                        </div>
-                                        <div className="text-3xl font-semibold tracking-tight tabular-nums">
-                                            {ess.annual_leave_remaining ?? 0}{' '}
-                                            <span className="text-base font-normal text-muted-foreground">
-                                                hari
-                                            </span>
-                                        </div>
-                                        <p className="text-xs text-muted-foreground">
-                                            Saldo tersedia tahun berjalan
-                                        </p>
-                                    </CardContent>
-                                </Card>
-                            </Link>
-
-                            <Link
-                                href="/kehadiran"
-                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            >
-                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                    <CardContent className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium text-muted-foreground">
-                                                Kehadiran Bulan Ini
-                                            </span>
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
-                                                <Clock className="size-4" />
-                                            </span>
-                                        </div>
-                                        <div className="text-3xl font-semibold tracking-tight tabular-nums">
-                                            {ess.month_attended}{' '}
-                                            <span className="text-base font-normal text-muted-foreground">
-                                                hari
-                                            </span>
-                                        </div>
-                                        <p className="text-xs text-muted-foreground">
-                                            {ess.month_wfa} WFA ·{' '}
-                                            {ess.month_late} terlambat
-                                        </p>
-                                    </CardContent>
-                                </Card>
-                            </Link>
-
-                            <Link
-                                href={ess.my_pending_href}
-                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            >
-                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                    <CardContent className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium text-muted-foreground">
-                                                Pengajuan Berjalan
-                                            </span>
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
-                                                <FileText className="size-4" />
-                                            </span>
-                                        </div>
-                                        <div className="text-3xl font-semibold tracking-tight tabular-nums">
-                                            {ess.my_pending_count}
-                                        </div>
-                                        <p className="text-xs text-muted-foreground">
-                                            {ess.my_pending_breakdown.length > 0
-                                                ? ess.my_pending_breakdown.join(
-                                                      ' · ',
-                                                  )
-                                                : 'Tidak ada pengajuan tertunda'}
-                                        </p>
-                                    </CardContent>
-                                </Card>
-                            </Link>
-
-                            <Link
-                                href={
-                                    ess.latest_payslip
-                                        ? `/payroll/slip/${ess.latest_payslip.public_id}`
-                                        : '/payroll?tab=slip'
-                                }
-                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            >
-                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                    <CardContent className="space-y-3">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-sm font-medium text-muted-foreground">
-                                                Slip Gaji Terakhir
-                                            </span>
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
-                                                <ReceiptText className="size-4" />
-                                            </span>
-                                        </div>
-                                        <div className="truncate text-xl font-semibold tracking-tight">
-                                            {ess.latest_payslip?.period_key ??
-                                                'Belum ada'}
-                                        </div>
-                                        <p className="text-xs text-muted-foreground">
-                                            {ess.latest_payslip
-                                                ? `Bayar ${formatDateId(ess.latest_payslip.pay_date)} · Klik untuk buka`
-                                                : 'Slip gaji akan muncul setelah finalisasi'}
-                                        </p>
-                                    </CardContent>
-                                </Card>
-                            </Link>
-                        </div>
-
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-base">
-                                    Pengajuan Terbaru Saya
-                                </CardTitle>
-                                <CardDescription>
-                                    Status cuti, lembur, reimbursement & kasbon
-                                    Anda
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                {ess.recent_requests.length === 0 ? (
-                                    <p className="py-4 text-sm text-muted-foreground">
-                                        Belum ada pengajuan yang tercatat.
-                                    </p>
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {ess.recent_requests.map((req) => (
-                                            <Link
-                                                key={req.key}
-                                                href={req.href}
-                                                className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
-                                            >
-                                                <div className="min-w-0">
-                                                    <div className="truncate font-medium">
-                                                        {req.type} · {req.title}
-                                                    </div>
-                                                    <div className="text-xs text-muted-foreground">
-                                                        {formatDateId(req.date)}
-                                                    </div>
-                                                </div>
-                                                <Badge
-                                                    variant={requestStatusVariant(
-                                                        req.status,
-                                                    )}
-                                                    className="shrink-0"
-                                                >
-                                                    {requestStatusLabel[
-                                                        req.status
-                                                    ] ?? req.status}
-                                                </Badge>
-                                            </Link>
-                                        ))}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </section>
-                )}
-
-                {/* Daily Feeds & Company Calendar (visible to ALL authenticated users) */}
-                <section className="space-y-4">
-                    <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                        Info & Aktivitas Harian
-                    </h2>
-                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                        {/* Who's Off Today */}
-                        <Card className="flex h-full flex-col">
-                            <CardHeader className="pb-3">
-                                <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
-                                                <CalendarOff className="size-3.5" />
-                                            </span>
-                                            Yang Cuti Hari Ini
-                                        </CardTitle>
-                                        <CardDescription className="mt-1">
-                                            Karyawan yang sedang izin atau cuti
-                                        </CardDescription>
-                                    </div>
-                                    <Badge
-                                        variant="outline"
-                                        className="shrink-0 tabular-nums"
-                                    >
-                                        {dailyFeeds.off_today_total} org
-                                    </Badge>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="flex-1">
-                                {dailyFeeds.off_today.length === 0 ? (
-                                    <FeedEmptyState
-                                        icon={CheckCircle2}
-                                        tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
-                                        title="Semua tim hadir hari ini"
-                                        description="Tidak ada jadwal cuti atau izin yang aktif hari ini."
-                                    />
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {dailyFeeds.off_today.map((item) => {
-                                            const rowInner = (
-                                                <>
-                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                        <Avatar className="size-8 shrink-0">
-                                                            {item.avatar_url && (
-                                                                <AvatarImage
-                                                                    src={
-                                                                        item.avatar_url
-                                                                    }
-                                                                    alt={
-                                                                        item.full_name
-                                                                    }
-                                                                />
-                                                            )}
-                                                            <AvatarFallback className="text-[11px] font-medium">
-                                                                {initialsOf(
-                                                                    item.full_name,
-                                                                )}
-                                                            </AvatarFallback>
-                                                        </Avatar>
-                                                        <div className="min-w-0">
-                                                            <div className="truncate font-medium">
-                                                                {item.full_name}
-                                                            </div>
-                                                            <div className="truncate text-xs text-muted-foreground">
-                                                                {[
-                                                                    item.department_name,
-                                                                    item.branch_code,
-                                                                ]
-                                                                    .filter(
-                                                                        Boolean,
-                                                                    )
-                                                                    .join(' · ') ||
-                                                                    '—'}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <Badge
-                                                        variant="warning"
-                                                        className="shrink-0 text-[11px]"
-                                                    >
-                                                        {item.leave_type_name}
-                                                    </Badge>
-                                                </>
-                                            );
-                                            return canManageEmployees &&
-                                                item.public_id ? (
-                                                <Link
-                                                    key={`${item.public_id}-${item.end_date}`}
-                                                    href={`/karyawan/${item.public_id}`}
-                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm transition-colors hover:text-primary"
-                                                >
-                                                    {rowInner}
-                                                </Link>
-                                            ) : (
-                                                <div
-                                                    key={`${item.public_id ?? item.full_name}-${item.end_date}`}
-                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
-                                                >
-                                                    {rowInner}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        {/* Birthdays & Work Anniversaries */}
-                        <Card className="flex h-full flex-col">
-                            <CardHeader className="gap-3 pb-3">
-                                <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <span className="flex size-7 items-center justify-center rounded-lg bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
-                                                {celebrationTab ===
-                                                'birthday' ? (
-                                                    <Cake className="size-3.5" />
-                                                ) : (
-                                                    <Award className="size-3.5" />
-                                                )}
-                                            </span>
-                                            Momen Bulan {dailyFeeds.month_label}
-                                        </CardTitle>
-                                        <CardDescription className="mt-1">
-                                            Ulang tahun & masa kerja tim
-                                        </CardDescription>
-                                    </div>
-                                </div>
-                                <div
-                                    className="inline-flex self-start rounded-xl border border-border/80 bg-muted/40 p-1"
-                                    role="tablist"
-                                    aria-label="Momen karyawan bulan ini"
-                                >
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={
-                                            celebrationTab === 'birthday'
-                                        }
-                                        onClick={() =>
-                                            setCelebrationTab('birthday')
-                                        }
-                                        className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                            celebrationTab === 'birthday'
-                                                ? 'bg-card text-foreground shadow-xs'
-                                                : 'text-muted-foreground hover:text-foreground',
-                                        )}
-                                    >
-                                        <Cake className="size-3" />
-                                        Ultah ({dailyFeeds.birthdays.length})
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={
-                                            celebrationTab === 'anniversary'
-                                        }
-                                        onClick={() =>
-                                            setCelebrationTab('anniversary')
-                                        }
-                                        className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                            celebrationTab === 'anniversary'
-                                                ? 'bg-card text-foreground shadow-xs'
-                                                : 'text-muted-foreground hover:text-foreground',
-                                        )}
-                                    >
-                                        <Award className="size-3" />
-                                        Anniv (
-                                        {dailyFeeds.anniversaries.length})
-                                    </button>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="flex-1">
-                                {celebrationTab === 'birthday' ? (
-                                    dailyFeeds.birthdays.length === 0 ? (
-                                        <FeedEmptyState
-                                            icon={Cake}
-                                            tone="bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300"
-                                            title="Belum ada ulang tahun"
-                                            description={`Tidak ada perayaan ulang tahun di bulan ${dailyFeeds.month_label}.`}
-                                        />
-                                    ) : (
-                                        <div className="divide-y divide-border/70">
-                                            {dailyFeeds.birthdays.map((b) => (
-                                                <div
-                                                    key={b.public_id}
-                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
-                                                >
-                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                        <Avatar className="size-8 shrink-0">
-                                                            {b.avatar_url && (
-                                                                <AvatarImage
-                                                                    src={
-                                                                        b.avatar_url
-                                                                    }
-                                                                    alt={
-                                                                        b.full_name
-                                                                    }
-                                                                />
-                                                            )}
-                                                            <AvatarFallback className="text-[11px] font-medium">
-                                                                {initialsOf(
-                                                                    b.full_name,
-                                                                )}
-                                                            </AvatarFallback>
-                                                        </Avatar>
-                                                        <div className="min-w-0">
-                                                            <div className="truncate font-medium">
-                                                                {b.full_name}
-                                                            </div>
-                                                            <div className="truncate text-xs text-muted-foreground">
-                                                                {[
-                                                                    b.department_name,
-                                                                    b.branch_code,
-                                                                ]
-                                                                    .filter(
-                                                                        Boolean,
-                                                                    )
-                                                                    .join(' · ') ||
-                                                                    '—'}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <Badge
-                                                        variant={
-                                                            b.is_today
-                                                                ? 'success'
-                                                                : 'outline'
-                                                        }
-                                                        className="shrink-0 tabular-nums"
-                                                    >
-                                                        {b.is_today
-                                                            ? 'Hari Ini'
-                                                            : b.date_label}
-                                                    </Badge>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )
-                                ) : dailyFeeds.anniversaries.length === 0 ? (
-                                    <FeedEmptyState
-                                        icon={Award}
-                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
-                                        title="Belum ada anniversary"
-                                        description={`Tidak ada perayaan masa kerja di bulan ${dailyFeeds.month_label}.`}
-                                    />
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {dailyFeeds.anniversaries.map((a) => (
-                                            <div
-                                                key={a.public_id}
-                                                className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
-                                            >
-                                                <div className="flex min-w-0 items-center gap-2.5">
-                                                    <Avatar className="size-8 shrink-0">
-                                                        {a.avatar_url && (
-                                                            <AvatarImage
-                                                                src={
-                                                                    a.avatar_url
-                                                                }
-                                                                alt={
-                                                                    a.full_name
-                                                                }
-                                                            />
-                                                        )}
-                                                        <AvatarFallback className="text-[11px] font-medium">
-                                                            {initialsOf(
-                                                                a.full_name,
-                                                            )}
-                                                        </AvatarFallback>
-                                                    </Avatar>
-                                                    <div className="min-w-0">
-                                                        <div className="truncate font-medium">
-                                                            {a.full_name}
-                                                        </div>
-                                                        <div className="truncate text-xs text-muted-foreground">
-                                                            {a.years} tahun ·{' '}
-                                                            {a.date_label}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <Badge
-                                                    variant={
-                                                        a.is_today
-                                                            ? 'success'
-                                                            : 'info'
-                                                    }
-                                                    className="shrink-0 tabular-nums"
-                                                >
-                                                    {a.is_today
-                                                        ? 'Hari Ini'
-                                                        : `${a.years} thn`}
-                                                </Badge>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        {/* Upcoming Holidays (visible to ALL users including pure admins) */}
-                        <Card className="flex h-full flex-col md:col-span-2 lg:col-span-1">
-                            <CardHeader className="pb-3">
-                                <CardTitle className="flex items-center gap-2 text-base">
-                                    <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
-                                        <Calendar className="size-3.5" />
-                                    </span>
-                                    Hari Libur Terdekat
-                                </CardTitle>
-                                <CardDescription className="mt-1">
-                                    Jadwal libur nasional & cuti bersama
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="flex-1">
-                                {upcomingHolidays.length === 0 ? (
-                                    <FeedEmptyState
-                                        icon={Calendar}
-                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
-                                        title="Belum ada libur terdekat"
-                                        description="Jadwal libur nasional & cuti bersama belum tersedia."
-                                    />
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {upcomingHolidays.map((h) => (
-                                            <div
-                                                key={h.id}
-                                                className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                                            >
-                                                <div className="min-w-0">
-                                                    <div className="truncate font-medium">
-                                                        {h.name}
-                                                    </div>
-                                                    <div className="text-xs text-muted-foreground">
-                                                        {formatDateId(h.date)}
-                                                    </div>
-                                                </div>
-                                                <Badge
-                                                    variant={
-                                                        h.is_joint_leave
-                                                            ? 'warning'
-                                                            : 'info'
-                                                    }
-                                                    className="shrink-0"
-                                                >
-                                                    {h.is_joint_leave
-                                                        ? 'Cuti Bersama'
-                                                        : 'Libur Nasional'}
-                                                </Badge>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </div>
-                </section>
-
-                {/* Role-specific analytics (strictly scoped: HR / Finance / Super Admin) */}
                 {hasRoleSection && (
-                    <section className="space-y-4 border-t border-border/70 pt-6">
+                    <section className="space-y-4">
                         <div className="flex flex-wrap items-end justify-between gap-2">
                             <div>
                                 <h2 className="text-sm font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-300/90">
@@ -1786,6 +1460,371 @@ export default function Dashboard({
                             </div>
                         )}
                     </section>
+                )}
+                    </div>
+                )}
+
+                {/* Daily Feeds & Company Calendar (Pribadi Saya, or pure admin without employee profile) */}
+                {((activeTab === 'pribadi' && hasEmployee) ||
+                    (activeTab === 'manajemen' && !hasEmployee)) && (
+                        <section className="space-y-4">
+                    <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+                        Info & Aktivitas Harian
+                    </h2>
+                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                        {/* Who's Off Today */}
+                        <Card className="flex h-full flex-col">
+                            <CardHeader className="pb-3">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                        <CardTitle className="flex items-center gap-2 text-base">
+                                            <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
+                                                <CalendarOff className="size-3.5" />
+                                            </span>
+                                            Yang Cuti Hari Ini
+                                        </CardTitle>
+                                        <CardDescription className="mt-1">
+                                            Karyawan yang sedang izin atau cuti
+                                        </CardDescription>
+                                    </div>
+                                    <Badge
+                                        variant="outline"
+                                        className="shrink-0 tabular-nums"
+                                    >
+                                        {dailyFeeds.off_today_total} org
+                                    </Badge>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="flex-1">
+                                {dailyFeeds.off_today.length === 0 ? (
+                                    <FeedEmptyState
+                                        icon={CheckCircle2}
+                                        tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
+                                        title="Semua tim hadir hari ini"
+                                        description="Tidak ada jadwal cuti atau izin yang aktif hari ini."
+                                    />
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {dailyFeeds.off_today.map((item) => {
+                                            const rowInner = (
+                                                <>
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <Avatar className="size-8 shrink-0">
+                                                            {item.avatar_url && (
+                                                                <AvatarImage
+                                                                    src={
+                                                                        item.avatar_url
+                                                                    }
+                                                                    alt={
+                                                                        item.full_name
+                                                                    }
+                                                                />
+                                                            )}
+                                                            <AvatarFallback className="text-[11px] font-medium">
+                                                                {initialsOf(
+                                                                    item.full_name,
+                                                                )}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="min-w-0">
+                                                            <div className="truncate font-medium">
+                                                                {item.full_name}
+                                                            </div>
+                                                            <div className="truncate text-xs text-muted-foreground">
+                                                                {[
+                                                                    item.department_name,
+                                                                    item.branch_code,
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(' · ') ||
+                                                                    '—'}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <Badge
+                                                        variant="warning"
+                                                        className="shrink-0 text-[11px]"
+                                                    >
+                                                        {item.leave_type_name}
+                                                    </Badge>
+                                                </>
+                                            );
+                                            return canManageEmployees &&
+                                                item.public_id ? (
+                                                <Link
+                                                    key={`${item.public_id}-${item.end_date}`}
+                                                    href={`/karyawan/${item.public_id}`}
+                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm transition-colors hover:text-primary"
+                                                >
+                                                    {rowInner}
+                                                </Link>
+                                            ) : (
+                                                <div
+                                                    key={`${item.public_id ?? item.full_name}-${item.end_date}`}
+                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                                >
+                                                    {rowInner}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Birthdays & Work Anniversaries */}
+                        <Card className="flex h-full flex-col">
+                            <CardHeader className="gap-3 pb-3">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                        <CardTitle className="flex items-center gap-2 text-base">
+                                            <span className="flex size-7 items-center justify-center rounded-lg bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
+                                                {celebrationTab ===
+                                                'birthday' ? (
+                                                    <Cake className="size-3.5" />
+                                                ) : (
+                                                    <Award className="size-3.5" />
+                                                )}
+                                            </span>
+                                            Momen Bulan {dailyFeeds.month_label}
+                                        </CardTitle>
+                                        <CardDescription className="mt-1">
+                                            Ulang tahun & masa kerja tim
+                                        </CardDescription>
+                                    </div>
+                                </div>
+                                <div
+                                    className="inline-flex self-start rounded-xl border border-border/80 bg-muted/40 p-1"
+                                    role="tablist"
+                                    aria-label="Momen karyawan bulan ini"
+                                >
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={
+                                            celebrationTab === 'birthday'
+                                        }
+                                        onClick={() =>
+                                            setCelebrationTab('birthday')
+                                        }
+                                        className={cn(
+                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                            celebrationTab === 'birthday'
+                                                ? 'bg-card text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                        )}
+                                    >
+                                        <Cake className="size-3" />
+                                        Ultah ({dailyFeeds.birthdays.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={
+                                            celebrationTab === 'anniversary'
+                                        }
+                                        onClick={() =>
+                                            setCelebrationTab('anniversary')
+                                        }
+                                        className={cn(
+                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                            celebrationTab === 'anniversary'
+                                                ? 'bg-card text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                        )}
+                                    >
+                                        <Award className="size-3" />
+                                        Anniv (
+                                        {dailyFeeds.anniversaries.length})
+                                    </button>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="flex-1">
+                                {celebrationTab === 'birthday' ? (
+                                    dailyFeeds.birthdays.length === 0 ? (
+                                        <FeedEmptyState
+                                            icon={Cake}
+                                            tone="bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300"
+                                            title="Belum ada ulang tahun"
+                                            description={`Tidak ada perayaan ulang tahun di bulan ${dailyFeeds.month_label}.`}
+                                        />
+                                    ) : (
+                                        <div className="divide-y divide-border/70">
+                                            {dailyFeeds.birthdays.map((b) => (
+                                                <div
+                                                    key={b.public_id}
+                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                                >
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <Avatar className="size-8 shrink-0">
+                                                            {b.avatar_url && (
+                                                                <AvatarImage
+                                                                    src={
+                                                                        b.avatar_url
+                                                                    }
+                                                                    alt={
+                                                                        b.full_name
+                                                                    }
+                                                                />
+                                                            )}
+                                                            <AvatarFallback className="text-[11px] font-medium">
+                                                                {initialsOf(
+                                                                    b.full_name,
+                                                                )}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="min-w-0">
+                                                            <div className="truncate font-medium">
+                                                                {b.full_name}
+                                                            </div>
+                                                            <div className="truncate text-xs text-muted-foreground">
+                                                                {[
+                                                                    b.department_name,
+                                                                    b.branch_code,
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(' · ') ||
+                                                                    '—'}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <Badge
+                                                        variant={
+                                                            b.is_today
+                                                                ? 'success'
+                                                                : 'outline'
+                                                        }
+                                                        className="shrink-0 tabular-nums"
+                                                    >
+                                                        {b.is_today
+                                                            ? 'Hari Ini'
+                                                            : b.date_label}
+                                                    </Badge>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )
+                                ) : dailyFeeds.anniversaries.length === 0 ? (
+                                    <FeedEmptyState
+                                        icon={Award}
+                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
+                                        title="Belum ada anniversary"
+                                        description={`Tidak ada perayaan masa kerja di bulan ${dailyFeeds.month_label}.`}
+                                    />
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {dailyFeeds.anniversaries.map((a) => (
+                                            <div
+                                                key={a.public_id}
+                                                className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                            >
+                                                <div className="flex min-w-0 items-center gap-2.5">
+                                                    <Avatar className="size-8 shrink-0">
+                                                        {a.avatar_url && (
+                                                            <AvatarImage
+                                                                src={
+                                                                    a.avatar_url
+                                                                }
+                                                                alt={
+                                                                    a.full_name
+                                                                }
+                                                            />
+                                                        )}
+                                                        <AvatarFallback className="text-[11px] font-medium">
+                                                            {initialsOf(
+                                                                a.full_name,
+                                                            )}
+                                                        </AvatarFallback>
+                                                    </Avatar>
+                                                    <div className="min-w-0">
+                                                        <div className="truncate font-medium">
+                                                            {a.full_name}
+                                                        </div>
+                                                        <div className="truncate text-xs text-muted-foreground">
+                                                            {a.years} tahun ·{' '}
+                                                            {a.date_label}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <Badge
+                                                    variant={
+                                                        a.is_today
+                                                            ? 'success'
+                                                            : 'info'
+                                                    }
+                                                    className="shrink-0 tabular-nums"
+                                                >
+                                                    {a.is_today
+                                                        ? 'Hari Ini'
+                                                        : `${a.years} thn`}
+                                                </Badge>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Upcoming Holidays (visible to ALL users including pure admins) */}
+                        <Card className="flex h-full flex-col md:col-span-2 lg:col-span-1">
+                            <CardHeader className="pb-3">
+                                <CardTitle className="flex items-center gap-2 text-base">
+                                    <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
+                                        <Calendar className="size-3.5" />
+                                    </span>
+                                    Hari Libur Terdekat
+                                </CardTitle>
+                                <CardDescription className="mt-1">
+                                    Jadwal libur nasional & cuti bersama
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="flex-1">
+                                {upcomingHolidays.length === 0 ? (
+                                    <FeedEmptyState
+                                        icon={Calendar}
+                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
+                                        title="Belum ada libur terdekat"
+                                        description="Jadwal libur nasional & cuti bersama belum tersedia."
+                                    />
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {upcomingHolidays.map((h) => (
+                                            <div
+                                                key={h.id}
+                                                className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="truncate font-medium">
+                                                        {h.name}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {formatDateId(h.date)}
+                                                    </div>
+                                                </div>
+                                                <Badge
+                                                    variant={
+                                                        h.is_joint_leave
+                                                            ? 'warning'
+                                                            : 'info'
+                                                    }
+                                                    className="shrink-0"
+                                                >
+                                                    {h.is_joint_leave
+                                                        ? 'Cuti Bersama'
+                                                        : 'Libur Nasional'}
+                                                </Badge>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </div>
+                        </section>
                 )}
             </div>
         </>
