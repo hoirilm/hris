@@ -8,6 +8,7 @@ use App\Models\Attachment;
 use App\Models\User;
 use App\Services\AttendanceService;
 use App\Services\AuditLogger;
+use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,8 +71,8 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => $this->serializeUser($user),
-            'token_expires_at' => $token instanceof PersonalAccessToken
-                ? $token->expires_at?->toISOString()
+            'token_expires_at' => $token instanceof PersonalAccessToken && $token->expires_at instanceof CarbonInterface
+                ? $token->expires_at->toISOString()
                 : null,
         ]);
     }
@@ -81,7 +82,7 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $request->user();
         $currentToken = $user->currentAccessToken();
-        $deviceName = ($currentToken instanceof PersonalAccessToken && trim($currentToken->name) !== '')
+        $deviceName = ($currentToken instanceof PersonalAccessToken && is_string($currentToken->name) && trim($currentToken->name) !== '')
             ? $currentToken->name
             : 'KaryaHR Mobile';
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -31,7 +32,7 @@ class EnsureActiveApiUser
             $token = $user->currentAccessToken();
             if (
                 $token instanceof PersonalAccessToken
-                && $token->expires_at !== null
+                && $token->expires_at instanceof CarbonInterface
                 && $token->expires_at->isFuture()
                 && $token->expires_at->lt(now()->addDays(self::RENEW_WHEN_REMAINING_DAYS_LT))
             ) {
