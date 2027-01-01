@@ -2,11 +2,14 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowRight,
+    Award,
     Banknote,
     Building2,
+    Cake,
     Calculator,
     Calendar,
     CalendarDays,
+    CalendarOff,
     CheckSquare,
     Clock,
     Clock4,
@@ -21,6 +24,8 @@ import {
     Users,
     Wallet,
 } from 'lucide-react';
+import { useState } from 'react';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -33,10 +38,12 @@ import {
 import { WorkforceCharts } from '@/components/workforce-charts';
 import {
     attendanceStatusLabel,
+    employmentStatusLabel,
     formatDateId,
     formatDateTimeId,
     formatRupiah,
 } from '@/lib/format';
+import { cn } from '@/lib/utils';
 
 type Props = {
     todayLabel: string;
@@ -76,6 +83,46 @@ type Props = {
             is_joint_leave: boolean;
         }>;
     } | null;
+    upcomingHolidays: Array<{
+        id: number;
+        name: string;
+        date: string;
+        is_joint_leave: boolean;
+    }>;
+    dailyFeeds: {
+        month_label: string;
+        off_today: Array<{
+            public_id: string | null;
+            full_name: string;
+            avatar_url: string | null;
+            department_name: string | null;
+            branch_code: string | null;
+            leave_type_name: string;
+            end_date: string;
+        }>;
+        off_today_total: number;
+        birthdays: Array<{
+            public_id: string;
+            full_name: string;
+            avatar_url: string | null;
+            department_name: string | null;
+            branch_code: string | null;
+            day: number;
+            date_label: string;
+            is_today: boolean;
+        }>;
+        anniversaries: Array<{
+            public_id: string;
+            full_name: string;
+            avatar_url: string | null;
+            department_name: string | null;
+            branch_code: string | null;
+            day: number;
+            years: number;
+            date_label: string;
+            is_today: boolean;
+        }>;
+    };
     managerSummary: {
         pending_approvals: number;
         breakdown: Array<{
@@ -93,8 +140,21 @@ type Props = {
             total_employees: number;
             total_branches: number;
             expiring_contracts: number;
+            pkwt_expiring_count: number;
+            probation_expiring_count: number;
+            intern_expiring_count: number;
             missing_pin: number;
         };
+        expiring_list: Array<{
+            public_id: string;
+            full_name: string;
+            avatar_url: string | null;
+            employment_status: string;
+            contract_end_date: string;
+            days_left: number;
+            department_name: string | null;
+            branch_code: string | null;
+        }>;
         byBranch: Array<{
             id: number;
             code: string;
@@ -112,6 +172,10 @@ type Props = {
             active_employees_count: number;
         }>;
         byStatus: Record<string, number>;
+        byTenure: Array<{ key: string; label: string; count: number }>;
+        byGender: Array<{ key: string; label: string; count: number }>;
+        byAge: Array<{ key: string; label: string; count: number }>;
+        byEducation: Array<{ key: string; count: number }>;
     } | null;
     financeAnalytics: {
         latest_run: {
@@ -228,10 +292,19 @@ function formatPct(decimal: number): string {
         .replace('.', ',')}%`;
 }
 
+function initialsOf(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return '?';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export default function Dashboard({
     todayLabel,
     myToday,
     ess,
+    upcomingHolidays,
+    dailyFeeds,
     managerSummary,
     hrAnalytics,
     financeAnalytics,
@@ -240,6 +313,8 @@ export default function Dashboard({
 }: Props) {
     const { auth, companyName } = usePage().props;
     const hasEmployee = Boolean(auth.user.employee_public_id);
+    const canManageEmployees = Boolean(auth.user.permissions?.manage_employees);
+    const [celebrationTab, setCelebrationTab] = useState<'birthday' | 'anniversary'>('birthday');
     const hasRoleSection = Boolean(
         hrAnalytics || financeAnalytics || statutoryCaps || recentLogs,
     );
@@ -293,7 +368,18 @@ export default function Dashboard({
               {
                   label: 'Karyawan Aktif',
                   value: hrAnalytics.stats.total_employees,
-                  sub: `${hrAnalytics.byStatus.pkwtt ?? 0} tetap · ${(hrAnalytics.byStatus.pkwt ?? 0) + (hrAnalytics.byStatus.probation ?? 0)} kontrak/probation`,
+                  sub: [
+                      `${hrAnalytics.byStatus.pkwtt ?? 0} tetap`,
+                      `${hrAnalytics.byStatus.pkwt ?? 0} PKWT`,
+                      (hrAnalytics.byStatus.probation ?? 0) > 0
+                          ? `${hrAnalytics.byStatus.probation} prob`
+                          : null,
+                      (hrAnalytics.byStatus.intern ?? 0) > 0
+                          ? `${hrAnalytics.byStatus.intern} magang`
+                          : null,
+                  ]
+                      .filter(Boolean)
+                      .join(' · '),
                   href: '/karyawan',
                   icon: Users,
                   tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
@@ -313,7 +399,19 @@ export default function Dashboard({
                   value: hrAnalytics.stats.expiring_contracts,
                   sub:
                       hrAnalytics.stats.expiring_contracts > 0
-                          ? 'Perlu tinjauan perpanjangan segera'
+                          ? [
+                                hrAnalytics.stats.pkwt_expiring_count > 0
+                                    ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
+                                    : null,
+                                hrAnalytics.stats.probation_expiring_count > 0
+                                    ? `${hrAnalytics.stats.probation_expiring_count} probation`
+                                    : null,
+                                hrAnalytics.stats.intern_expiring_count > 0
+                                    ? `${hrAnalytics.stats.intern_expiring_count} magang`
+                                    : null,
+                            ]
+                                .filter(Boolean)
+                                .join(' · ')
                           : 'Semua kontrak aman saat ini',
                   href: '/karyawan?expiring=60',
                   icon: AlertTriangle,
@@ -877,111 +975,404 @@ export default function Dashboard({
                             </Link>
                         </div>
 
-                        <div className="grid gap-4 lg:grid-cols-2">
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-base">
-                                        Pengajuan Terbaru Saya
-                                    </CardTitle>
-                                    <CardDescription>
-                                        Status cuti, lembur, reimbursement &
-                                        kasbon Anda
-                                    </CardDescription>
-                                </CardHeader>
-                                <CardContent>
-                                    {ess.recent_requests.length === 0 ? (
-                                        <p className="py-4 text-sm text-muted-foreground">
-                                            Belum ada pengajuan yang tercatat.
-                                        </p>
-                                    ) : (
-                                        <div className="divide-y divide-border/70">
-                                            {ess.recent_requests.map((req) => (
-                                                <Link
-                                                    key={req.key}
-                                                    href={req.href}
-                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="text-base">
+                                    Pengajuan Terbaru Saya
+                                </CardTitle>
+                                <CardDescription>
+                                    Status cuti, lembur, reimbursement & kasbon
+                                    Anda
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                {ess.recent_requests.length === 0 ? (
+                                    <p className="py-4 text-sm text-muted-foreground">
+                                        Belum ada pengajuan yang tercatat.
+                                    </p>
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {ess.recent_requests.map((req) => (
+                                            <Link
+                                                key={req.key}
+                                                href={req.href}
+                                                className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="truncate font-medium">
+                                                        {req.type} · {req.title}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {formatDateId(req.date)}
+                                                    </div>
+                                                </div>
+                                                <Badge
+                                                    variant={requestStatusVariant(
+                                                        req.status,
+                                                    )}
+                                                    className="shrink-0"
                                                 >
-                                                    <div className="min-w-0">
-                                                        <div className="truncate font-medium">
-                                                            {req.type} ·{' '}
-                                                            {req.title}
-                                                        </div>
-                                                        <div className="text-xs text-muted-foreground">
-                                                            {formatDateId(
-                                                                req.date,
+                                                    {requestStatusLabel[
+                                                        req.status
+                                                    ] ?? req.status}
+                                                </Badge>
+                                            </Link>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </section>
+                )}
+
+                {/* Daily Feeds & Company Calendar (visible to ALL authenticated users) */}
+                <section className="space-y-4">
+                    <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+                        Info & Aktivitas Harian
+                    </h2>
+                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                        {/* Who's Off Today */}
+                        <Card className="flex h-full flex-col">
+                            <CardHeader className="pb-3">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                        <CardTitle className="flex items-center gap-2 text-base">
+                                            <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
+                                                <CalendarOff className="size-3.5" />
+                                            </span>
+                                            Yang Cuti Hari Ini
+                                        </CardTitle>
+                                        <CardDescription className="mt-1">
+                                            Karyawan yang sedang izin atau cuti
+                                        </CardDescription>
+                                    </div>
+                                    <Badge
+                                        variant="outline"
+                                        className="shrink-0 tabular-nums"
+                                    >
+                                        {dailyFeeds.off_today_total} org
+                                    </Badge>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="flex-1">
+                                {dailyFeeds.off_today.length === 0 ? (
+                                    <p className="py-4 text-sm text-muted-foreground">
+                                        Tidak ada karyawan yang cuti atau izin
+                                        hari ini.
+                                    </p>
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {dailyFeeds.off_today.map((item) => {
+                                            const rowInner = (
+                                                <>
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <Avatar className="size-8 shrink-0">
+                                                            {item.avatar_url && (
+                                                                <AvatarImage
+                                                                    src={
+                                                                        item.avatar_url
+                                                                    }
+                                                                    alt={
+                                                                        item.full_name
+                                                                    }
+                                                                />
                                                             )}
+                                                            <AvatarFallback className="text-[11px] font-medium">
+                                                                {initialsOf(
+                                                                    item.full_name,
+                                                                )}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="min-w-0">
+                                                            <div className="truncate font-medium">
+                                                                {item.full_name}
+                                                            </div>
+                                                            <div className="truncate text-xs text-muted-foreground">
+                                                                {[
+                                                                    item.department_name,
+                                                                    item.branch_code,
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(' · ') ||
+                                                                    '—'}
+                                                            </div>
                                                         </div>
                                                     </div>
                                                     <Badge
-                                                        variant={requestStatusVariant(
-                                                            req.status,
-                                                        )}
-                                                        className="shrink-0"
+                                                        variant="warning"
+                                                        className="shrink-0 text-[11px]"
                                                     >
-                                                        {requestStatusLabel[
-                                                            req.status
-                                                        ] ?? req.status}
+                                                        {item.leave_type_name}
                                                     </Badge>
+                                                </>
+                                            );
+                                            return canManageEmployees &&
+                                                item.public_id ? (
+                                                <Link
+                                                    key={`${item.public_id}-${item.end_date}`}
+                                                    href={`/karyawan/${item.public_id}`}
+                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm transition-colors hover:text-primary"
+                                                >
+                                                    {rowInner}
                                                 </Link>
-                                            ))}
-                                        </div>
-                                    )}
-                                </CardContent>
-                            </Card>
+                                            ) : (
+                                                <div
+                                                    key={`${item.public_id ?? item.full_name}-${item.end_date}`}
+                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                                >
+                                                    {rowInner}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
 
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-base">
-                                        Hari Libur Terdekat
-                                    </CardTitle>
-                                    <CardDescription>
-                                        Jadwal libur nasional & cabang Anda
-                                    </CardDescription>
-                                </CardHeader>
-                                <CardContent>
-                                    {ess.upcoming_holidays.length === 0 ? (
+                        {/* Birthdays & Work Anniversaries */}
+                        <Card className="flex h-full flex-col">
+                            <CardHeader className="gap-3 pb-3">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                        <CardTitle className="flex items-center gap-2 text-base">
+                                            <span className="flex size-7 items-center justify-center rounded-lg bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
+                                                {celebrationTab ===
+                                                'birthday' ? (
+                                                    <Cake className="size-3.5" />
+                                                ) : (
+                                                    <Award className="size-3.5" />
+                                                )}
+                                            </span>
+                                            Momen Bulan {dailyFeeds.month_label}
+                                        </CardTitle>
+                                        <CardDescription className="mt-1">
+                                            Ulang tahun & masa kerja tim
+                                        </CardDescription>
+                                    </div>
+                                </div>
+                                <div
+                                    className="inline-flex self-start rounded-xl border border-border/80 bg-muted/40 p-1"
+                                    role="tablist"
+                                    aria-label="Momen karyawan bulan ini"
+                                >
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={
+                                            celebrationTab === 'birthday'
+                                        }
+                                        onClick={() =>
+                                            setCelebrationTab('birthday')
+                                        }
+                                        className={cn(
+                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                            celebrationTab === 'birthday'
+                                                ? 'bg-card text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                        )}
+                                    >
+                                        <Cake className="size-3" />
+                                        Ultah ({dailyFeeds.birthdays.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={
+                                            celebrationTab === 'anniversary'
+                                        }
+                                        onClick={() =>
+                                            setCelebrationTab('anniversary')
+                                        }
+                                        className={cn(
+                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                            celebrationTab === 'anniversary'
+                                                ? 'bg-card text-foreground shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground',
+                                        )}
+                                    >
+                                        <Award className="size-3" />
+                                        Anniv (
+                                        {dailyFeeds.anniversaries.length})
+                                    </button>
+                                </div>
+                            </CardHeader>
+                            <CardContent className="flex-1">
+                                {celebrationTab === 'birthday' ? (
+                                    dailyFeeds.birthdays.length === 0 ? (
                                         <p className="py-4 text-sm text-muted-foreground">
-                                            Belum ada jadwal hari libur
-                                            mendatang.
+                                            Tidak ada ulang tahun di bulan ini.
                                         </p>
                                     ) : (
                                         <div className="divide-y divide-border/70">
-                                            {ess.upcoming_holidays.map((h) => (
+                                            {dailyFeeds.birthdays.map((b) => (
                                                 <div
-                                                    key={h.id}
-                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                                    key={b.public_id}
+                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
                                                 >
-                                                    <div className="min-w-0">
-                                                        <div className="truncate font-medium">
-                                                            {h.name}
-                                                        </div>
-                                                        <div className="text-xs text-muted-foreground">
-                                                            {formatDateId(
-                                                                h.date,
+                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                        <Avatar className="size-8 shrink-0">
+                                                            {b.avatar_url && (
+                                                                <AvatarImage
+                                                                    src={
+                                                                        b.avatar_url
+                                                                    }
+                                                                    alt={
+                                                                        b.full_name
+                                                                    }
+                                                                />
                                                             )}
+                                                            <AvatarFallback className="text-[11px] font-medium">
+                                                                {initialsOf(
+                                                                    b.full_name,
+                                                                )}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                        <div className="min-w-0">
+                                                            <div className="truncate font-medium">
+                                                                {b.full_name}
+                                                            </div>
+                                                            <div className="truncate text-xs text-muted-foreground">
+                                                                {[
+                                                                    b.department_name,
+                                                                    b.branch_code,
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(' · ') ||
+                                                                    '—'}
+                                                            </div>
                                                         </div>
                                                     </div>
                                                     <Badge
                                                         variant={
-                                                            h.is_joint_leave
-                                                                ? 'warning'
-                                                                : 'info'
+                                                            b.is_today
+                                                                ? 'success'
+                                                                : 'outline'
                                                         }
-                                                        className="shrink-0"
+                                                        className="shrink-0 tabular-nums"
                                                     >
-                                                        {h.is_joint_leave
-                                                            ? 'Cuti Bersama'
-                                                            : 'Libur Nasional'}
+                                                        {b.is_today
+                                                            ? 'Hari Ini'
+                                                            : b.date_label}
                                                     </Badge>
                                                 </div>
                                             ))}
                                         </div>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        </div>
-                    </section>
-                )}
+                                    )
+                                ) : dailyFeeds.anniversaries.length === 0 ? (
+                                    <p className="py-4 text-sm text-muted-foreground">
+                                        Tidak ada work anniversary di bulan ini.
+                                    </p>
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {dailyFeeds.anniversaries.map((a) => (
+                                            <div
+                                                key={a.public_id}
+                                                className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                            >
+                                                <div className="flex min-w-0 items-center gap-2.5">
+                                                    <Avatar className="size-8 shrink-0">
+                                                        {a.avatar_url && (
+                                                            <AvatarImage
+                                                                src={
+                                                                    a.avatar_url
+                                                                }
+                                                                alt={
+                                                                    a.full_name
+                                                                }
+                                                            />
+                                                        )}
+                                                        <AvatarFallback className="text-[11px] font-medium">
+                                                            {initialsOf(
+                                                                a.full_name,
+                                                            )}
+                                                        </AvatarFallback>
+                                                    </Avatar>
+                                                    <div className="min-w-0">
+                                                        <div className="truncate font-medium">
+                                                            {a.full_name}
+                                                        </div>
+                                                        <div className="truncate text-xs text-muted-foreground">
+                                                            {a.years} tahun ·{' '}
+                                                            {a.date_label}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <Badge
+                                                    variant={
+                                                        a.is_today
+                                                            ? 'success'
+                                                            : 'info'
+                                                    }
+                                                    className="shrink-0 tabular-nums"
+                                                >
+                                                    {a.is_today
+                                                        ? 'Hari Ini'
+                                                        : `${a.years} thn`}
+                                                </Badge>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+
+                        {/* Upcoming Holidays (visible to ALL users including pure admins) */}
+                        <Card className="flex h-full flex-col md:col-span-2 lg:col-span-1">
+                            <CardHeader className="pb-3">
+                                <CardTitle className="flex items-center gap-2 text-base">
+                                    <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
+                                        <Calendar className="size-3.5" />
+                                    </span>
+                                    Hari Libur Terdekat
+                                </CardTitle>
+                                <CardDescription className="mt-1">
+                                    Jadwal libur nasional & cuti bersama
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="flex-1">
+                                {upcomingHolidays.length === 0 ? (
+                                    <p className="py-4 text-sm text-muted-foreground">
+                                        Belum ada jadwal hari libur mendatang.
+                                    </p>
+                                ) : (
+                                    <div className="divide-y divide-border/70">
+                                        {upcomingHolidays.map((h) => (
+                                            <div
+                                                key={h.id}
+                                                className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="truncate font-medium">
+                                                        {h.name}
+                                                    </div>
+                                                    <div className="text-xs text-muted-foreground">
+                                                        {formatDateId(h.date)}
+                                                    </div>
+                                                </div>
+                                                <Badge
+                                                    variant={
+                                                        h.is_joint_leave
+                                                            ? 'warning'
+                                                            : 'info'
+                                                    }
+                                                    className="shrink-0"
+                                                >
+                                                    {h.is_joint_leave
+                                                        ? 'Cuti Bersama'
+                                                        : 'Libur Nasional'}
+                                                </Badge>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </div>
+                </section>
 
                 {/* Role-specific analytics (strictly scoped: HR / Finance / Super Admin) */}
                 {hasRoleSection && (
@@ -1080,7 +1471,133 @@ export default function Dashboard({
                                     byStatus={hrAnalytics.byStatus}
                                     byBranch={hrAnalytics.byBranch}
                                     byDepartment={hrAnalytics.byDepartment}
+                                    byTenure={hrAnalytics.byTenure}
+                                    byGender={hrAnalytics.byGender}
+                                    byAge={hrAnalytics.byAge}
+                                    byEducation={hrAnalytics.byEducation}
                                 />
+
+                                <Card>
+                                    <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+                                        <div>
+                                            <CardTitle className="flex items-center gap-2 text-base">
+                                                <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
+                                                    <AlertTriangle className="size-3.5" />
+                                                </span>
+                                                Pengingat Kontrak & Probation (≤ 60 Hari)
+                                            </CardTitle>
+                                            <CardDescription className="mt-1">
+                                                Daftar karyawan PKWT, probation &
+                                                magang yang mendekati akhir masa
+                                                kontrak
+                                            </CardDescription>
+                                        </div>
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                            className="shrink-0"
+                                        >
+                                            <Link href="/karyawan?expiring=60">
+                                                Lihat Semua
+                                                <ArrowRight className="size-3.5" />
+                                            </Link>
+                                        </Button>
+                                    </CardHeader>
+                                    <CardContent>
+                                        {hrAnalytics.expiring_list.length ===
+                                        0 ? (
+                                            <p className="py-4 text-sm text-muted-foreground">
+                                                Tidak ada kontrak atau masa
+                                                probation yang berakhir dalam 60
+                                                hari ke depan.
+                                            </p>
+                                        ) : (
+                                            <div className="divide-y divide-border/70">
+                                                {hrAnalytics.expiring_list.map(
+                                                    (emp) => (
+                                                        <Link
+                                                            key={emp.public_id}
+                                                            href={`/karyawan/${emp.public_id}`}
+                                                            className="flex flex-col gap-2 py-2.5 text-sm transition-colors hover:text-primary sm:flex-row sm:items-center sm:justify-between"
+                                                        >
+                                                            <div className="flex min-w-0 items-center gap-2.5">
+                                                                <Avatar className="size-8 shrink-0">
+                                                                    {emp.avatar_url && (
+                                                                        <AvatarImage
+                                                                            src={
+                                                                                emp.avatar_url
+                                                                            }
+                                                                            alt={
+                                                                                emp.full_name
+                                                                            }
+                                                                        />
+                                                                    )}
+                                                                    <AvatarFallback className="text-[11px] font-medium">
+                                                                        {initialsOf(
+                                                                            emp.full_name,
+                                                                        )}
+                                                                    </AvatarFallback>
+                                                                </Avatar>
+                                                                <div className="min-w-0">
+                                                                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                                                                        <span className="truncate">
+                                                                            {
+                                                                                emp.full_name
+                                                                            }
+                                                                        </span>
+                                                                        <Badge
+                                                                            variant={
+                                                                                emp.employment_status ===
+                                                                                'probation'
+                                                                                    ? 'info'
+                                                                                    : 'outline'
+                                                                            }
+                                                                            className="px-1.5 py-0 text-[10px]"
+                                                                        >
+                                                                            {employmentStatusLabel[
+                                                                                emp
+                                                                                    .employment_status
+                                                                            ] ??
+                                                                                emp.employment_status}
+                                                                        </Badge>
+                                                                    </div>
+                                                                    <div className="truncate text-xs text-muted-foreground">
+                                                                        {[
+                                                                            emp.department_name,
+                                                                            emp.branch_code,
+                                                                            `Berakhir ${formatDateId(emp.contract_end_date)}`,
+                                                                        ]
+                                                                            .filter(
+                                                                                Boolean,
+                                                                            )
+                                                                            .join(
+                                                                                ' · ',
+                                                                            )}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <Badge
+                                                                variant={
+                                                                    emp.days_left <=
+                                                                    14
+                                                                        ? 'destructive'
+                                                                        : 'warning'
+                                                                }
+                                                                className="w-fit shrink-0 tabular-nums"
+                                                            >
+                                                                {emp.days_left ===
+                                                                0
+                                                                    ? 'Hari ini'
+                                                                    : `${emp.days_left} hari lagi`}
+                                                            </Badge>
+                                                        </Link>
+                                                    ),
+                                                )}
+                                            </div>
+                                        )}
+                                    </CardContent>
+                                </Card>
                             </>
                         )}
 

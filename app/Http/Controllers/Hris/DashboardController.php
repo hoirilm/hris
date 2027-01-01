@@ -50,6 +50,32 @@ class DashboardController extends Controller
         $canApprovePayroll = $this->payrollCalculator->canUserApprovePayroll($user, $companyIdForPolicy);
         $allowedBranchIds = $user->accessibleBranchIds();
 
+        $monthNameShort = $nowDisplay->locale('id')->translatedFormat('M');
+        $monthNameFull = $nowDisplay->locale('id')->translatedFormat('F');
+        $currentMonth = (int) $nowDisplay->month;
+        $currentDay = (int) $nowDisplay->day;
+        $displayToday = $nowDisplay->copy()->startOfDay();
+
+        // --- Company holidays (visible to ALL authenticated users, including pure admins) ---
+        $upcomingHolidays = Holiday::query()
+            ->where('company_id', $companyIdForPolicy)
+            ->when($employee !== null, function ($q) use ($employee): void {
+                $q->where(function ($inner) use ($employee): void {
+                    $inner->whereNull('branch_id')->orWhere('branch_id', $employee->branch_id);
+                });
+            })
+            ->whereDate('holiday_date', '>=', $today)
+            ->orderBy('holiday_date')
+            ->limit(5)
+            ->get()
+            ->map(fn (Holiday $h) => [
+                'id' => $h->id,
+                'name' => $h->name,
+                'date' => $h->holiday_date->toDateString(),
+                'is_joint_leave' => (bool) $h->is_joint_leave,
+            ])
+            ->all();
+
         // --- Personal ESS summary (for any user linked to an employee profile) ---
         $myToday = null;
         $ess = null;
@@ -203,23 +229,6 @@ class DashboardController extends Controller
                 ])
                 ->all();
 
-            $upcomingHolidays = Holiday::query()
-                ->where('company_id', $companyId)
-                ->where(function ($q) use ($employee): void {
-                    $q->whereNull('branch_id')->orWhere('branch_id', $employee->branch_id);
-                })
-                ->whereDate('holiday_date', '>=', $empTodayStr)
-                ->orderBy('holiday_date')
-                ->limit(4)
-                ->get()
-                ->map(fn (Holiday $h) => [
-                    'id' => $h->id,
-                    'name' => $h->name,
-                    'date' => $h->holiday_date->toDateString(),
-                    'is_joint_leave' => (bool) $h->is_joint_leave,
-                ])
-                ->all();
-
             $pendingPrimaryHref = $pendingLeaves > 0
                 ? '/kehadiran?tab=cuti'
                 : ($pendingOvertimes > 0
@@ -354,6 +363,134 @@ class DashboardController extends Controller
             ];
         }
 
+        // --- Daily Feeds (Who's Off Today, Birthdays & Work Anniversaries) ---
+        // Strictly privacy-safe: NO medical/leave reason, NO birth year or age sent to clients.
+        $dailyFeeds = [
+            'month_label' => $monthNameFull,
+            'off_today' => [],
+            'off_today_total' => 0,
+            'birthdays' => [],
+            'anniversaries' => [],
+        ];
+
+        if ($allowedBranchIds === null || $allowedBranchIds !== []) {
+            $offTodayBase = LeaveRequest::query()
+                ->with([
+                    'leaveType:id,name,code',
+                    'employee:id,public_id,full_name,branch_id,department_id,user_id',
+                    'employee.branch:id,code',
+                    'employee.department:id,name',
+                    'employee.user:id,avatar_attachment_id',
+                    'employee.user.avatar:id,public_id',
+                ])
+                ->where('status', 'approved')
+                ->whereDate('start_date', '<=', $today)
+                ->whereDate('end_date', '>=', $today)
+                ->whereHas('employee', function ($q) use ($companyIdForPolicy, $allowedBranchIds): void {
+                    $q->where('company_id', $companyIdForPolicy)
+                        ->where('is_active', true)
+                        ->when($allowedBranchIds !== null, fn ($inner) => $inner->whereIn('branch_id', $allowedBranchIds));
+                });
+
+            $dailyFeeds['off_today_total'] = (clone $offTodayBase)->count();
+            $dailyFeeds['off_today'] = (clone $offTodayBase)
+                ->orderBy('end_date')
+                ->limit(12)
+                ->get()
+                ->map(fn (LeaveRequest $lr) => [
+                    'public_id' => $lr->employee?->public_id,
+                    'full_name' => $lr->employee?->full_name ?? '-',
+                    'avatar_url' => $lr->employee?->user?->avatarUrl(),
+                    'department_name' => $lr->employee?->department?->name,
+                    'branch_code' => $lr->employee?->branch?->code,
+                    'leave_type_name' => $lr->leaveType?->name ?? 'Cuti / Izin',
+                    'end_date' => $lr->end_date->toDateString(),
+                ])
+                ->all();
+
+            $birthdayRows = Employee::query()
+                ->with([
+                    'branch:id,code',
+                    'department:id,name',
+                    'user:id,avatar_attachment_id',
+                    'user.avatar:id,public_id',
+                ])
+                ->where('company_id', $companyIdForPolicy)
+                ->where('is_active', true)
+                ->whereNotNull('birth_date')
+                ->whereMonth('birth_date', $currentMonth)
+                ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+                ->get(['id', 'public_id', 'full_name', 'birth_date', 'branch_id', 'department_id', 'user_id']);
+
+            $dailyFeeds['birthdays'] = $birthdayRows
+                ->map(function (Employee $emp) use ($currentDay, $monthNameShort): array {
+                    $day = (int) $emp->birth_date->day;
+
+                    return [
+                        'public_id' => $emp->public_id,
+                        'full_name' => $emp->full_name,
+                        'avatar_url' => $emp->user?->avatarUrl(),
+                        'department_name' => $emp->department?->name,
+                        'branch_code' => $emp->branch?->code,
+                        'day' => $day,
+                        'date_label' => "{$day} {$monthNameShort}",
+                        'is_today' => $day === $currentDay,
+                    ];
+                })
+                ->sortBy([
+                    ['is_today', 'desc'],
+                    ['day', 'asc'],
+                    ['full_name', 'asc'],
+                ])
+                ->take(10)
+                ->values()
+                ->all();
+
+            $annivRows = Employee::query()
+                ->with([
+                    'branch:id,code',
+                    'department:id,name',
+                    'user:id,avatar_attachment_id',
+                    'user.avatar:id,public_id',
+                ])
+                ->where('company_id', $companyIdForPolicy)
+                ->where('is_active', true)
+                ->whereNotNull('join_date')
+                ->whereMonth('join_date', $currentMonth)
+                ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+                ->get(['id', 'public_id', 'full_name', 'join_date', 'branch_id', 'department_id', 'user_id']);
+
+            $dailyFeeds['anniversaries'] = $annivRows
+                ->map(function (Employee $emp) use ($displayToday, $currentDay, $monthNameShort): ?array {
+                    $years = (int) $displayToday->year - (int) $emp->join_date->year;
+                    if ($years < 1) {
+                        return null;
+                    }
+                    $day = (int) $emp->join_date->day;
+
+                    return [
+                        'public_id' => $emp->public_id,
+                        'full_name' => $emp->full_name,
+                        'avatar_url' => $emp->user?->avatarUrl(),
+                        'department_name' => $emp->department?->name,
+                        'branch_code' => $emp->branch?->code,
+                        'day' => $day,
+                        'years' => $years,
+                        'date_label' => "{$day} {$monthNameShort}",
+                        'is_today' => $day === $currentDay,
+                    ];
+                })
+                ->filter()
+                ->sortBy([
+                    ['is_today', 'desc'],
+                    ['day', 'asc'],
+                    ['full_name', 'asc'],
+                ])
+                ->take(10)
+                ->values()
+                ->all();
+        }
+
         // --- HR / Branch Admin analytics (strictly NOT queried or sent to Finance / Manager / Employee) ---
         $hrAnalytics = null;
         if ($canHr) {
@@ -367,11 +504,41 @@ class DashboardController extends Controller
 
             $totalEmployees = (clone $empQuery)->count();
             $totalBranches = (clone $branchQuery)->count();
-            $expiringContracts = (clone $empQuery)
+            $expiringEnd = Carbon::parse($today)->addDays(60)->toDateString();
+            $expiringBase = (clone $empQuery)
                 ->whereNotNull('contract_end_date')
-                ->whereBetween('contract_end_date', [$today, Carbon::parse($today)->addDays(60)->toDateString()])
-                ->count();
+                ->whereBetween('contract_end_date', [$today, $expiringEnd]);
+            $expiringContracts = (clone $expiringBase)->count();
+            $pkwtExpiringCount = (clone $expiringBase)->where('employment_status', 'pkwt')->count();
+            $probationExpiringCount = (clone $expiringBase)->where('employment_status', 'probation')->count();
+            $internExpiringCount = (clone $expiringBase)->where('employment_status', 'intern')->count();
             $missingPin = (clone $empQuery)->whereNull('fingerprint_pin')->count();
+
+            $expiringList = (clone $expiringBase)
+                ->with([
+                    'branch:id,code',
+                    'department:id,name',
+                    'user:id,avatar_attachment_id',
+                    'user.avatar:id,public_id',
+                ])
+                ->orderBy('contract_end_date')
+                ->limit(6)
+                ->get(['id', 'public_id', 'full_name', 'employment_status', 'contract_end_date', 'branch_id', 'department_id', 'user_id'])
+                ->map(function (Employee $emp) use ($today): array {
+                    $daysLeft = max(0, (int) Carbon::parse($today)->diffInDays($emp->contract_end_date, false));
+
+                    return [
+                        'public_id' => $emp->public_id,
+                        'full_name' => $emp->full_name,
+                        'avatar_url' => $emp->user?->avatarUrl(),
+                        'employment_status' => $emp->employment_status,
+                        'contract_end_date' => $emp->contract_end_date->toDateString(),
+                        'days_left' => $daysLeft,
+                        'department_name' => $emp->department?->name,
+                        'branch_code' => $emp->branch?->code,
+                    ];
+                })
+                ->all();
 
             $byBranch = Branch::query()
                 ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('id', $allowedBranchIds))
@@ -395,16 +562,138 @@ class DashboardController extends Controller
                 ->groupBy('employment_status')
                 ->pluck('total', 'employment_status');
 
+            // Tenure (Length of Service) & Demographics (HR-only aggregates)
+            $tenureBuckets = [
+                'lt_1' => 0,
+                '1_to_3' => 0,
+                '3_to_5' => 0,
+                'gt_5' => 0,
+            ];
+            $genderBuckets = [
+                'male' => 0,
+                'female' => 0,
+                'unknown' => 0,
+            ];
+            $ageBuckets = [
+                'lt_25' => 0,
+                '25_34' => 0,
+                '35_44' => 0,
+                'gte_45' => 0,
+                'unknown' => 0,
+            ];
+            $degreeRank = [
+                's3' => 10,
+                's2' => 9,
+                's1' => 8,
+                'd4' => 7,
+                'd3' => 6,
+                'd2' => 5,
+                'd1' => 4,
+                'sma' => 3,
+                'smp' => 2,
+                'sd' => 1,
+                'other' => 0,
+            ];
+            $educationCounts = [];
+
+            $demoRows = (clone $empQuery)
+                ->with('educations:id,employee_id,degree')
+                ->get(['id', 'join_date', 'gender', 'birth_date']);
+
+            $refDate = Carbon::parse($today);
+            foreach ($demoRows as $empRow) {
+                // Tenure
+                if ($empRow->join_date !== null) {
+                    $years = $empRow->join_date->diffInMonths($refDate) / 12;
+                    if ($years < 1) {
+                        $tenureBuckets['lt_1']++;
+                    } elseif ($years < 3) {
+                        $tenureBuckets['1_to_3']++;
+                    } elseif ($years < 5) {
+                        $tenureBuckets['3_to_5']++;
+                    } else {
+                        $tenureBuckets['gt_5']++;
+                    }
+                }
+
+                // Gender
+                if ($empRow->gender === 'male') {
+                    $genderBuckets['male']++;
+                } elseif ($empRow->gender === 'female') {
+                    $genderBuckets['female']++;
+                } else {
+                    $genderBuckets['unknown']++;
+                }
+
+                // Age bucket (aggregate only)
+                if ($empRow->birth_date !== null) {
+                    $age = (int) $empRow->birth_date->diffInYears($refDate);
+                    if ($age < 25) {
+                        $ageBuckets['lt_25']++;
+                    } elseif ($age <= 34) {
+                        $ageBuckets['25_34']++;
+                    } elseif ($age <= 44) {
+                        $ageBuckets['35_44']++;
+                    } else {
+                        $ageBuckets['gte_45']++;
+                    }
+                } else {
+                    $ageBuckets['unknown']++;
+                }
+
+                // Highest education degree
+                $bestDegree = 'unknown';
+                $bestRank = -1;
+                foreach ($empRow->educations as $edu) {
+                    $deg = strtolower((string) $edu->degree);
+                    $rank = $degreeRank[$deg] ?? 0;
+                    if ($rank > $bestRank) {
+                        $bestRank = $rank;
+                        $bestDegree = isset($degreeRank[$deg]) ? $deg : 'other';
+                    }
+                }
+                $educationCounts[$bestDegree] = ($educationCounts[$bestDegree] ?? 0) + 1;
+            }
+
+            arsort($educationCounts);
+            $byEducation = collect($educationCounts)
+                ->map(fn (int $count, string $degree) => ['key' => $degree, 'count' => $count])
+                ->values()
+                ->all();
+
             $hrAnalytics = [
                 'stats' => [
                     'total_employees' => $totalEmployees,
                     'total_branches' => $totalBranches,
                     'expiring_contracts' => $expiringContracts,
+                    'pkwt_expiring_count' => $pkwtExpiringCount,
+                    'probation_expiring_count' => $probationExpiringCount,
+                    'intern_expiring_count' => $internExpiringCount,
                     'missing_pin' => $missingPin,
                 ],
+                'expiring_list' => $expiringList,
                 'byBranch' => $byBranch,
                 'byDepartment' => $byDepartment,
                 'byStatus' => $byStatus,
+                'byTenure' => [
+                    ['key' => 'lt_1', 'label' => '< 1 tahun', 'count' => $tenureBuckets['lt_1']],
+                    ['key' => '1_to_3', 'label' => '1–3 tahun', 'count' => $tenureBuckets['1_to_3']],
+                    ['key' => '3_to_5', 'label' => '3–5 tahun', 'count' => $tenureBuckets['3_to_5']],
+                    ['key' => 'gt_5', 'label' => '> 5 tahun', 'count' => $tenureBuckets['gt_5']],
+                ],
+                'byGender' => [
+                    ['key' => 'male', 'label' => 'Laki-laki', 'count' => $genderBuckets['male']],
+                    ['key' => 'female', 'label' => 'Perempuan', 'count' => $genderBuckets['female']],
+                    ['key' => 'unknown', 'label' => 'Belum diisi', 'count' => $genderBuckets['unknown']],
+                ],
+                'byAge' => [
+                    ['key' => 'lt_25', 'label' => '< 25 thn', 'count' => $ageBuckets['lt_25']],
+                    ['key' => '25_34', 'label' => '25–34 thn', 'count' => $ageBuckets['25_34']],
+                    ['key' => '35_44', 'label' => '35–44 thn', 'count' => $ageBuckets['35_44']],
+                    ['key' => 'gte_45', 'label' => '≥ 45 thn', 'count' => $ageBuckets['gte_45']],
+                    ['key' => 'unknown', 'label' => 'Belum diisi', 'count' => $ageBuckets['unknown']],
+                ],
+                'byEducation' => $byEducation,
             ];
         }
 
@@ -488,6 +777,8 @@ class DashboardController extends Controller
             'todayLabel' => $nowDisplay->translatedFormat('l, j F Y'),
             'myToday' => $myToday,
             'ess' => $ess,
+            'upcomingHolidays' => $upcomingHolidays,
+            'dailyFeeds' => $dailyFeeds,
             'managerSummary' => $managerSummary,
             'hrAnalytics' => $hrAnalytics,
             'financeAnalytics' => $financeAnalytics,

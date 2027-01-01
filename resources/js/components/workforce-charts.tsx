@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { ArrowUpRight, Building2, Layers, MapPin } from 'lucide-react';
+import { ArrowUpRight, Building2, Clock, Layers, MapPin, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -9,7 +9,7 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
-import { employmentStatusLabel } from '@/lib/format';
+import { educationDegreeLabel, employmentStatusLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type BranchDatum = {
@@ -30,11 +30,21 @@ type DepartmentDatum = {
     active_employees_count: number;
 };
 
+type BucketDatum = {
+    key: string;
+    label?: string;
+    count: number;
+};
+
 type Props = {
     totalEmployees: number;
     byStatus: Record<string, number>;
     byBranch: BranchDatum[];
     byDepartment: DepartmentDatum[];
+    byTenure?: BucketDatum[];
+    byGender?: BucketDatum[];
+    byAge?: BucketDatum[];
+    byEducation?: BucketDatum[];
 };
 
 const statusColorMap: Record<string, string> = {
@@ -498,23 +508,244 @@ function DistributionChartCard({
     );
 }
 
+function HorizontalBarList({
+    items,
+    totalEmployees,
+}: {
+    items: Array<{ key: string; label: string; count: number; color: string }>;
+    totalEmployees: number;
+}) {
+    const visible = items.filter((item) => item.count > 0);
+    const maxCount = Math.max(1, ...visible.map((i) => i.count));
+    const totalSafe = Math.max(1, totalEmployees);
+
+    if (visible.length === 0) {
+        return (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+                Belum ada data karyawan yang tercatat.
+            </p>
+        );
+    }
+
+    return (
+        <div className="space-y-3">
+            {visible.map((item) => {
+                const barWidth = Math.max(4, Math.round((item.count / maxCount) * 100));
+                const pct = Math.round((item.count / totalSafe) * 100);
+                return (
+                    <div key={item.key} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                                <span
+                                    className="size-2.5 shrink-0 rounded-full"
+                                    style={{ backgroundColor: item.color }}
+                                />
+                                <span className="truncate">{item.label}</span>
+                            </span>
+                            <span className="shrink-0 text-muted-foreground tabular-nums">
+                                <strong className="font-semibold text-foreground">
+                                    {item.count}
+                                </strong>{' '}
+                                org ({pct}%)
+                            </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-muted/70">
+                            <div
+                                className="h-full rounded-full transition-all duration-300"
+                                style={{
+                                    width: `${barWidth}%`,
+                                    backgroundColor: item.color,
+                                }}
+                            />
+                        </div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+function TenureCard({
+    totalEmployees,
+    byTenure,
+}: {
+    totalEmployees: number;
+    byTenure: BucketDatum[];
+}) {
+    const items = byTenure.map((b, i) => ({
+        key: b.key,
+        label: b.label ?? b.key,
+        count: b.count,
+        color: chartPalette[i % chartPalette.length],
+    }));
+
+    return (
+        <Card className="flex h-full flex-col">
+            <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-2">
+                    <div>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            <span className="flex size-7 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
+                                <Clock className="size-3.5" />
+                            </span>
+                            Masa Kerja Karyawan
+                        </CardTitle>
+                        <CardDescription className="mt-1">
+                            Distribusi lama bekerja berdasarkan tanggal bergabung
+                        </CardDescription>
+                    </div>
+                    <Badge variant="outline" className="shrink-0 tabular-nums">
+                        {totalEmployees} aktif
+                    </Badge>
+                </div>
+            </CardHeader>
+            <CardContent className="flex-1 pt-1">
+                <HorizontalBarList items={items} totalEmployees={totalEmployees} />
+            </CardContent>
+        </Card>
+    );
+}
+
+function DemographicsCard({
+    totalEmployees,
+    byGender,
+    byAge,
+    byEducation,
+}: {
+    totalEmployees: number;
+    byGender: BucketDatum[];
+    byAge: BucketDatum[];
+    byEducation: BucketDatum[];
+}) {
+    const [tab, setTab] = useState<'gender' | 'age' | 'education'>('gender');
+
+    const items = useMemo(() => {
+        if (tab === 'gender') {
+            return byGender.map((g, i) => ({
+                key: g.key,
+                label: g.label ?? g.key,
+                count: g.count,
+                color:
+                    g.key === 'male'
+                        ? 'var(--chart-2)'
+                        : g.key === 'female'
+                          ? 'var(--chart-4)'
+                          : chartPalette[i % chartPalette.length],
+            }));
+        }
+        if (tab === 'age') {
+            return byAge.map((a, i) => ({
+                key: a.key,
+                label: a.label ?? a.key,
+                count: a.count,
+                color: chartPalette[i % chartPalette.length],
+            }));
+        }
+        return byEducation.map((e, i) => ({
+            key: e.key,
+            label:
+                e.key === 'unknown'
+                    ? 'Belum diisi'
+                    : (educationDegreeLabel[e.key] ?? e.key.toUpperCase()),
+            count: e.count,
+            color: chartPalette[(i + 1) % chartPalette.length],
+        }));
+    }, [tab, byGender, byAge, byEducation]);
+
+    return (
+        <Card className="flex h-full flex-col">
+            <CardHeader className="gap-3 pb-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                        <CardTitle className="flex items-center gap-2 text-base">
+                            <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
+                                <Users className="size-3.5" />
+                            </span>
+                            Demografi Karyawan
+                        </CardTitle>
+                        <CardDescription className="mt-1">
+                            Agregat gender, rentang usia & pendidikan terakhir
+                        </CardDescription>
+                    </div>
+                    <div
+                        className="inline-flex self-start rounded-xl border border-border/80 bg-muted/40 p-1"
+                        role="tablist"
+                        aria-label="Dimensi demografi karyawan"
+                    >
+                        {(
+                            [
+                                ['gender', 'Gender'],
+                                ['age', 'Usia'],
+                                ['education', 'Pendidikan'],
+                            ] as const
+                        ).map(([key, label]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                role="tab"
+                                aria-selected={tab === key}
+                                onClick={() => setTab(key)}
+                                className={cn(
+                                    'rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                                    tab === key
+                                        ? 'bg-card text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                )}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            </CardHeader>
+            <CardContent className="flex-1 pt-1">
+                <HorizontalBarList items={items} totalEmployees={totalEmployees} />
+            </CardContent>
+        </Card>
+    );
+}
+
 export function WorkforceCharts({
     totalEmployees,
     byStatus,
     byBranch,
     byDepartment,
+    byTenure = [],
+    byGender = [],
+    byAge = [],
+    byEducation = [],
 }: Props) {
+    const showInsights =
+        byTenure.length > 0 || byGender.length > 0 || byAge.length > 0 || byEducation.length > 0;
+
     return (
-        <div className="grid gap-4 lg:grid-cols-12">
-            <StatusDonutCard
-                totalEmployees={totalEmployees}
-                byStatus={byStatus}
-            />
-            <DistributionChartCard
-                totalEmployees={totalEmployees}
-                byBranch={byBranch}
-                byDepartment={byDepartment}
-            />
+        <div className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-12">
+                <StatusDonutCard
+                    totalEmployees={totalEmployees}
+                    byStatus={byStatus}
+                />
+                <DistributionChartCard
+                    totalEmployees={totalEmployees}
+                    byBranch={byBranch}
+                    byDepartment={byDepartment}
+                />
+            </div>
+
+            {showInsights && (
+                <div className="grid gap-4 lg:grid-cols-2">
+                    <TenureCard
+                        totalEmployees={totalEmployees}
+                        byTenure={byTenure}
+                    />
+                    <DemographicsCard
+                        totalEmployees={totalEmployees}
+                        byGender={byGender}
+                        byAge={byAge}
+                        byEducation={byEducation}
+                    />
+                </div>
+            )}
         </div>
     );
 }

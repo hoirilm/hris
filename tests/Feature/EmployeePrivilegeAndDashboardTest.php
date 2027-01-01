@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Employee;
+use App\Models\EmployeeEducation;
 use App\Models\EmployeeLoan;
 use App\Models\Holiday;
+use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
@@ -302,6 +304,152 @@ class EmployeePrivilegeAndDashboardTest extends TestCase
         );
         $this->actingAs($hrUser)->get('/karyawan?expiring=60')->assertOk()->assertInertia(
             fn (Assert $page) => $page->has('employees.data', 5)
+        );
+    }
+
+    public function test_dashboard_p1_daily_feeds_tenure_demographics_expiring_list_and_privacy(): void
+    {
+        $bdg = Branch::query()->create([
+            'company_id' => $this->company->id,
+            'code' => 'BDG',
+            'name' => 'Bandung',
+            'timezone' => 'Asia/Jakarta',
+            'geofence_radius_m' => 150,
+        ]);
+        $leaveType = LeaveType::query()->where('code', 'annual')->firstOrFail();
+
+        Holiday::query()->create([
+            'company_id' => $this->company->id,
+            'holiday_date' => now()->addDays(3)->toDateString(),
+            'name' => 'Libur Uji P1',
+            'is_joint_leave' => false,
+        ]);
+
+        // Pure admin WITHOUT employee profile
+        $pureAdmin = User::factory()->create(['is_active' => true]);
+        $pureAdmin->roles()->attach(Role::query()->where('slug', Role::SUPER_ADMIN)->value('id'));
+
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-P1A', '4001');
+        $emp->update([
+            'gender' => 'male',
+            'birth_date' => now()->subYears(28)->toDateString(),
+            'join_date' => now()->subYears(2)->toDateString(),
+            'employment_status' => 'pkwt',
+            'contract_end_date' => now()->addDays(10)->toDateString(),
+        ]);
+        EmployeeEducation::query()->create([
+            'employee_id' => $emp->id,
+            'degree' => 's1',
+            'institution' => 'UI',
+        ]);
+
+        [, $probEmp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-P1B', '4002');
+        $probEmp->update([
+            'gender' => 'female',
+            'birth_date' => now()->subYears(23)->addMonths(2)->toDateString(),
+            'join_date' => now()->subMonths(2)->toDateString(),
+            'employment_status' => 'probation',
+            'contract_end_date' => now()->addDays(25)->toDateString(),
+        ]);
+
+        // Employee in another branch (must NOT leak to branch_admin JKT or employee JKT)
+        $bdgEmp = Employee::query()->create([
+            'company_id' => $this->company->id,
+            'branch_id' => $bdg->id,
+            'nip' => 'EMP-BDG',
+            'full_name' => 'Rekan Bandung',
+            'work_email' => 'bdg@privasi.test',
+            'gender' => 'female',
+            'birth_date' => now()->subYears(31)->toDateString(),
+            'join_date' => now()->subYears(4)->toDateString(),
+            'employment_status' => 'pkwtt',
+            'work_mode' => 'wfo',
+            'ptkp_status' => 'TK/0',
+            'is_active' => true,
+        ]);
+
+        // Approved leave today with sensitive medical reason (reason MUST NOT be sent!)
+        LeaveRequest::query()->create([
+            'employee_id' => $emp->id,
+            'leave_type_id' => $leaveType->id,
+            'start_date' => now()->subDay()->toDateString(),
+            'end_date' => now()->addDay()->toDateString(),
+            'days_count' => 3,
+            'reason' => 'Alasan medis rahasia pribadi',
+            'status' => 'approved',
+        ]);
+        LeaveRequest::query()->create([
+            'employee_id' => $bdgEmp->id,
+            'leave_type_id' => $leaveType->id,
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->toDateString(),
+            'days_count' => 1,
+            'reason' => 'Rahasia Bandung',
+            'status' => 'approved',
+        ]);
+
+        [$hrUser] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-P1', '4003');
+        $hrUser->employee->update([
+            'employment_status' => 'pkwtt',
+            'contract_end_date' => null,
+            'birth_date' => now()->subYears(36)->addMonths(4)->toDateString(),
+            'join_date' => now()->subYears(6)->addMonths(2)->toDateString(),
+        ]);
+
+        [$branchAdmin] = $this->makeEmpUser(Role::BRANCH_ADMIN, 'BA-P1', '4004');
+        $branchAdmin->branchScopes()->attach($this->jkt->id);
+        $branchAdmin->employee->update([
+            'employment_status' => 'pkwtt',
+            'contract_end_date' => null,
+            'birth_date' => now()->subYears(30)->addMonths(5)->toDateString(),
+            'join_date' => now()->subYears(3)->addMonths(2)->toDateString(),
+        ]);
+
+        // 1. Pure admin WITHOUT employee profile still sees company holidays & all branches' daily feeds
+        $this->actingAs($pureAdmin)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('ess', null)
+                ->has('upcomingHolidays', 1)
+                ->where('dailyFeeds.off_today_total', 2)
+                ->has('hrAnalytics.byTenure', 4)
+                ->has('hrAnalytics.byGender', 3)
+                ->has('hrAnalytics.byAge', 5)
+                ->has('hrAnalytics.byEducation')
+                ->where('hrAnalytics.stats.pkwt_expiring_count', 1)
+                ->where('hrAnalytics.stats.probation_expiring_count', 1)
+                ->has('hrAnalytics.expiring_list', 2)
+        );
+
+        // 2. Regular employee sees ONLY own-branch off_today & birthdays, with NO reason, NO birth_date/age, NO hrAnalytics
+        $this->actingAs($empUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('hrAnalytics', null)
+                ->where('dailyFeeds.off_today_total', 1)
+                ->where('dailyFeeds.off_today.0.full_name', $emp->full_name)
+                ->missing('dailyFeeds.off_today.0.reason')
+                ->has('dailyFeeds.birthdays', 1)
+                ->missing('dailyFeeds.birthdays.0.birth_date')
+                ->missing('dailyFeeds.birthdays.0.age')
+                ->missing('dailyFeeds.birthdays.0.year')
+                ->has('dailyFeeds.anniversaries', 1)
+                ->where('dailyFeeds.anniversaries.0.years', 2)
+        );
+
+        // 3. Branch Admin JKT does NOT see Bandung leave/birthday in dailyFeeds or hrAnalytics
+        $this->actingAs($branchAdmin)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('dailyFeeds.off_today_total', 1)
+                ->where('hrAnalytics.stats.total_employees', 4)
+        );
+
+        // 4. HR Admin sees separated PKWT vs Probation expiring counts + all branches
+        $this->actingAs($hrUser)->get('/beranda')->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('dailyFeeds.off_today_total', 2)
+                ->where('hrAnalytics.stats.pkwt_expiring_count', 1)
+                ->where('hrAnalytics.stats.probation_expiring_count', 1)
+                ->where('hrAnalytics.expiring_list.0.employment_status', 'pkwt')
+                ->where('hrAnalytics.expiring_list.1.employment_status', 'probation')
         );
     }
 }
