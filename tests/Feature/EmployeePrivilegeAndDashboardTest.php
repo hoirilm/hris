@@ -408,6 +408,7 @@ class EmployeePrivilegeAndDashboardTest extends TestCase
         // 1. Pure admin WITHOUT employee profile still sees company holidays & all branches' daily feeds
         $this->actingAs($pureAdmin)->get('/beranda')->assertOk()->assertInertia(
             fn (Assert $page) => $page
+                ->where('greeting', fn ($g) => in_array($g, ['Selamat pagi', 'Selamat siang', 'Selamat sore', 'Selamat malam'], true))
                 ->where('ess', null)
                 ->has('upcomingHolidays', 1)
                 ->where('dailyFeeds.off_today_total', 2)

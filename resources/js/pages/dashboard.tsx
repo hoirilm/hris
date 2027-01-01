@@ -10,6 +10,7 @@ import {
     Calendar,
     CalendarDays,
     CalendarOff,
+    CheckCircle2,
     CheckSquare,
     Clock,
     Clock4,
@@ -46,6 +47,7 @@ import {
 import { cn } from '@/lib/utils';
 
 type Props = {
+    greeting: string;
     todayLabel: string;
     myToday: {
         status: string;
@@ -299,7 +301,41 @@ function initialsOf(name: string): string {
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function FeedEmptyState({
+    icon: Icon,
+    tone,
+    title,
+    description,
+}: {
+    icon: typeof Calendar;
+    tone: string;
+    title: string;
+    description: string;
+}) {
+    return (
+        <div className="flex h-full min-h-[140px] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border/70 bg-muted/20 px-4 py-6 text-center">
+            <span
+                className={cn(
+                    'flex size-10 items-center justify-center rounded-2xl',
+                    tone,
+                )}
+            >
+                <Icon className="size-4.5" />
+            </span>
+            <div className="space-y-0.5">
+                <div className="text-sm font-medium text-foreground">
+                    {title}
+                </div>
+                <p className="max-w-[240px] text-xs text-muted-foreground">
+                    {description}
+                </p>
+            </div>
+        </div>
+    );
+}
+
 export default function Dashboard({
+    greeting,
     todayLabel,
     myToday,
     ess,
@@ -363,122 +399,104 @@ export default function Dashboard({
 
     const showSpotlightRight = Boolean(managerSummary) || hasEmployee;
 
-    const kpiCards = hrAnalytics
-        ? [
-              {
-                  label: 'Karyawan Aktif',
-                  value: hrAnalytics.stats.total_employees,
-                  sub: [
-                      `${hrAnalytics.byStatus.pkwtt ?? 0} tetap`,
-                      `${hrAnalytics.byStatus.pkwt ?? 0} PKWT`,
-                      (hrAnalytics.byStatus.probation ?? 0) > 0
-                          ? `${hrAnalytics.byStatus.probation} prob`
-                          : null,
-                      (hrAnalytics.byStatus.intern ?? 0) > 0
-                          ? `${hrAnalytics.byStatus.intern} magang`
-                          : null,
-                  ]
-                      .filter(Boolean)
-                      .join(' · '),
-                  href: '/karyawan',
-                  icon: Users,
-                  tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
-              },
-              {
-                  label: 'Cabang Aktif',
-                  value: hrAnalytics.stats.total_branches,
-                  sub: 'Geofence WFO & mode WFA siap',
-                  href: auth.user.permissions?.manage_settings
-                      ? '/pengaturan/cabang'
-                      : '/kehadiran',
-                  icon: Building2,
-                  tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
-              },
-              {
-                  label: 'Kontrak ≤ 60 Hari',
-                  value: hrAnalytics.stats.expiring_contracts,
-                  sub:
-                      hrAnalytics.stats.expiring_contracts > 0
-                          ? [
-                                hrAnalytics.stats.pkwt_expiring_count > 0
-                                    ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
-                                    : null,
-                                hrAnalytics.stats.probation_expiring_count > 0
-                                    ? `${hrAnalytics.stats.probation_expiring_count} probation`
-                                    : null,
-                                hrAnalytics.stats.intern_expiring_count > 0
-                                    ? `${hrAnalytics.stats.intern_expiring_count} magang`
-                                    : null,
-                            ]
-                                .filter(Boolean)
-                                .join(' · ')
-                          : 'Semua kontrak aman saat ini',
-                  href: '/karyawan?expiring=60',
-                  icon: AlertTriangle,
-                  tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
-              },
-              {
-                  label: 'Belum Ada PIN Mesin',
-                  value: hrAnalytics.stats.missing_pin,
-                  sub:
-                      hrAnalytics.stats.missing_pin > 0
-                          ? 'Lengkapi untuk impor CSV fingerprint'
-                          : 'Semua karyawan siap fingerprint',
-                  href: '/karyawan?missing_pin=1',
-                  icon: Fingerprint,
-                  tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
-              },
-          ]
-        : [];
+    const roleCards = [
+        ...(hrAnalytics
+            ? [
+                  {
+                      label: 'Karyawan Aktif',
+                      value: String(hrAnalytics.stats.total_employees),
+                      sub: [
+                          `${hrAnalytics.byStatus.pkwtt ?? 0} tetap`,
+                          `${hrAnalytics.byStatus.pkwt ?? 0} PKWT`,
+                          (hrAnalytics.byStatus.probation ?? 0) > 0
+                              ? `${hrAnalytics.byStatus.probation} prob`
+                              : null,
+                          (hrAnalytics.byStatus.intern ?? 0) > 0
+                              ? `${hrAnalytics.byStatus.intern} magang`
+                              : null,
+                      ]
+                          .filter(Boolean)
+                          .join(' · '),
+                      href: '/karyawan',
+                      icon: Users,
+                      tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
+                  },
+                  {
+                      label: 'Cabang Aktif',
+                      value: String(hrAnalytics.stats.total_branches),
+                      sub: 'Geofence WFO/WFA',
+                      href: auth.user.permissions?.manage_settings
+                          ? '/pengaturan/cabang'
+                          : '/kehadiran',
+                      icon: Building2,
+                      tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
+                  },
+              ]
+            : []),
+        ...(financeAnalytics
+            ? [
+                  {
+                      label: 'Payroll Terakhir',
+                      value: financeAnalytics.latest_run
+                          ? financeAnalytics.latest_run.period_key
+                          : 'Belum ada',
+                      sub: financeAnalytics.latest_run
+                          ? `${payrollRunStatusLabel[financeAnalytics.latest_run.status] ?? financeAnalytics.latest_run.status} · ${formatRupiah(financeAnalytics.latest_run.total_thp)}`
+                          : 'Buat run pertama',
+                      href: financeAnalytics.latest_run
+                          ? `/payroll?tab=proses&run=${financeAnalytics.latest_run.public_id}`
+                          : '/payroll?tab=proses',
+                      icon: Calculator,
+                      tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
+                  },
+                  {
+                      label: 'Reimburse Pending',
+                      value: String(
+                          financeAnalytics.reimbursement_pending_count,
+                      ),
+                      sub:
+                          financeAnalytics.reimbursement_pending_count > 0
+                              ? formatRupiah(
+                                    financeAnalytics.reimbursement_pending_amount,
+                                )
+                              : 'Semua ditinjau',
+                      href: '/reimbursement?tab=persetujuan',
+                      icon: Receipt,
+                      tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
+                  },
+                  {
+                      label: 'Siap Dicairkan',
+                      value: String(
+                          financeAnalytics.reimbursement_approved_count,
+                      ),
+                      sub:
+                          financeAnalytics.reimbursement_approved_count > 0
+                              ? formatRupiah(
+                                    financeAnalytics.reimbursement_approved_amount,
+                                )
+                              : 'Tidak ada antrean',
+                      href: '/reimbursement?tab=pencairan&status=approved',
+                      icon: Banknote,
+                      tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
+                  },
+                  {
+                      label: 'Kasbon Pending',
+                      value: String(financeAnalytics.loans_pending_count),
+                      sub: `${financeAnalytics.loans_active_count} aktif · ${formatRupiah(financeAnalytics.loans_remaining_total)}`,
+                      href: '/payroll?tab=kelola_kasbon',
+                      icon: Wallet,
+                      tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
+                  },
+              ]
+            : []),
+    ];
 
-    const financeCards = financeAnalytics
-        ? [
-              {
-                  label: 'Payroll Run Terakhir',
-                  value: financeAnalytics.latest_run
-                      ? financeAnalytics.latest_run.label
-                      : 'Belum ada',
-                  sub: financeAnalytics.latest_run
-                      ? `${payrollRunStatusLabel[financeAnalytics.latest_run.status] ?? financeAnalytics.latest_run.status} · ${formatRupiah(financeAnalytics.latest_run.total_thp)}`
-                      : 'Buat payroll run pertama Anda',
-                  href: financeAnalytics.latest_run
-                      ? `/payroll?tab=proses&run=${financeAnalytics.latest_run.public_id}`
-                      : '/payroll?tab=proses',
-                  icon: Calculator,
-                  tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
-              },
-              {
-                  label: 'Reimbursement Menunggu',
-                  value: financeAnalytics.reimbursement_pending_count,
-                  sub:
-                      financeAnalytics.reimbursement_pending_count > 0
-                          ? `Total ${formatRupiah(financeAnalytics.reimbursement_pending_amount)}`
-                          : 'Semua klaim sudah ditinjau',
-                  href: '/reimbursement?tab=persetujuan',
-                  icon: Receipt,
-                  tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
-              },
-              {
-                  label: 'Siap Dicairkan',
-                  value: financeAnalytics.reimbursement_approved_count,
-                  sub:
-                      financeAnalytics.reimbursement_approved_count > 0
-                          ? `Total ${formatRupiah(financeAnalytics.reimbursement_approved_amount)}`
-                          : 'Tidak ada klaim siap bayar',
-                  href: '/reimbursement?tab=pencairan&status=approved',
-                  icon: Banknote,
-                  tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
-              },
-              {
-                  label: 'Kasbon Pending',
-                  value: financeAnalytics.loans_pending_count,
-                  sub: `${financeAnalytics.loans_active_count} aktif · sisa ${formatRupiah(financeAnalytics.loans_remaining_total)}`,
-                  href: '/payroll?tab=kelola_kasbon',
-                  icon: Wallet,
-                  tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
-              },
-          ]
-        : [];
+    const roleGridCols =
+        roleCards.length >= 6
+            ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6'
+            : roleCards.length === 4
+              ? 'grid-cols-2 lg:grid-cols-4'
+              : 'grid-cols-2 sm:grid-cols-3';
 
     return (
         <>
@@ -530,7 +548,7 @@ export default function Dashboard({
                                 ))}
                             </div>
                             <h1 className="text-2xl font-semibold tracking-tight md:text-[26px]">
-                                Selamat datang, {auth.user.name}
+                                {greeting}, {auth.user.name}
                             </h1>
                             <p className="max-w-xl text-sm text-muted-foreground">
                                 {heroSubtitle}
@@ -1056,10 +1074,12 @@ export default function Dashboard({
                             </CardHeader>
                             <CardContent className="flex-1">
                                 {dailyFeeds.off_today.length === 0 ? (
-                                    <p className="py-4 text-sm text-muted-foreground">
-                                        Tidak ada karyawan yang cuti atau izin
-                                        hari ini.
-                                    </p>
+                                    <FeedEmptyState
+                                        icon={CheckCircle2}
+                                        tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
+                                        title="Semua tim hadir hari ini"
+                                        description="Tidak ada jadwal cuti atau izin yang aktif hari ini."
+                                    />
                                 ) : (
                                     <div className="divide-y divide-border/70">
                                         {dailyFeeds.off_today.map((item) => {
@@ -1201,9 +1221,12 @@ export default function Dashboard({
                             <CardContent className="flex-1">
                                 {celebrationTab === 'birthday' ? (
                                     dailyFeeds.birthdays.length === 0 ? (
-                                        <p className="py-4 text-sm text-muted-foreground">
-                                            Tidak ada ulang tahun di bulan ini.
-                                        </p>
+                                        <FeedEmptyState
+                                            icon={Cake}
+                                            tone="bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300"
+                                            title="Belum ada ulang tahun"
+                                            description={`Tidak ada perayaan ulang tahun di bulan ${dailyFeeds.month_label}.`}
+                                        />
                                     ) : (
                                         <div className="divide-y divide-border/70">
                                             {dailyFeeds.birthdays.map((b) => (
@@ -1263,9 +1286,12 @@ export default function Dashboard({
                                         </div>
                                     )
                                 ) : dailyFeeds.anniversaries.length === 0 ? (
-                                    <p className="py-4 text-sm text-muted-foreground">
-                                        Tidak ada work anniversary di bulan ini.
-                                    </p>
+                                    <FeedEmptyState
+                                        icon={Award}
+                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
+                                        title="Belum ada anniversary"
+                                        description={`Tidak ada perayaan masa kerja di bulan ${dailyFeeds.month_label}.`}
+                                    />
                                 ) : (
                                     <div className="divide-y divide-border/70">
                                         {dailyFeeds.anniversaries.map((a) => (
@@ -1335,9 +1361,12 @@ export default function Dashboard({
                             </CardHeader>
                             <CardContent className="flex-1">
                                 {upcomingHolidays.length === 0 ? (
-                                    <p className="py-4 text-sm text-muted-foreground">
-                                        Belum ada jadwal hari libur mendatang.
-                                    </p>
+                                    <FeedEmptyState
+                                        icon={Calendar}
+                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
+                                        title="Belum ada libur terdekat"
+                                        description="Jadwal libur nasional & cuti bersama belum tersedia."
+                                    />
                                 ) : (
                                     <div className="divide-y divide-border/70">
                                         {upcomingHolidays.map((h) => (
@@ -1376,8 +1405,8 @@ export default function Dashboard({
 
                 {/* Role-specific analytics (strictly scoped: HR / Finance / Super Admin) */}
                 {hasRoleSection && (
-                    <section className="space-y-5 border-t border-border/70 pt-6">
-                        <div className="flex flex-col gap-0.5 sm:flex-row sm:items-end sm:justify-between">
+                    <section className="space-y-4 border-t border-border/70 pt-6">
+                        <div className="flex flex-wrap items-end justify-between gap-2">
                             <div>
                                 <h2 className="text-sm font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-300/90">
                                     Ringkasan Sesuai Peran
@@ -1390,38 +1419,56 @@ export default function Dashboard({
                                           : 'Data SDM dan operasional cabang sesuai hak akses akun Anda'}
                                 </p>
                             </div>
+                            {hrAnalytics && hrAnalytics.stats.missing_pin > 0 && (
+                                <Link href="/karyawan?missing_pin=1">
+                                    <Badge
+                                        variant="warning"
+                                        className="cursor-pointer gap-1.5 hover:opacity-85"
+                                    >
+                                        <Fingerprint className="size-3" />
+                                        {hrAnalytics.stats.missing_pin} belum
+                                        ada PIN mesin
+                                    </Badge>
+                                </Link>
+                            )}
                         </div>
 
-                        {financeAnalytics && (
-                            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-                                {financeCards.map((item) => {
+                        {roleCards.length > 0 && (
+                            <div className={cn('grid gap-2.5', roleGridCols)}>
+                                {roleCards.map((item) => {
                                     const Icon = item.icon;
                                     return (
                                         <Link
                                             key={item.label}
                                             href={item.href}
-                                            className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="group block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         >
-                                            <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                                <CardContent className="space-y-3">
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="text-sm font-medium text-muted-foreground">
-                                                            {item.label}
-                                                        </span>
-                                                        <span
-                                                            className={`flex size-9 items-center justify-center rounded-xl ${item.tone}`}
-                                                        >
-                                                            <Icon className="size-4" />
-                                                        </span>
-                                                    </div>
-                                                    <div className="truncate text-xl font-semibold tracking-tight">
+                                            <div className="flex h-full flex-col justify-between gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="truncate text-xs font-medium text-muted-foreground">
+                                                        {item.label}
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            'flex size-7 shrink-0 items-center justify-center rounded-lg',
+                                                            item.tone,
+                                                        )}
+                                                    >
+                                                        <Icon className="size-3.5" />
+                                                    </span>
+                                                </div>
+                                                <div className="space-y-0.5">
+                                                    <div className="truncate text-xl font-semibold tracking-tight tabular-nums">
                                                         {item.value}
                                                     </div>
-                                                    <p className="text-xs text-muted-foreground">
+                                                    <p
+                                                        className="truncate text-[11px] text-muted-foreground"
+                                                        title={item.sub}
+                                                    >
                                                         {item.sub}
                                                     </p>
-                                                </CardContent>
-                                            </Card>
+                                                </div>
+                                            </div>
                                         </Link>
                                     );
                                 })}
@@ -1430,40 +1477,6 @@ export default function Dashboard({
 
                         {hrAnalytics && (
                             <>
-                                <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-                                    {kpiCards.map((item) => {
-                                        const Icon = item.icon;
-                                        return (
-                                            <Link
-                                                key={item.label}
-                                                href={item.href}
-                                                className="group block rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                            >
-                                                <Card className="h-full gap-3 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                                    <CardContent className="space-y-3">
-                                                        <div className="flex items-center justify-between">
-                                                            <span className="text-sm font-medium text-muted-foreground">
-                                                                {item.label}
-                                                            </span>
-                                                            <span
-                                                                className={`flex size-9 items-center justify-center rounded-xl ${item.tone}`}
-                                                            >
-                                                                <Icon className="size-4" />
-                                                            </span>
-                                                        </div>
-                                                        <div className="text-3xl font-semibold tracking-tight tabular-nums">
-                                                            {item.value}
-                                                        </div>
-                                                        <p className="text-xs text-muted-foreground">
-                                                            {item.sub}
-                                                        </p>
-                                                    </CardContent>
-                                                </Card>
-                                            </Link>
-                                        );
-                                    })}
-                                </div>
-
                                 <WorkforceCharts
                                     totalEmployees={
                                         hrAnalytics.stats.total_employees
@@ -1480,11 +1493,41 @@ export default function Dashboard({
                                 <Card>
                                     <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
                                         <div>
-                                            <CardTitle className="flex items-center gap-2 text-base">
+                                            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                                                 <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
                                                     <AlertTriangle className="size-3.5" />
                                                 </span>
-                                                Pengingat Kontrak & Probation (≤ 60 Hari)
+                                                <span>
+                                                    Pengingat Kontrak & Probation
+                                                    (≤ 60 Hari)
+                                                </span>
+                                                {hrAnalytics.stats
+                                                    .expiring_contracts > 0 && (
+                                                    <Badge
+                                                        variant="warning"
+                                                        className="tabular-nums"
+                                                    >
+                                                        {[
+                                                            hrAnalytics.stats
+                                                                .pkwt_expiring_count >
+                                                            0
+                                                                ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
+                                                                : null,
+                                                            hrAnalytics.stats
+                                                                .probation_expiring_count >
+                                                            0
+                                                                ? `${hrAnalytics.stats.probation_expiring_count} probation`
+                                                                : null,
+                                                            hrAnalytics.stats
+                                                                .intern_expiring_count >
+                                                            0
+                                                                ? `${hrAnalytics.stats.intern_expiring_count} magang`
+                                                                : null,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(' · ')}
+                                                    </Badge>
+                                                )}
                                             </CardTitle>
                                             <CardDescription className="mt-1">
                                                 Daftar karyawan PKWT, probation &
@@ -1507,11 +1550,12 @@ export default function Dashboard({
                                     <CardContent>
                                         {hrAnalytics.expiring_list.length ===
                                         0 ? (
-                                            <p className="py-4 text-sm text-muted-foreground">
-                                                Tidak ada kontrak atau masa
-                                                probation yang berakhir dalam 60
-                                                hari ke depan.
-                                            </p>
+                                            <FeedEmptyState
+                                                icon={ShieldCheck}
+                                                tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
+                                                title="Semua kontrak aman"
+                                                description="Tidak ada kontrak PKWT, probation, atau magang yang berakhir dalam 60 hari ke depan."
+                                            />
                                         ) : (
                                             <div className="divide-y divide-border/70">
                                                 {hrAnalytics.expiring_list.map(

@@ -773,7 +773,16 @@ class DashboardController extends Controller
             ])->all()
             : null;
 
+        $hour = (int) $nowDisplay->hour;
+        $greeting = match (true) {
+            $hour >= 4 && $hour < 11 => 'Selamat pagi',
+            $hour >= 11 && $hour < 15 => 'Selamat siang',
+            $hour >= 15 && $hour < 18 => 'Selamat sore',
+            default => 'Selamat malam',
+        };
+
         return Inertia::render('dashboard', [
+            'greeting' => $greeting,
             'todayLabel' => $nowDisplay->translatedFormat('l, j F Y'),
             'myToday' => $myToday,
             'ess' => $ess,
