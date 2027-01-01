@@ -116,7 +116,7 @@ function StatusDonutCard({
     const focused = segments.find((s) => s.key === activeKey) ?? null;
 
     return (
-        <Card className="flex h-full flex-col lg:col-span-5">
+        <Card className="flex h-full flex-col">
             <CardHeader className="pb-2">
                 <div className="flex items-start justify-between gap-2">
                     <div>
@@ -124,7 +124,7 @@ function StatusDonutCard({
                             Komposisi Status
                         </CardTitle>
                         <CardDescription>
-                            Arahkan atau klik untuk filter karyawan
+                            Klik untuk filter karyawan
                         </CardDescription>
                     </div>
                     <Badge variant="outline" className="shrink-0 tabular-nums">
@@ -133,10 +133,10 @@ function StatusDonutCard({
                 </div>
             </CardHeader>
 
-            <CardContent className="flex flex-1 flex-col items-center justify-between gap-5 pt-2">
+            <CardContent className="flex flex-1 flex-col items-center justify-between gap-3 pt-1">
                 {/* Interactive SVG Donut */}
                 <div
-                    className="relative flex size-44 items-center justify-center"
+                    className="relative flex size-32 items-center justify-center"
                     onMouseLeave={() => setActiveKey(null)}
                 >
                     <svg
@@ -185,11 +185,11 @@ function StatusDonutCard({
                         })}
                     </svg>
 
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
-                        <span className="text-3xl font-semibold tracking-tight tabular-nums transition-all">
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+                        <span className="text-2xl font-semibold tracking-tight tabular-nums transition-all">
                             {focused ? focused.count : totalEmployees}
                         </span>
-                        <span className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+                        <span className="mt-0.5 text-[10px] font-medium text-muted-foreground">
                             {focused
                                 ? `${focused.label.split(' ')[0]} · ${focused.pct}%`
                                 : 'Total Aktif'}
@@ -198,7 +198,7 @@ function StatusDonutCard({
                 </div>
 
                 {/* Clickable Legend Pills */}
-                <div className="grid w-full gap-2">
+                <div className="grid w-full gap-1.5">
                     {segments.map((seg) => {
                         const isActive = activeKey === seg.key;
                         return (
@@ -210,7 +210,7 @@ function StatusDonutCard({
                                 onFocus={() => setActiveKey(seg.key)}
                                 onBlur={() => setActiveKey(null)}
                                 className={cn(
-                                    'group flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition-all',
+                                    'group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-all',
                                     isActive
                                         ? 'border-primary/40 bg-muted/70'
                                         : 'border-border/60 bg-muted/25 hover:border-primary/40 hover:bg-muted/60',
@@ -303,80 +303,75 @@ function DistributionChartCard({
     };
 
     return (
-        <Card className="flex h-full flex-col lg:col-span-7">
-            <CardHeader className="gap-3 pb-2">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                        <CardTitle className="text-base">
+        <Card className="flex h-full flex-col">
+            <CardHeader className="gap-2 pb-2">
+                <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                        <CardTitle className="truncate text-base">
                             {mode === 'branch'
-                                ? 'Sebaran Karyawan per Cabang'
-                                : 'Sebaran Karyawan per Departemen'}
+                                ? 'Sebaran Cabang'
+                                : 'Sebaran Departemen'}
                         </CardTitle>
                         <CardDescription>
-                            Klik batang grafik untuk membuka daftar karyawan
-                            terkait
+                            Klik batang untuk filter
                         </CardDescription>
                     </div>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            setSortBy((prev) =>
+                                prev === 'count' ? 'name' : 'count',
+                            )
+                        }
+                        className="shrink-0 rounded-lg border border-border/80 bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                        title="Ubah urutan batang"
+                    >
+                        {sortBy === 'count' ? 'Jml' : 'A–Z'}
+                    </button>
+                </div>
 
-                    <div className="flex items-center gap-2">
-                        {/* Segmented Mode Switcher */}
-                        <div
-                            className="inline-flex rounded-xl border border-border/80 bg-muted/40 p-1"
-                            role="tablist"
-                            aria-label="Dimensi distribusi karyawan"
-                        >
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={mode === 'branch'}
-                                onClick={() => handleModeChange('branch')}
-                                className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                    mode === 'branch'
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
-                                )}
-                            >
-                                <Building2 className="size-3.5" />
-                                Cabang
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={mode === 'department'}
-                                onClick={() => handleModeChange('department')}
-                                className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                    mode === 'department'
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
-                                )}
-                            >
-                                <Layers className="size-3.5" />
-                                Departemen
-                            </button>
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setSortBy((prev) =>
-                                    prev === 'count' ? 'name' : 'count',
-                                )
-                            }
-                            className="rounded-lg border border-border/80 bg-card px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                            title="Ubah urutan batang"
-                        >
-                            {sortBy === 'count' ? 'Urut: Jml' : 'Urut: A–Z'}
-                        </button>
-                    </div>
+                <div
+                    className="inline-flex w-fit rounded-xl border border-border/80 bg-muted/40 p-1"
+                    role="tablist"
+                    aria-label="Dimensi distribusi karyawan"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mode === 'branch'}
+                        onClick={() => handleModeChange('branch')}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                            mode === 'branch'
+                                ? 'bg-card text-foreground shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground',
+                        )}
+                    >
+                        <Building2 className="size-3" />
+                        Cabang
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mode === 'department'}
+                        onClick={() => handleModeChange('department')}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
+                            mode === 'department'
+                                ? 'bg-card text-foreground shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground',
+                        )}
+                    >
+                        <Layers className="size-3" />
+                        Dept
+                    </button>
                 </div>
             </CardHeader>
 
-            <CardContent className="flex flex-1 flex-col justify-between gap-4 pt-2">
+            <CardContent className="flex flex-1 flex-col justify-between gap-3 pt-1">
                 {/* Interactive Vertical Column Chart */}
                 <div
-                    className="relative flex h-56 items-end justify-around gap-3 overflow-x-auto border-b border-border/70 px-2 pt-8 pb-2"
+                    className="relative flex h-40 items-end justify-around gap-2.5 overflow-x-auto border-b border-border/70 px-1 pt-6 pb-2"
                     onMouseLeave={() => setHoveredId(null)}
                 >
                     {/* Subtle horizontal guide lines */}
@@ -565,61 +560,32 @@ function HorizontalBarList({
     );
 }
 
-function TenureCard({
+function WorkforceInsightsCard({
     totalEmployees,
     byTenure,
-}: {
-    totalEmployees: number;
-    byTenure: BucketDatum[];
-}) {
-    const items = byTenure.map((b, i) => ({
-        key: b.key,
-        label: b.label ?? b.key,
-        count: b.count,
-        color: chartPalette[i % chartPalette.length],
-    }));
-
-    return (
-        <Card className="flex h-full flex-col">
-            <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
-                    <div>
-                        <CardTitle className="flex items-center gap-2 text-base">
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                <Clock className="size-3.5" />
-                            </span>
-                            Masa Kerja Karyawan
-                        </CardTitle>
-                        <CardDescription className="mt-1">
-                            Distribusi lama bekerja berdasarkan tanggal bergabung
-                        </CardDescription>
-                    </div>
-                    <Badge variant="outline" className="shrink-0 tabular-nums">
-                        {totalEmployees} aktif
-                    </Badge>
-                </div>
-            </CardHeader>
-            <CardContent className="flex-1 pt-1">
-                <HorizontalBarList items={items} totalEmployees={totalEmployees} />
-            </CardContent>
-        </Card>
-    );
-}
-
-function DemographicsCard({
-    totalEmployees,
     byGender,
     byAge,
     byEducation,
 }: {
     totalEmployees: number;
+    byTenure: BucketDatum[];
     byGender: BucketDatum[];
     byAge: BucketDatum[];
     byEducation: BucketDatum[];
 }) {
-    const [tab, setTab] = useState<'gender' | 'age' | 'education'>('gender');
+    const [tab, setTab] = useState<'tenure' | 'gender' | 'age' | 'education'>(
+        'tenure',
+    );
 
     const items = useMemo(() => {
+        if (tab === 'tenure') {
+            return byTenure.map((b, i) => ({
+                key: b.key,
+                label: b.label ?? b.key,
+                count: b.count,
+                color: chartPalette[i % chartPalette.length],
+            }));
+        }
         if (tab === 'gender') {
             return byGender.map((g, i) => ({
                 key: g.key,
@@ -650,55 +616,69 @@ function DemographicsCard({
             count: e.count,
             color: chartPalette[(i + 1) % chartPalette.length],
         }));
-    }, [tab, byGender, byAge, byEducation]);
+    }, [tab, byTenure, byGender, byAge, byEducation]);
+
+    const titleMap = {
+        tenure: 'Masa Kerja',
+        gender: 'Gender',
+        age: 'Rentang Usia',
+        education: 'Pendidikan',
+    };
 
     return (
-        <Card className="flex h-full flex-col">
-            <CardHeader className="gap-3 pb-3">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <Card className="flex h-full flex-col md:col-span-2 xl:col-span-1">
+            <CardHeader className="gap-2 pb-2">
+                <div className="flex items-start justify-between gap-2">
                     <div>
                         <CardTitle className="flex items-center gap-2 text-base">
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
-                                <Users className="size-3.5" />
-                            </span>
-                            Demografi Karyawan
+                            {tab === 'tenure' ? (
+                                <Clock className="size-4 text-primary" />
+                            ) : (
+                                <Users className="size-4 text-primary" />
+                            )}
+                            {titleMap[tab]}
                         </CardTitle>
-                        <CardDescription className="mt-1">
-                            Agregat gender, rentang usia & pendidikan terakhir
+                        <CardDescription>
+                            Masa kerja & demografi karyawan
                         </CardDescription>
                     </div>
-                    <div
-                        className="inline-flex self-start rounded-xl border border-border/80 bg-muted/40 p-1"
-                        role="tablist"
-                        aria-label="Dimensi demografi karyawan"
-                    >
-                        {(
-                            [
-                                ['gender', 'Gender'],
-                                ['age', 'Usia'],
-                                ['education', 'Pendidikan'],
-                            ] as const
-                        ).map(([key, label]) => (
-                            <button
-                                key={key}
-                                type="button"
-                                role="tab"
-                                aria-selected={tab === key}
-                                onClick={() => setTab(key)}
-                                className={cn(
-                                    'rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                    tab === key
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
-                                )}
-                            >
-                                {label}
-                            </button>
-                        ))}
-                    </div>
+                    <Badge variant="outline" className="shrink-0 tabular-nums">
+                        {totalEmployees} aktif
+                    </Badge>
+                </div>
+
+                <div
+                    className="inline-flex w-fit flex-wrap rounded-xl border border-border/80 bg-muted/40 p-1"
+                    role="tablist"
+                    aria-label="Dimensi masa kerja dan demografi"
+                >
+                    {(
+                        [
+                            ['tenure', 'Masa'],
+                            ['gender', 'Gender'],
+                            ['age', 'Usia'],
+                            ['education', 'Pend.'],
+                        ] as const
+                    ).map(([key, label]) => (
+                        <button
+                            key={key}
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === key}
+                            onClick={() => setTab(key)}
+                            className={cn(
+                                'rounded-lg px-2 py-1 text-xs font-medium transition-all',
+                                tab === key
+                                    ? 'bg-card text-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            {label}
+                        </button>
+                    ))}
                 </div>
             </CardHeader>
-            <CardContent className="flex-1 pt-1">
+            <CardContent className="flex-1 pt-2">
                 <HorizontalBarList items={items} totalEmployees={totalEmployees} />
             </CardContent>
         </Card>
@@ -719,32 +699,29 @@ export function WorkforceCharts({
         byTenure.length > 0 || byGender.length > 0 || byAge.length > 0 || byEducation.length > 0;
 
     return (
-        <div className="space-y-4">
-            <div className="grid gap-4 lg:grid-cols-12">
-                <StatusDonutCard
-                    totalEmployees={totalEmployees}
-                    byStatus={byStatus}
-                />
-                <DistributionChartCard
-                    totalEmployees={totalEmployees}
-                    byBranch={byBranch}
-                    byDepartment={byDepartment}
-                />
-            </div>
-
+        <div
+            className={cn(
+                'grid gap-4 md:grid-cols-2',
+                showInsights ? 'xl:grid-cols-3' : 'xl:grid-cols-2',
+            )}
+        >
+            <StatusDonutCard
+                totalEmployees={totalEmployees}
+                byStatus={byStatus}
+            />
+            <DistributionChartCard
+                totalEmployees={totalEmployees}
+                byBranch={byBranch}
+                byDepartment={byDepartment}
+            />
             {showInsights && (
-                <div className="grid gap-4 lg:grid-cols-2">
-                    <TenureCard
-                        totalEmployees={totalEmployees}
-                        byTenure={byTenure}
-                    />
-                    <DemographicsCard
-                        totalEmployees={totalEmployees}
-                        byGender={byGender}
-                        byAge={byAge}
-                        byEducation={byEducation}
-                    />
-                </div>
+                <WorkforceInsightsCard
+                    totalEmployees={totalEmployees}
+                    byTenure={byTenure}
+                    byGender={byGender}
+                    byAge={byAge}
+                    byEducation={byEducation}
+                />
             )}
         </div>
     );

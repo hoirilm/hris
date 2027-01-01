@@ -791,21 +791,9 @@ export default function Dashboard({
 
                         {ess && (
                             <section className="space-y-4">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                                        Kebutuhan Pribadi Saya
-                                    </h2>
-                                    <Button
-                                        asChild
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-7 rounded-full px-2.5 text-xs"
-                                    >
-                                        <Link href="/payroll?tab=kasbon">
-                                            Ajukan Kasbon
-                                        </Link>
-                                    </Button>
-                                </div>
+                                <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Kebutuhan Pribadi Saya
+                                </h2>
 
                                 <div className="grid gap-4 lg:grid-cols-12">
                                     <div className="grid grid-cols-2 gap-2.5 lg:col-span-5 lg:grid-cols-1">
@@ -1120,195 +1108,183 @@ export default function Dashboard({
                         )}
 
                         {hrAnalytics && (
-                            <>
-                                <WorkforceCharts
-                                    totalEmployees={
-                                        hrAnalytics.stats.total_employees
-                                    }
-                                    byStatus={hrAnalytics.byStatus}
-                                    byBranch={hrAnalytics.byBranch}
-                                    byDepartment={hrAnalytics.byDepartment}
-                                    byTenure={hrAnalytics.byTenure}
-                                    byGender={hrAnalytics.byGender}
-                                    byAge={hrAnalytics.byAge}
-                                    byEducation={hrAnalytics.byEducation}
-                                />
-
-                                <Card>
-                                    <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
-                                        <div>
-                                            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                                                <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
-                                                    <AlertTriangle className="size-3.5" />
-                                                </span>
-                                                <span>
-                                                    Pengingat Kontrak & Probation
-                                                    (≤ 60 Hari)
-                                                </span>
-                                                {hrAnalytics.stats
-                                                    .expiring_contracts > 0 && (
-                                                    <Badge
-                                                        variant="warning"
-                                                        className="tabular-nums"
-                                                    >
-                                                        {[
-                                                            hrAnalytics.stats
-                                                                .pkwt_expiring_count >
-                                                            0
-                                                                ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
-                                                                : null,
-                                                            hrAnalytics.stats
-                                                                .probation_expiring_count >
-                                                            0
-                                                                ? `${hrAnalytics.stats.probation_expiring_count} probation`
-                                                                : null,
-                                                            hrAnalytics.stats
-                                                                .intern_expiring_count >
-                                                            0
-                                                                ? `${hrAnalytics.stats.intern_expiring_count} magang`
-                                                                : null,
-                                                        ]
-                                                            .filter(Boolean)
-                                                            .join(' · ')}
-                                                    </Badge>
-                                                )}
-                                            </CardTitle>
-                                            <CardDescription className="mt-1">
-                                                Daftar karyawan PKWT, probation &
-                                                magang yang mendekati akhir masa
-                                                kontrak
-                                            </CardDescription>
-                                        </div>
-                                        <Button
-                                            asChild
-                                            variant="outline"
-                                            size="sm"
-                                            className="shrink-0"
-                                        >
-                                            <Link href="/karyawan?expiring=60">
-                                                Lihat Semua
-                                                <ArrowRight className="size-3.5" />
-                                            </Link>
-                                        </Button>
-                                    </CardHeader>
-                                    <CardContent>
-                                        {hrAnalytics.expiring_list.length ===
-                                        0 ? (
-                                            <FeedEmptyState
-                                                icon={ShieldCheck}
-                                                tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
-                                                title="Semua kontrak aman"
-                                                description="Tidak ada kontrak PKWT, probation, atau magang yang berakhir dalam 60 hari ke depan."
-                                            />
-                                        ) : (
-                                            <div className="divide-y divide-border/70">
-                                                {hrAnalytics.expiring_list.map(
-                                                    (emp) => (
-                                                        <Link
-                                                            key={emp.public_id}
-                                                            href={`/karyawan/${emp.public_id}`}
-                                                            className="flex flex-col gap-2 py-2.5 text-sm transition-colors hover:text-primary sm:flex-row sm:items-center sm:justify-between"
-                                                        >
-                                                            <div className="flex min-w-0 items-center gap-2.5">
-                                                                <Avatar className="size-8 shrink-0">
-                                                                    {emp.avatar_url && (
-                                                                        <AvatarImage
-                                                                            src={
-                                                                                emp.avatar_url
-                                                                            }
-                                                                            alt={
-                                                                                emp.full_name
-                                                                            }
-                                                                        />
-                                                                    )}
-                                                                    <AvatarFallback className="text-[11px] font-medium">
-                                                                        {initialsOf(
-                                                                            emp.full_name,
-                                                                        )}
-                                                                    </AvatarFallback>
-                                                                </Avatar>
-                                                                <div className="min-w-0">
-                                                                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                                                                        <span className="truncate">
-                                                                            {
-                                                                                emp.full_name
-                                                                            }
-                                                                        </span>
-                                                                        <Badge
-                                                                            variant={
-                                                                                emp.employment_status ===
-                                                                                'probation'
-                                                                                    ? 'info'
-                                                                                    : 'outline'
-                                                                            }
-                                                                            className="px-1.5 py-0 text-[10px]"
-                                                                        >
-                                                                            {employmentStatusLabel[
-                                                                                emp
-                                                                                    .employment_status
-                                                                            ] ??
-                                                                                emp.employment_status}
-                                                                        </Badge>
-                                                                    </div>
-                                                                    <div className="truncate text-xs text-muted-foreground">
-                                                                        {[
-                                                                            emp.department_name,
-                                                                            emp.branch_code,
-                                                                            `Berakhir ${formatDateId(emp.contract_end_date)}`,
-                                                                        ]
-                                                                            .filter(
-                                                                                Boolean,
-                                                                            )
-                                                                            .join(
-                                                                                ' · ',
-                                                                            )}
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-                                                            <Badge
-                                                                variant={
-                                                                    emp.days_left <=
-                                                                    14
-                                                                        ? 'destructive'
-                                                                        : 'warning'
-                                                                }
-                                                                className="w-fit shrink-0 tabular-nums"
-                                                            >
-                                                                {emp.days_left ===
-                                                                0
-                                                                    ? 'Hari ini'
-                                                                    : `${emp.days_left} hari lagi`}
-                                                            </Badge>
-                                                        </Link>
-                                                    ),
-                                                )}
-                                            </div>
-                                        )}
-                                    </CardContent>
-                                </Card>
-                            </>
+                            <WorkforceCharts
+                                totalEmployees={
+                                    hrAnalytics.stats.total_employees
+                                }
+                                byStatus={hrAnalytics.byStatus}
+                                byBranch={hrAnalytics.byBranch}
+                                byDepartment={hrAnalytics.byDepartment}
+                                byTenure={hrAnalytics.byTenure}
+                                byGender={hrAnalytics.byGender}
+                                byAge={hrAnalytics.byAge}
+                                byEducation={hrAnalytics.byEducation}
+                            />
                         )}
 
-                        {(statutoryCaps || recentLogs) && (
-                            <div
-                                className={`grid gap-4 ${statutoryCaps && recentLogs ? 'lg:grid-cols-2' : 'grid-cols-1'}`}
-                            >
-                                {statutoryCaps && (
-                                    <Card>
-                                        <CardHeader>
-                                            <CardTitle className="flex items-center gap-2 text-base">
-                                                <span className="flex size-8 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                                    <ShieldCheck className="size-4" />
-                                                </span>
-                                                Parameter Regulasi Aktif (
-                                                {statutoryCaps.effective_year})
-                                            </CardTitle>
-                                            <CardDescription>
-                                                Tarif dinamis di database
-                                                berdasarkan tanggal berlaku
-                                            </CardDescription>
-                                        </CardHeader>
-                                        <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
+                        {(hrAnalytics || statutoryCaps || recentLogs) && (() => {
+                            const bottomCount =
+                                (hrAnalytics ? 1 : 0) +
+                                (statutoryCaps ? 1 : 0) +
+                                (recentLogs &&
+                                auth.user.permissions?.view_audit_logs
+                                    ? 1
+                                    : 0);
+                            const bottomCols =
+                                bottomCount >= 3
+                                    ? 'md:grid-cols-2 xl:grid-cols-3'
+                                    : bottomCount === 2
+                                      ? 'lg:grid-cols-2'
+                                      : 'grid-cols-1';
+                            return (
+                                <div className={cn('grid gap-4', bottomCols)}>
+                                    {hrAnalytics && (
+                                        <Card className="flex h-full flex-col">
+                                            <CardHeader className="flex flex-row items-start justify-between gap-2 pb-3">
+                                                <div className="min-w-0">
+                                                    <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                                                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
+                                                            <AlertTriangle className="size-3.5" />
+                                                        </span>
+                                                        Kontrak & Probation
+                                                    </CardTitle>
+                                                    <CardDescription className="mt-1">
+                                                        {hrAnalytics.stats
+                                                            .expiring_contracts >
+                                                        0
+                                                            ? `≤ 60 hari · ${[
+                                                                  hrAnalytics
+                                                                      .stats
+                                                                      .pkwt_expiring_count >
+                                                                  0
+                                                                      ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
+                                                                      : null,
+                                                                  hrAnalytics
+                                                                      .stats
+                                                                      .probation_expiring_count >
+                                                                  0
+                                                                      ? `${hrAnalytics.stats.probation_expiring_count} prob`
+                                                                      : null,
+                                                                  hrAnalytics
+                                                                      .stats
+                                                                      .intern_expiring_count >
+                                                                  0
+                                                                      ? `${hrAnalytics.stats.intern_expiring_count} magang`
+                                                                      : null,
+                                                              ]
+                                                                  .filter(
+                                                                      Boolean,
+                                                                  )
+                                                                  .join(' · ')}`
+                                                            : 'Batas 60 hari ke depan'}
+                                                    </CardDescription>
+                                                </div>
+                                                <Button
+                                                    asChild
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="shrink-0"
+                                                >
+                                                    <Link href="/karyawan?expiring=60">
+                                                        Semua
+                                                        <ArrowRight className="size-3.5" />
+                                                    </Link>
+                                                </Button>
+                                            </CardHeader>
+                                            <CardContent className="flex-1">
+                                                {hrAnalytics.expiring_list
+                                                    .length === 0 ? (
+                                                    <FeedEmptyState
+                                                        icon={ShieldCheck}
+                                                        tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
+                                                        title="Semua kontrak aman"
+                                                        description="Tidak ada kontrak atau probation berakhir dalam 60 hari."
+                                                    />
+                                                ) : (
+                                                    <div className="divide-y divide-border/70">
+                                                        {hrAnalytics.expiring_list.map(
+                                                            (emp) => (
+                                                                <Link
+                                                                    key={
+                                                                        emp.public_id
+                                                                    }
+                                                                    href={`/karyawan/${emp.public_id}`}
+                                                                    className="flex items-center justify-between gap-2.5 py-2 text-sm transition-colors hover:text-primary"
+                                                                >
+                                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                                        <Avatar className="size-7 shrink-0">
+                                                                            {emp.avatar_url && (
+                                                                                <AvatarImage
+                                                                                    src={
+                                                                                        emp.avatar_url
+                                                                                    }
+                                                                                    alt={
+                                                                                        emp.full_name
+                                                                                    }
+                                                                                />
+                                                                            )}
+                                                                            <AvatarFallback className="text-[10px] font-medium">
+                                                                                {initialsOf(
+                                                                                    emp.full_name,
+                                                                                )}
+                                                                            </AvatarFallback>
+                                                                        </Avatar>
+                                                                        <div className="min-w-0">
+                                                                            <div className="truncate font-medium">
+                                                                                {
+                                                                                    emp.full_name
+                                                                                }
+                                                                            </div>
+                                                                            <div className="truncate text-[11px] text-muted-foreground">
+                                                                                {`${employmentStatusLabel[emp.employment_status] ?? emp.employment_status} · ${formatDateId(emp.contract_end_date)}`}
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                    <Badge
+                                                                        variant={
+                                                                            emp.days_left <=
+                                                                            14
+                                                                                ? 'destructive'
+                                                                                : 'warning'
+                                                                        }
+                                                                        className="shrink-0 tabular-nums"
+                                                                    >
+                                                                        {emp.days_left ===
+                                                                        0
+                                                                            ? 'Hari ini'
+                                                                            : `${emp.days_left} hr`}
+                                                                    </Badge>
+                                                                </Link>
+                                                            ),
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </CardContent>
+                                        </Card>
+                                    )}
+
+                                    {statutoryCaps && (
+                                        <Card className="flex h-full flex-col">
+                                            <CardHeader className="pb-3">
+                                                <CardTitle className="flex items-center gap-2 text-base">
+                                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
+                                                        <ShieldCheck className="size-3.5" />
+                                                    </span>
+                                                    Regulasi Aktif (
+                                                    {statutoryCaps.effective_year}
+                                                    )
+                                                </CardTitle>
+                                                <CardDescription>
+                                                    Tarif dinamis BPJS aktif
+                                                </CardDescription>
+                                            </CardHeader>
+                                            <CardContent
+                                                className={cn(
+                                                    'grid flex-1 content-start gap-2.5 text-sm',
+                                                    bottomCount === 1 &&
+                                                        'sm:grid-cols-2',
+                                                )}
+                                            >
                                             <div className="rounded-xl border border-teal-200/70 bg-teal-50/50 p-3.5 dark:border-teal-500/25 dark:bg-teal-500/10">
                                                 <div className="text-xs font-medium text-teal-800 dark:text-teal-300">
                                                     Plafon BPJS Kesehatan
@@ -1427,8 +1403,9 @@ export default function Dashboard({
                                             </CardContent>
                                         </Card>
                                     )}
-                            </div>
-                        )}
+                                </div>
+                            );
+                        })()}
                     </section>
                 )}
                     </div>
