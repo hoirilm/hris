@@ -6,6 +6,7 @@ use App\Models\Employee;
 use App\Models\EmployeeLoan;
 use App\Models\LoanInstallment;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,6 +18,11 @@ class LoanService
      */
     public function request(Employee $employee, array $data, User $actor): EmployeeLoan
     {
+        $parsedStart = CarbonImmutable::createFromFormat('!Y-m', $data['start_period']);
+        if ($parsedStart === null || $parsedStart->format('Y-m') !== $data['start_period']) {
+            throw ValidationException::withMessages(['start_period' => 'Periode mulai cicilan tidak valid (gunakan format YYYY-MM).']);
+        }
+
         $principal = (int) $data['principal_amount'];
         $tenor = (int) $data['tenor_months'];
         $installment = (int) ceil($principal / $tenor);
@@ -49,13 +55,13 @@ class LoanService
     {
         abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat menyetujui kasbon.');
 
-        if ($loan->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => 'Hanya pengajuan pending yang dapat disetujui.']);
-        }
-
         return DB::transaction(function () use ($loan, $actor): EmployeeLoan {
             /** @var EmployeeLoan $locked */
             $locked = EmployeeLoan::query()->lockForUpdate()->findOrFail($loan->id);
+
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => 'Hanya pengajuan pending yang dapat disetujui.']);
+            }
 
             $locked->update([
                 'status' => 'active',
@@ -96,18 +102,23 @@ class LoanService
         });
     }
 
-    public function reject(EmployeeLoan $loan, User $actor): EmployeeLoan
+    public function reject(EmployeeLoan $loan, User $actor, ?string $reason = null): EmployeeLoan
     {
         abort_unless($actor->canViewCompensation(), 403);
 
-        if ($loan->status !== 'pending') {
-            throw ValidationException::withMessages(['status' => 'Hanya pengajuan pending yang dapat ditolak.']);
-        }
+        return DB::transaction(function () use ($loan, $actor, $reason): EmployeeLoan {
+            /** @var EmployeeLoan $locked */
+            $locked = EmployeeLoan::query()->lockForUpdate()->findOrFail($loan->id);
 
-        $loan->update(['status' => 'rejected', 'approved_by' => $actor->id, 'approved_at' => now()]);
-        AuditLogger::record('loan.rejected', $loan, ['status' => 'pending'], ['status' => 'rejected'], null, $actor);
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['status' => 'Hanya pengajuan pending yang dapat ditolak.']);
+            }
 
-        return $loan->refresh();
+            $locked->update(['status' => 'rejected', 'approved_by' => $actor->id, 'approved_at' => now()]);
+            AuditLogger::record('loan.rejected', $locked, ['status' => 'pending'], ['status' => 'rejected'], $reason, $actor);
+
+            return $locked->refresh();
+        });
     }
 
     public function cancel(EmployeeLoan $loan, User $actor): EmployeeLoan
@@ -115,14 +126,19 @@ class LoanService
         $ownerUserId = $loan->employee()->value('user_id');
         abort_unless((int) $ownerUserId === (int) $actor->id || $actor->hasRole('super_admin'), 403);
 
-        if ($loan->status !== 'pending') {
-            throw ValidationException::withMessages(['cancel' => 'Hanya pengajuan pending yang dapat dibatalkan.']);
-        }
+        return DB::transaction(function () use ($loan, $actor): EmployeeLoan {
+            /** @var EmployeeLoan $locked */
+            $locked = EmployeeLoan::query()->lockForUpdate()->findOrFail($loan->id);
 
-        $loan->update(['status' => 'cancelled']);
-        AuditLogger::record('loan.cancelled', $loan, ['status' => 'pending'], ['status' => 'cancelled'], null, $actor);
+            if ($locked->status !== 'pending') {
+                throw ValidationException::withMessages(['cancel' => 'Hanya pengajuan pending yang dapat dibatalkan.']);
+            }
 
-        return $loan->refresh();
+            $locked->update(['status' => 'cancelled']);
+            AuditLogger::record('loan.cancelled', $locked, ['status' => 'pending'], ['status' => 'cancelled'], null, $actor);
+
+            return $locked->refresh();
+        });
     }
 
     /**
@@ -133,15 +149,20 @@ class LoanService
     {
         abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat menunda cicilan kasbon.');
 
-        if ($installment->status !== 'scheduled') {
-            throw ValidationException::withMessages(['status' => 'Hanya cicilan berstatus Terjadwal yang dapat ditunda.']);
-        }
-
         return DB::transaction(function () use ($installment, $actor, $reason): LoanInstallment {
             /** @var LoanInstallment $locked */
             $locked = LoanInstallment::query()->lockForUpdate()->findOrFail($installment->id);
+
+            if ($locked->status !== 'scheduled') {
+                throw ValidationException::withMessages(['status' => 'Hanya cicilan berstatus Terjadwal yang dapat ditunda.']);
+            }
+
             /** @var EmployeeLoan $loan */
             $loan = EmployeeLoan::query()->lockForUpdate()->findOrFail($locked->loan_id);
+
+            if ($loan->status !== 'active') {
+                throw ValidationException::withMessages(['status' => 'Kasbon sudah tidak aktif sehingga cicilan tidak dapat ditunda.']);
+            }
 
             $locked->update(['status' => 'skipped']);
 
@@ -183,13 +204,14 @@ class LoanService
     {
         abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat mencatat pelunasan dini kasbon.');
 
-        if ($loan->status !== 'active') {
-            throw ValidationException::withMessages(['status' => 'Hanya kasbon berstatus Aktif yang dapat dilunasi lebih awal.']);
-        }
-
         return DB::transaction(function () use ($loan, $actor, $note): EmployeeLoan {
             /** @var EmployeeLoan $locked */
             $locked = EmployeeLoan::query()->lockForUpdate()->findOrFail($loan->id);
+
+            if ($locked->status !== 'active') {
+                throw ValidationException::withMessages(['status' => 'Hanya kasbon berstatus Aktif yang dapat dilunasi lebih awal.']);
+            }
+
             $prevRemaining = $locked->remaining_amount;
 
             $locked->installments()

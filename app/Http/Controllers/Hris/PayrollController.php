@@ -73,7 +73,7 @@ class PayrollController extends Controller
 
         $myPayslips = [];
         $myLoans = [];
-        if ($employee !== null) {
+        if ($employee !== null && $activeTab === 'slip') {
             $myPayslips = PayrollItem::query()
                 ->with(['payrollRun:id,public_id,period_key,run_type,label,pay_date,status'])
                 ->where('employee_id', $employee->id)
@@ -93,7 +93,9 @@ class PayrollController extends Controller
                     'status' => $item->payrollRun?->status,
                 ])
                 ->all();
+        }
 
+        if ($employee !== null && $activeTab === 'kasbon') {
             $myLoans = EmployeeLoan::query()
                 ->with(['installments', 'approver:id,name'])
                 ->where('employee_id', $employee->id)
@@ -116,11 +118,17 @@ class PayrollController extends Controller
         $branchSettingOverrides = [];
         $settingBranchId = null;
         $statutorySummary = [];
+        $pendingRunsReviewCount = $canApprovePayroll
+            ? (int) PayrollRun::query()->where('company_id', $companyId)->where('status', 'review')->count()
+            : 0;
+        $pendingLoansCount = $canFinance
+            ? (int) EmployeeLoan::query()->where('status', 'pending')->count()
+            : 0;
         $defaultPeriod = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y-m');
         $defaultCutoff = $this->calculator->defaultCutoffRange($companyId, $defaultPeriod);
         $currentYear = (int) Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y');
 
-        if ($canViewRuns) {
+        if ($canViewRuns && $activeTab === 'proses') {
             $runModels = PayrollRun::query()
                 ->where('company_id', $companyId)
                 ->with(['creator:id,name', 'submitter:id,name', 'approver:id,name'])
@@ -227,8 +235,7 @@ class PayrollController extends Controller
             }
         }
 
-        if ($canFinance) {
-
+        if ($canFinance && $activeTab === 'kelola_kasbon') {
             $activeLoanStatsByEmployee = EmployeeLoan::query()
                 ->where('status', 'active')
                 ->selectRaw('employee_id, COUNT(*) as active_count, SUM(remaining_amount) as active_remaining, SUM(installment_amount) as active_installment')
@@ -237,7 +244,7 @@ class PayrollController extends Controller
                 ->keyBy('employee_id');
 
             $loanStats = [
-                'pending_count' => (int) EmployeeLoan::query()->where('status', 'pending')->count(),
+                'pending_count' => $pendingLoansCount,
                 'pending_amount' => (int) EmployeeLoan::query()->where('status', 'pending')->sum('principal_amount'),
                 'active_count' => (int) EmployeeLoan::query()->where('status', 'active')->count(),
                 'active_remaining' => (int) EmployeeLoan::query()->where('status', 'active')->sum('remaining_amount'),
@@ -267,7 +274,9 @@ class PayrollController extends Controller
                     $maxLoanRatioPct,
                 ))
                 ->all();
+        }
 
+        if ($canFinance && $activeTab === 'pengaturan') {
             $branches = Branch::query()
                 ->where('company_id', $companyId)
                 ->orderByDesc('is_head_office')
@@ -340,16 +349,17 @@ class PayrollController extends Controller
                     'complete' => (bool) ($r->payload['complete'] ?? true),
                 ])
                 ->all();
+        }
 
-            if ($activeTab === 'laporan') {
-                $report = $this->reporter->build(
-                    $companyId,
-                    (string) $request->query('year', Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y')),
-                    (string) $request->query('run', ''),
-                    (string) $request->query('branch_id', ''),
-                    (string) $request->query('department_id', ''),
-                );
-            }
+        if ($canFinance && $activeTab === 'laporan') {
+            $report = $this->reporter->build(
+                $companyId,
+                (string) $request->query('year', Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->format('Y')),
+                (string) $request->query('run', ''),
+                (string) $request->query('branch_id', ''),
+                (string) $request->query('department_id', ''),
+                (string) $request->query('status', 'all'),
+            );
         }
 
         return Inertia::render('payroll/index', [
@@ -362,6 +372,8 @@ class PayrollController extends Controller
             'currentYear' => $currentYear,
             'defaultCutoff' => $defaultCutoff,
             'attendanceCutoffDay' => (int) $companySetting->attendance_cutoff_day,
+            'pendingRunsReviewCount' => $pendingRunsReviewCount,
+            'pendingLoansCount' => $pendingLoansCount,
             'myPayslips' => $myPayslips,
             'myLoans' => $myLoans,
             'runs' => $runs,
@@ -388,7 +400,7 @@ class PayrollController extends Controller
         abort_unless($user->canViewCompensation(), 403);
 
         $data = $request->validate([
-            'period_key' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'period_key' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'run_type' => ['required', Rule::in(['regular', 'thr', 'bonus', 'correction'])],
             'label' => ['required', 'string', 'max:80'],
             'cutoff_start_date' => ['nullable', 'date'],
@@ -513,6 +525,31 @@ class PayrollController extends Controller
     {
         $this->calculator->finalizeRun($payrollRun, $request->user());
 
+        $targetIds = collect([$payrollRun->submitted_by, $payrollRun->created_by])
+            ->merge(
+                User::query()
+                    ->where('is_active', true)
+                    ->whereHas('roles', fn ($q) => $q->where('slug', 'payroll_finance'))
+                    ->pluck('id')
+            )
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->reject(fn (int $id) => $id === (int) $request->user()->id)
+            ->values();
+
+        foreach ($targetIds as $uid) {
+            AppNotifier::notifyUser(
+                $uid,
+                'approval',
+                'Payroll Disetujui & Dikunci',
+                "Payroll \"{$payrollRun->label}\" telah difinalisasi oleh {$request->user()->name} dan siap dibayarkan.",
+                "/payroll?tab=proses&run={$payrollRun->public_id}",
+                'PayrollRun',
+                (int) $payrollRun->id,
+            );
+        }
+
         return back()->with('success', 'Payroll disetujui & dikunci (finalized). Snapshot slip gaji & potongan kasbon telah disimpan permanen.');
     }
 
@@ -620,6 +657,31 @@ class PayrollController extends Controller
 
         $this->calculator->reopenRun($payrollRun, $request->user(), $data['reason']);
 
+        $targetIds = collect([$payrollRun->submitted_by, $payrollRun->created_by])
+            ->merge(
+                User::query()
+                    ->where('is_active', true)
+                    ->whereHas('roles', fn ($q) => $q->where('slug', 'payroll_finance'))
+                    ->pluck('id')
+            )
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->reject(fn (int $id) => $id === (int) $request->user()->id)
+            ->values();
+
+        foreach ($targetIds as $uid) {
+            AppNotifier::notifyUser(
+                $uid,
+                'approval',
+                'Payroll Dibuka Kembali ke Draft',
+                "Payroll \"{$payrollRun->label}\" dibuka kembali oleh {$request->user()->name}: {$data['reason']}",
+                "/payroll?tab=proses&run={$payrollRun->public_id}",
+                'PayrollRun',
+                (int) $payrollRun->id,
+            );
+        }
+
         return back()->with('success', 'Payroll dibuka kembali ke draft & tercatat di audit log.');
     }
 
@@ -719,6 +781,7 @@ class PayrollController extends Controller
             (string) $request->query('branch_id', ''),
             (string) $request->query('department_id', ''),
             $user,
+            (string) $request->query('status', 'all'),
         );
     }
 
@@ -732,11 +795,30 @@ class PayrollController extends Controller
             'loan_type' => ['required', Rule::in(['kasbon', 'loan'])],
             'principal_amount' => ['required', 'integer', 'min:50000', 'max:200000000'],
             'tenor_months' => ['required', 'integer', 'min:1', 'max:36'],
-            'start_period' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'start_period' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'reason' => ['required', 'string', 'max:400'],
         ]);
 
-        $this->loanService->request($employee, $data, $user);
+        $loan = $this->loanService->request($employee, $data, $user);
+
+        $financeIds = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', (int) $user->id)
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['payroll_finance', 'super_admin']))
+            ->pluck('id')
+            ->all();
+
+        foreach ($financeIds as $uid) {
+            AppNotifier::notifyUser(
+                (int) $uid,
+                'approval',
+                'Pengajuan Kasbon Baru',
+                "{$employee->full_name} mengajukan {$data['loan_type']} sebesar Rp".number_format((int) $data['principal_amount'], 0, ',', '.').'.',
+                '/payroll?tab=kelola_kasbon',
+                'EmployeeLoan',
+                (int) $loan->id,
+            );
+        }
 
         return back()->with('success', 'Pengajuan kasbon berhasil dikirim.');
     }
@@ -763,15 +845,24 @@ class PayrollController extends Controller
 
     public function rejectLoan(Request $request, EmployeeLoan $loan): RedirectResponse
     {
-        $this->loanService->reject($loan, $request->user());
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:300'],
+        ]);
+        $reason = isset($data['reason']) && trim($data['reason']) !== '' ? trim($data['reason']) : null;
+
+        $this->loanService->reject($loan, $request->user(), $reason);
 
         $emp = $loan->employee()->first(['id', 'user_id']);
         if ($emp !== null) {
+            $body = 'Pengajuan kasbon sebesar Rp'.number_format((int) $loan->principal_amount, 0, ',', '.').' tidak disetujui.';
+            if ($reason !== null) {
+                $body .= " Alasan: {$reason}";
+            }
             AppNotifier::notifyEmployee(
                 $emp,
                 'approval',
                 'Pengajuan Kasbon Ditolak',
-                'Pengajuan kasbon sebesar Rp'.number_format((int) $loan->principal_amount, 0, ',', '.').' tidak disetujui.',
+                $body,
                 '/payroll?tab=kasbon',
                 'EmployeeLoan',
                 (int) $loan->id,
@@ -871,8 +962,10 @@ class PayrollController extends Controller
         $user = $request->user();
         abort_unless($user->canViewCompensation(), 403);
 
+        $companyId = (int) Company::query()->value('id');
+
         $data = $request->validate([
-            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_id' => ['nullable', 'integer', Rule::exists('branches', 'id')->where('company_id', $companyId)],
             'payday_day' => ['required', 'integer', 'between:1,31'],
             'attendance_cutoff_day' => ['required', 'integer', 'between:1,31'],
             'prorate_divisor' => ['required', 'integer', 'between:1,31'],
@@ -889,7 +982,6 @@ class PayrollController extends Controller
             'prevent_self_approval' => ['boolean'],
         ]);
 
-        $companyId = (int) Company::query()->value('id');
         $branchId = ! empty($data['branch_id']) ? (int) $data['branch_id'] : null;
 
         if ($branchId !== null) {

@@ -123,6 +123,9 @@ export function PayrollRunsPanel({
     const [showSwings, setShowSwings] = useState(false);
     const [adjustItemId, setAdjustItemId] = useState<string | null>(null);
     const [bulkBonusOpen, setBulkBonusOpen] = useState(false);
+    const [busyAction, setBusyAction] = useState<
+        'calculate' | 'submit_review' | null
+    >(null);
 
     const reopenForm = useForm({ reason: '' });
     const rejectReviewForm = useForm({ reason: '' });
@@ -590,17 +593,27 @@ export function PayrollRunsPanel({
                                             <Button
                                                 size="sm"
                                                 variant="outline"
-                                                onClick={() =>
+                                                disabled={busyAction !== null}
+                                                onClick={() => {
+                                                    setBusyAction('calculate');
                                                     router.post(
                                                         `/payroll/run/${selectedRun.public_id}/hitung`,
                                                         {},
                                                         {
                                                             preserveScroll: true,
+                                                            onFinish: () =>
+                                                                setBusyAction(
+                                                                    null,
+                                                                ),
                                                         },
-                                                    )
-                                                }
+                                                    );
+                                                }}
                                             >
-                                                <Calculator className="size-4" />
+                                                {busyAction === 'calculate' ? (
+                                                    <Spinner />
+                                                ) : (
+                                                    <Calculator className="size-4" />
+                                                )}
                                                 Hitung Ulang
                                             </Button>
                                             {selectedRun.run_type ===
@@ -608,6 +621,9 @@ export function PayrollRunsPanel({
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
+                                                    disabled={
+                                                        busyAction !== null
+                                                    }
                                                     onClick={() =>
                                                         setBulkBonusOpen(true)
                                                     }
@@ -619,6 +635,7 @@ export function PayrollRunsPanel({
                                             <Button
                                                 size="sm"
                                                 variant="outline"
+                                                disabled={busyAction !== null}
                                                 className="text-destructive hover:text-destructive"
                                                 onClick={() =>
                                                     setDeleteDraftOpen(true)
@@ -629,17 +646,30 @@ export function PayrollRunsPanel({
                                             </Button>
                                             <Button
                                                 size="sm"
-                                                onClick={() =>
+                                                disabled={busyAction !== null}
+                                                onClick={() => {
+                                                    setBusyAction(
+                                                        'submit_review',
+                                                    );
                                                     router.post(
                                                         `/payroll/run/${selectedRun.public_id}/ajukan-review`,
                                                         {},
                                                         {
                                                             preserveScroll: true,
+                                                            onFinish: () =>
+                                                                setBusyAction(
+                                                                    null,
+                                                                ),
                                                         },
-                                                    )
-                                                }
+                                                    );
+                                                }}
                                             >
-                                                <Send className="size-4" />
+                                                {busyAction ===
+                                                'submit_review' ? (
+                                                    <Spinner />
+                                                ) : (
+                                                    <Send className="size-4" />
+                                                )}
                                                 Ajukan Approval
                                             </Button>
                                         </>

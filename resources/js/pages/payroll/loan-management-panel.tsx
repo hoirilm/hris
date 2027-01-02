@@ -211,6 +211,7 @@ export function LoanManagementPanel({
     );
     const [payoffLoan, setPayoffLoan] = useState<LoanRow | null>(null);
     const [processing, setProcessing] = useState(false);
+    const [rejectReason, setRejectReason] = useState('');
 
     const skipForm = useForm({ reason: '' });
     const payoffForm = useForm({ note: '' });
@@ -276,13 +277,16 @@ export function LoanManagementPanel({
 
         router.post(
             url,
-            {},
+            actionTarget.action === 'reject' && rejectReason.trim()
+                ? { reason: rejectReason.trim() }
+                : {},
             {
                 preserveScroll: true,
                 onSuccess: () => {
                     if (detailLoan?.id === actionTarget.loan.id) {
                         setDetailLoan(null);
                     }
+                    setRejectReason('');
                 },
                 onFinish: () => {
                     setProcessing(false);
@@ -1240,27 +1244,92 @@ export function LoanManagementPanel({
             </Dialog>
 
             <ConfirmDialog
-                open={actionTarget !== null}
+                open={actionTarget?.action === 'approve'}
                 onOpenChange={(o) => !o && setActionTarget(null)}
                 title={
-                    actionTarget?.action === 'approve'
+                    actionTarget
                         ? `Setujui ${loanTypeLabel[actionTarget.loan.loan_type] ?? 'Kasbon'}?`
-                        : `Tolak ${loanTypeLabel[actionTarget?.loan.loan_type ?? 'kasbon'] ?? 'Kasbon'}?`
+                        : 'Setujui Kasbon?'
                 }
                 description={
-                    actionTarget?.action === 'approve'
+                    actionTarget
                         ? `${actionTarget.loan.employee?.full_name} — ${formatRupiah(actionTarget.loan.principal_amount)} (${actionTarget.loan.tenor_months}× ${formatRupiah(actionTarget.loan.installment_amount)} mulai ${formatPeriodId(actionTarget.loan.start_period)}). Jadwal cicilan bulanan akan dibuat otomatis.`
-                        : `Pengajuan ${actionTarget?.loan.employee?.full_name} sebesar ${formatRupiah(actionTarget?.loan.principal_amount)} akan ditolak.`
+                        : ''
                 }
-                confirmLabel={
-                    actionTarget?.action === 'approve'
-                        ? 'Ya, Setujui'
-                        : 'Ya, Tolak'
-                }
-                destructive={actionTarget?.action === 'reject'}
+                confirmLabel="Ya, Setujui"
                 loading={processing}
                 onConfirm={handleConfirmAction}
             />
+
+            <Dialog
+                open={actionTarget?.action === 'reject'}
+                onOpenChange={(o) => {
+                    if (!o) {
+                        setActionTarget(null);
+                        setRejectReason('');
+                    }
+                }}
+            >
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>
+                            Tolak{' '}
+                            {loanTypeLabel[
+                                actionTarget?.loan.loan_type ?? 'kasbon'
+                            ] ?? 'Kasbon'}
+                            ?
+                        </DialogTitle>
+                        <DialogDescription>
+                            Pengajuan {actionTarget?.loan.employee?.full_name}{' '}
+                            sebesar{' '}
+                            {formatRupiah(actionTarget?.loan.principal_amount)}{' '}
+                            akan ditolak.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            handleConfirmAction();
+                        }}
+                        className="space-y-4"
+                    >
+                        <div className="grid gap-1.5">
+                            <Label htmlFor="loan-reject-reason">
+                                Alasan Penolakan (opsional)
+                            </Label>
+                            <Input
+                                id="loan-reject-reason"
+                                value={rejectReason}
+                                maxLength={300}
+                                onChange={(e) =>
+                                    setRejectReason(e.target.value)
+                                }
+                                placeholder="Mis. rasio cicilan melebihi batas bulanan"
+                            />
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={processing}
+                                onClick={() => {
+                                    setActionTarget(null);
+                                    setRejectReason('');
+                                }}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="destructive"
+                                disabled={processing}
+                            >
+                                Ya, Tolak
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

@@ -33,6 +33,7 @@ export type PayrollReportData = {
         run: string;
         branch_id: string;
         department_id: string;
+        status?: string;
     };
     options: {
         years: string[];
@@ -149,6 +150,10 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
                 run: merged.run || undefined,
                 branch_id: merged.branch_id || undefined,
                 department_id: merged.department_id || undefined,
+                status:
+                    merged.status && merged.status !== 'all'
+                        ? merged.status
+                        : undefined,
             },
             { preserveState: true, preserveScroll: true },
         );
@@ -161,6 +166,9 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
         if (data.filters.branch_id) qs.set('branch_id', data.filters.branch_id);
         if (data.filters.department_id) {
             qs.set('department_id', data.filters.department_id);
+        }
+        if (data.filters.status && data.filters.status !== 'all') {
+            qs.set('status', data.filters.status);
         }
         return `/payroll/laporan/export?${qs.toString()}`;
     })();
@@ -286,6 +294,31 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
                                             {d.name}
                                         </SelectItem>
                                     ))}
+                                </SelectContent>
+                            </Select>
+
+                            <Select
+                                value={data.filters.status || 'all'}
+                                onValueChange={(v) =>
+                                    applyFilter({
+                                        status: v,
+                                        run: '',
+                                    })
+                                }
+                            >
+                                <SelectTrigger
+                                    aria-label="Filter status payroll run"
+                                    className="h-9 w-48 text-xs"
+                                >
+                                    <SelectValue placeholder="Semua Status Run" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="all">
+                                        Semua Status (termasuk Draft)
+                                    </SelectItem>
+                                    <SelectItem value="finalized_paid">
+                                        Finalized &amp; Dibayar saja
+                                    </SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Mail\PayslipReleasedMail;
 use App\Models\AttendanceRecord;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\EmployeeCompensation;
 use App\Models\EmployeeLoan;
@@ -687,28 +688,33 @@ class PayrollCalculatorService
     {
         abort_unless($actor->canViewCompensation(), 403, 'Hanya Tim Finance/Super Admin yang dapat mengajukan review payroll.');
 
-        if ($run->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus draft yang dapat diajukan untuk persetujuan.']);
-        }
+        return DB::transaction(function () use ($run, $actor): PayrollRun {
+            /** @var PayrollRun $locked */
+            $locked = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
 
-        if ($run->items()->count() === 0) {
-            throw ValidationException::withMessages(['status' => 'Jalankan hitung payroll terlebih dahulu sebelum mengajukan persetujuan.']);
-        }
+            if ($locked->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus draft yang dapat diajukan untuk persetujuan.']);
+            }
 
-        $run->update([
-            'status' => 'review',
-            'submitted_by' => $actor->id,
-            'submitted_at' => now(),
-            'rejection_reason' => null,
-        ]);
+            if ($locked->items()->count() === 0) {
+                throw ValidationException::withMessages(['status' => 'Jalankan hitung payroll terlebih dahulu sebelum mengajukan persetujuan.']);
+            }
 
-        AuditLogger::record('payroll.submitted_for_review', $run, ['status' => 'draft'], [
-            'status' => 'review',
-            'period_key' => $run->period_key,
-            'total_thp' => (int) $run->items()->sum('take_home_pay'),
-        ], null, $actor);
+            $locked->update([
+                'status' => 'review',
+                'submitted_by' => $actor->id,
+                'submitted_at' => now(),
+                'rejection_reason' => null,
+            ]);
 
-        return $run->refresh();
+            AuditLogger::record('payroll.submitted_for_review', $locked, ['status' => 'draft'], [
+                'status' => 'review',
+                'period_key' => $locked->period_key,
+                'total_thp' => (int) $locked->items()->sum('take_home_pay'),
+            ], null, $actor);
+
+            return $locked->refresh();
+        });
     }
 
     public function canUserApprovePayroll(User $user, int $companyId): bool
@@ -730,42 +736,50 @@ class PayrollCalculatorService
     {
         abort_unless($this->canUserApprovePayroll($actor, (int) $run->company_id), 403, 'Anda tidak memiliki akses untuk mengembalikan review payroll sesuai kebijakan perusahaan.');
 
-        if ($run->status !== 'review') {
-            throw ValidationException::withMessages(['status' => 'Hanya payroll yang sedang menunggu persetujuan yang dapat dikembalikan.']);
-        }
+        return DB::transaction(function () use ($run, $actor, $reason): PayrollRun {
+            /** @var PayrollRun $locked */
+            $locked = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
 
-        $run->update([
-            'status' => 'draft',
-            'rejection_reason' => $reason,
-        ]);
+            if ($locked->status !== 'review') {
+                throw ValidationException::withMessages(['status' => 'Hanya payroll yang sedang menunggu persetujuan yang dapat dikembalikan.']);
+            }
 
-        AuditLogger::record('payroll.review_rejected', $run, ['status' => 'review'], [
-            'status' => 'draft',
-            'period_key' => $run->period_key,
-        ], $reason, $actor);
+            $locked->update([
+                'status' => 'draft',
+                'rejection_reason' => $reason,
+            ]);
 
-        return $run->refresh();
+            AuditLogger::record('payroll.review_rejected', $locked, ['status' => 'review'], [
+                'status' => 'draft',
+                'period_key' => $locked->period_key,
+            ], $reason, $actor);
+
+            return $locked->refresh();
+        });
     }
 
     public function finalizeRun(PayrollRun $run, User $actor): PayrollRun
     {
         abort_unless($this->canUserApprovePayroll($actor, (int) $run->company_id), 403, 'Anda tidak memiliki akses untuk menyetujui & mengunci payroll sesuai kebijakan perusahaan.');
 
-        if ($run->status !== 'review') {
-            throw ValidationException::withMessages(['status' => 'Payroll harus diajukan ke tahap Menunggu Approval (review) terlebih dahulu sebelum disetujui & dikunci.']);
-        }
-
-        if ($run->items()->count() === 0) {
-            throw ValidationException::withMessages(['status' => 'Jalankan hitung payroll terlebih dahulu sebelum finalisasi.']);
-        }
-
-        $preventSelfApproval = (bool) ($this->getSetting((int) $run->company_id)->late_penalty_config['prevent_self_approval'] ?? false);
-        if ($preventSelfApproval && ((int) $run->created_by === (int) $actor->id || (int) $run->submitted_by === (int) $actor->id)) {
-            abort(403, 'Kebijakan perusahaan melarang pembuat/pengaju payroll menyetujui payroll yang sama (pemisahan tugas).');
-        }
-
         return DB::transaction(function () use ($run, $actor): PayrollRun {
-            $itemIds = $run->items()->pluck('id');
+            /** @var PayrollRun $locked */
+            $locked = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+
+            if ($locked->status !== 'review') {
+                throw ValidationException::withMessages(['status' => 'Payroll harus diajukan ke tahap Menunggu Approval (review) terlebih dahulu sebelum disetujui & dikunci.']);
+            }
+
+            if ($locked->items()->count() === 0) {
+                throw ValidationException::withMessages(['status' => 'Jalankan hitung payroll terlebih dahulu sebelum finalisasi.']);
+            }
+
+            $preventSelfApproval = (bool) ($this->getSetting((int) $locked->company_id)->late_penalty_config['prevent_self_approval'] ?? false);
+            if ($preventSelfApproval && ((int) $locked->created_by === (int) $actor->id || (int) $locked->submitted_by === (int) $actor->id)) {
+                abort(403, 'Kebijakan perusahaan melarang pembuat/pengaju payroll menyetujui payroll yang sama (pemisahan tugas).');
+            }
+
+            $itemIds = $locked->items()->pluck('id');
 
             // Commit deducted loan installments -> paid & reduce remaining loan balance
             $instIds = PayrollItemLine::query()
@@ -807,7 +821,7 @@ class PayrollCalculatorService
                     ->update(['status' => 'paid', 'paid_at' => now()]);
             }
 
-            $run->update([
+            $locked->update([
                 'status' => 'finalized',
                 'approved_by' => $actor->id,
                 'approved_at' => now(),
@@ -816,13 +830,13 @@ class PayrollCalculatorService
                 'rejection_reason' => null,
             ]);
 
-            AuditLogger::record('payroll.finalized', $run, ['status' => 'review'], [
+            AuditLogger::record('payroll.finalized', $locked, ['status' => 'review'], [
                 'status' => 'finalized',
-                'period_key' => $run->period_key,
-                'total_thp' => (int) $run->items()->sum('take_home_pay'),
+                'period_key' => $locked->period_key,
+                'total_thp' => (int) $locked->items()->sum('take_home_pay'),
             ], null, $actor);
 
-            return $run->refresh();
+            return $locked->refresh();
         });
     }
 
@@ -836,39 +850,48 @@ class PayrollCalculatorService
     ): PayrollRun {
         abort_unless($actor->canViewCompensation(), 403);
 
-        if ($run->status !== 'finalized') {
-            throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus finalized yang dapat ditandai dibayar.']);
-        }
-
         $paidTimestamp = $paidAt ? Carbon::parse($paidAt) : now();
 
-        $run->update([
-            'status' => 'paid',
-            'paid_at' => $paidTimestamp,
-            'payment_reference' => $paymentReference ? trim($paymentReference) : null,
-            'payment_notes' => $paymentNotes ? trim($paymentNotes) : null,
-        ]);
+        $paidRun = DB::transaction(function () use ($run, $actor, $paidTimestamp, $paymentReference, $paymentNotes, $sendEmails): PayrollRun {
+            /** @var PayrollRun $locked */
+            $locked = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
 
-        $emailsSent = 0;
-        if ($sendEmails) {
-            $items = $run->items()->with(['payrollRun', 'employee'])->get();
-            foreach ($items as $item) {
-                $email = $item->employee?->work_email;
-                if ($email) {
-                    Mail::to($email)->queue(new PayslipReleasedMail($item));
-                    $emailsSent++;
+            if ($locked->status !== 'finalized') {
+                throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus finalized yang dapat ditandai dibayar.']);
+            }
+
+            $locked->update([
+                'status' => 'paid',
+                'paid_at' => $paidTimestamp,
+                'payment_reference' => $paymentReference ? trim($paymentReference) : null,
+                'payment_notes' => $paymentNotes ? trim($paymentNotes) : null,
+            ]);
+
+            $emailsSent = 0;
+            if ($sendEmails) {
+                $items = $locked->items()->with(['payrollRun', 'employee'])->get();
+                foreach ($items as $item) {
+                    $email = $item->employee?->work_email;
+                    if ($email) {
+                        $emailsSent++;
+                        DB::afterCommit(static function () use ($email, $item): void {
+                            Mail::to($email)->queue(new PayslipReleasedMail($item));
+                        });
+                    }
                 }
             }
-        }
 
-        AuditLogger::record('payroll.paid', $run, ['status' => 'finalized'], [
-            'status' => 'paid',
-            'payment_reference' => $run->payment_reference,
-            'paid_at' => $paidTimestamp->toDateString(),
-            'emails_sent' => $emailsSent,
-        ], $paymentNotes, $actor);
+            AuditLogger::record('payroll.paid', $locked, ['status' => 'finalized'], [
+                'status' => 'paid',
+                'payment_reference' => $locked->payment_reference,
+                'paid_at' => $paidTimestamp->toDateString(),
+                'emails_sent' => $emailsSent,
+            ], $paymentNotes, $actor);
 
-        return $run->refresh();
+            return $locked->refresh();
+        });
+
+        return $paidRun;
     }
 
     /**
@@ -1352,13 +1375,16 @@ class PayrollCalculatorService
     {
         abort_unless($actor->hasRole('super_admin'), 403, 'Hanya Super Admin yang dapat membuka kembali payroll terkunci.');
 
-        if (! in_array($run->status, ['finalized', 'paid'], true)) {
-            throw ValidationException::withMessages(['status' => 'Payroll ini belum difinalisasi.']);
-        }
-
         return DB::transaction(function () use ($run, $actor, $reason): PayrollRun {
-            $oldStatus = $run->status;
-            $itemIds = $run->items()->pluck('id');
+            /** @var PayrollRun $locked */
+            $locked = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+
+            if (! in_array($locked->status, ['finalized', 'paid'], true)) {
+                throw ValidationException::withMessages(['status' => 'Payroll ini belum difinalisasi.']);
+            }
+
+            $oldStatus = $locked->status;
+            $itemIds = $locked->items()->pluck('id');
 
             $instIds = PayrollItemLine::query()
                 ->whereIn('payroll_item_id', $itemIds)
@@ -1368,12 +1394,23 @@ class PayrollCalculatorService
             if ($instIds->isNotEmpty()) {
                 $installments = LoanInstallment::query()->whereIn('id', $instIds)->where('status', 'paid')->lockForUpdate()->get();
                 foreach ($installments as $inst) {
-                    $inst->update(['status' => 'deducted', 'paid_at' => null]);
                     /** @var EmployeeLoan|null $loan */
                     $loan = EmployeeLoan::query()->lockForUpdate()->find($inst->loan_id);
+                    // Guard: never resurrect a loan that has already been settled via early payoff
+                    $hasEarlyPayoff = $loan !== null && AuditLog::query()
+                        ->where('action', 'loan.early_payoff')
+                        ->where('entity_type', 'EmployeeLoan')
+                        ->where('entity_id', $loan->id)
+                        ->exists();
+
+                    if ($hasEarlyPayoff) {
+                        continue;
+                    }
+
+                    $inst->update(['status' => 'deducted', 'paid_at' => null]);
                     if ($loan !== null) {
                         $loan->update([
-                            'remaining_amount' => $loan->remaining_amount + $inst->amount,
+                            'remaining_amount' => min($loan->principal_amount, $loan->remaining_amount + $inst->amount),
                             'status' => 'active',
                         ]);
                     }
@@ -1394,7 +1431,7 @@ class PayrollCalculatorService
                     ->update(['status' => 'approved', 'paid_at' => null]);
             }
 
-            $run->update([
+            $locked->update([
                 'status' => 'draft',
                 'submitted_by' => null,
                 'submitted_at' => null,
@@ -1404,11 +1441,13 @@ class PayrollCalculatorService
                 'finalized_by' => null,
                 'finalized_at' => null,
                 'paid_at' => null,
+                'payment_reference' => null,
+                'payment_notes' => null,
             ]);
 
-            AuditLogger::record('payroll.reopened', $run, ['status' => $oldStatus], ['status' => 'draft'], $reason, $actor);
+            AuditLogger::record('payroll.reopened', $locked, ['status' => $oldStatus], ['status' => 'draft'], $reason, $actor);
 
-            return $run->refresh();
+            return $locked->refresh();
         });
     }
 

@@ -1129,4 +1129,131 @@ class PayrollModuleTest extends TestCase
             ->assertJsonPath('bupot.year', 2026)
             ->assertJsonPath('employee.nip', 'EMP-M5');
     }
+
+    public function test_payroll_audit_hardening_validation_lazy_tabs_status_filter_and_early_payoff_guard(): void
+    {
+        [$admin] = $this->makeEmpUser(Role::SUPER_ADMIN, 'ADM-AUD', 15000000);
+        [$finance] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-AUD', 10000000);
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-AUD', 8000000);
+
+        // 1. Strict YYYY-MM rejects month 13 and 00
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2027-13',
+            'run_type' => 'regular',
+            'label' => 'Invalid Run',
+            'pay_date' => '2027-12-25',
+        ])->assertSessionHasErrors('period_key');
+
+        $this->actingAs($empUser)->post('/payroll/kasbon', [
+            'loan_type' => 'kasbon',
+            'principal_amount' => 1000000,
+            'tenor_months' => 2,
+            'start_period' => '2027-00',
+            'reason' => 'Test bulan tidak valid',
+        ])->assertSessionHasErrors('start_period');
+
+        // 2. Valid loan submission sends notification to finance/admin & reject supports optional reason
+        $this->actingAs($empUser)->post('/payroll/kasbon', [
+            'loan_type' => 'kasbon',
+            'principal_amount' => 1000000,
+            'tenor_months' => 2,
+            'start_period' => '2027-01',
+            'reason' => 'Kebutuhan medis',
+        ])->assertRedirect();
+
+        $loan = EmployeeLoan::query()->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $finance->id,
+            'entity_type' => 'EmployeeLoan',
+            'entity_id' => $loan->id,
+        ]);
+
+        // 3. Approve, finalize run with installment, mark paid, early payoff, then reopen must NOT resurrect paid_off loan
+        $this->actingAs($finance)->post("/payroll/kasbon/{$loan->id}/setujui")->assertRedirect();
+        $this->actingAs($finance)->post('/payroll/run', [
+            'period_key' => '2027-01',
+            'run_type' => 'regular',
+            'label' => 'Gaji Jan 2027',
+            'pay_date' => '2027-01-25',
+        ])->assertRedirect();
+        $run = PayrollRun::query()->where('period_key', '2027-01')->firstOrFail();
+
+        // Draft statutory CSV export signals draft status
+        $draftCsv = $this->actingAs($finance)->get(route('payroll.run.export-statutory', ['payrollRun' => $run->public_id, 'type' => 'coretax']));
+        $draftCsv->assertOk();
+        $draftCsv->assertHeader('X-Payroll-Status', 'draft');
+        $this->assertStringContainsString('draft-coretax-ebupot21-2027-01.csv', (string) $draftCsv->headers->get('Content-Disposition'));
+
+        // Lazy tab loading on slip keeps finance collections empty while keeping accurate badge counts
+        $this->actingAs($admin)->get('/payroll?tab=slip')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('runs', [])
+                ->where('allLoans', [])
+                ->where('setting', null)
+                ->where('statutorySummary', [])
+            );
+
+        // Draft run is excluded when report status=finalized_paid
+        $this->actingAs($finance)->get('/payroll?tab=laporan&year=2027&status=finalized_paid')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('report.filters.status', 'finalized_paid')
+                ->where('report.summary.slips_count', 0)
+            );
+
+        // Submit -> finalize -> pay -> early payoff -> reopen
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+        $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/finalisasi")->assertRedirect();
+        $this->actingAs($finance)->post("/payroll/run/{$run->public_id}/bayar", [
+            'payment_reference' => 'TRX-2027-01',
+            'payment_notes' => 'Transfer batch',
+            'send_emails' => false,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $finance->id,
+            'title' => 'Payroll Disetujui & Dikunci',
+            'entity_id' => $run->id,
+        ]);
+
+        $this->actingAs($finance)->post("/payroll/kasbon/{$loan->id}/lunas-dini", [
+            'note' => 'Dibayar tunai ke kas',
+        ])->assertRedirect();
+        $this->assertSame('paid_off', $loan->fresh()->status);
+        $this->assertSame(0, $loan->fresh()->remaining_amount);
+
+        $this->actingAs($admin)->post("/payroll/run/{$run->public_id}/buka-kembali", [
+            'reason' => 'Koreksi absensi tambahan',
+        ])->assertRedirect();
+
+        // Loan stays paid_off with remaining 0, and payment metadata cleared on reopened run
+        $this->assertSame('paid_off', $loan->fresh()->status);
+        $this->assertSame(0, $loan->fresh()->remaining_amount);
+        $this->assertNull($run->fresh()->payment_reference);
+        $this->assertNull($run->fresh()->payment_notes);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $finance->id,
+            'title' => 'Payroll Dibuka Kembali ke Draft',
+            'entity_id' => $run->id,
+        ]);
+
+        // Reject loan with optional reason records reason in audit log and notification
+        $this->actingAs($empUser)->post('/payroll/kasbon', [
+            'loan_type' => 'kasbon',
+            'principal_amount' => 500000,
+            'tenor_months' => 1,
+            'start_period' => '2027-02',
+            'reason' => 'Kebutuhan tambahan',
+        ])->assertRedirect();
+        $loan2 = EmployeeLoan::query()->where('employee_id', $emp->id)->where('status', 'pending')->latest('id')->firstOrFail();
+        $this->actingAs($finance)->post("/payroll/kasbon/{$loan2->id}/tolak", [
+            'reason' => 'Melebihi batas bulanan',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'loan.rejected',
+            'entity_id' => $loan2->id,
+            'reason' => 'Melebihi batas bulanan',
+        ]);
+    }
 }

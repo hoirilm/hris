@@ -92,6 +92,46 @@ export default function PayrollIndex(props: PayrollPageProps) {
         runForm.data.is_tax_reconcile &&
         !isDecemberRegular;
 
+    const managementItems = [
+        ...(canViewRuns
+            ? [
+                  {
+                      id: 'proses',
+                      label: 'Proses Payroll',
+                      icon: Calculator,
+                      badge: props.canApprovePayroll
+                          ? (props.pendingRunsReviewCount ??
+                            props.runs.filter((r) => r.status === 'review')
+                                .length)
+                          : 0,
+                  },
+              ]
+            : []),
+        ...(props.canFinance
+            ? [
+                  {
+                      id: 'kelola_kasbon',
+                      label: 'Kelola Kasbon',
+                      icon: Banknote,
+                      badge:
+                          props.pendingLoansCount ??
+                          props.allLoans.filter((l) => l.status === 'pending')
+                              .length,
+                  },
+                  {
+                      id: 'laporan',
+                      label: 'Laporan',
+                      icon: BarChart3,
+                  },
+                  {
+                      id: 'pengaturan',
+                      label: 'Pengaturan',
+                      icon: Settings,
+                  },
+              ]
+            : []),
+    ];
+
     const tabGroups: TabGroup[] = [
         {
             id: 'personal',
@@ -102,49 +142,16 @@ export default function PayrollIndex(props: PayrollPageProps) {
                 { id: 'kasbon', label: 'Kasbon Saya', icon: Wallet },
             ],
         },
-        {
-            id: 'management',
-            label: props.canFinance ? 'Finance' : 'Approval Payroll',
-            tone: 'management',
-            items: [
-                ...(canViewRuns
-                    ? [
-                          {
-                              id: 'proses',
-                              label: 'Proses Payroll',
-                              icon: Calculator,
-                              badge: props.canApprovePayroll
-                                  ? props.runs.filter(
-                                        (r) => r.status === 'review',
-                                    ).length
-                                  : 0,
-                          },
-                      ]
-                    : []),
-                ...(props.canFinance
-                    ? [
-                          {
-                              id: 'kelola_kasbon',
-                              label: 'Kelola Kasbon',
-                              icon: Banknote,
-                              badge: props.allLoans.filter(
-                                  (l) => l.status === 'pending',
-                              ).length,
-                          },
-                          {
-                              id: 'laporan',
-                              label: 'Laporan',
-                              icon: BarChart3,
-                          },
-                          {
-                              id: 'pengaturan',
-                              label: 'Pengaturan',
-                              icon: Settings,
-                          },
-                      ]
-                    : []),
-            ],
-        },
+        ...(managementItems.length > 0
+            ? [
+                  {
+                      id: 'management',
+                      label: props.canFinance ? 'Finance' : 'Approval Payroll',
+                      tone: 'management' as const,
+                      items: managementItems,
+                  },
+              ]
+            : []),
     ];
 
     const switchTab = (tabId: string) => {

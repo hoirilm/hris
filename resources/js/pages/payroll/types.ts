@@ -166,6 +166,8 @@ export type PayrollPageProps = {
     currentYear: number;
     defaultCutoff: { start: string; end: string };
     attendanceCutoffDay: number;
+    pendingRunsReviewCount?: number;
+    pendingLoansCount?: number;
     myPayslips: PayslipRow[];
     myLoans: LoanRow[];
     runs: RunSummary[];

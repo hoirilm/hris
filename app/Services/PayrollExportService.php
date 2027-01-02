@@ -70,10 +70,11 @@ class PayrollExportService
             'count' => $items->count(),
         ], null, $actor);
 
+        $prefix = in_array($payrollRun->status, ['finalized', 'paid'], true) ? '' : 'draft-';
         $filename = match ($reportType) {
-            'bpjs_tk' => "sipp-bpjs-tk-{$payrollRun->period_key}.csv",
-            'bpjs_kes' => "edabu-bpjs-kes-{$payrollRun->period_key}.csv",
-            default => "coretax-ebupot21-{$payrollRun->period_key}.csv",
+            'bpjs_tk' => "{$prefix}sipp-bpjs-tk-{$payrollRun->period_key}.csv",
+            'bpjs_kes' => "{$prefix}edabu-bpjs-kes-{$payrollRun->period_key}.csv",
+            default => "{$prefix}coretax-ebupot21-{$payrollRun->period_key}.csv",
         };
 
         return $this->streamCsv($filename, function ($out) use ($items, $payrollRun, $reportType): void {
@@ -82,7 +83,7 @@ class PayrollExportService
                 'bpjs_kes' => $this->writeBpjsKesRows($out, $items, $payrollRun),
                 default => $this->writeCoretaxRows($out, $items, $payrollRun),
             };
-        });
+        }, ['X-Payroll-Status' => $payrollRun->status]);
     }
 
     /**
@@ -306,8 +307,9 @@ class PayrollExportService
 
     /**
      * @param  callable(resource): void  $writer
+     * @param  array<string, string>  $extraHeaders
      */
-    private function streamCsv(string $filename, callable $writer): StreamedResponse
+    private function streamCsv(string $filename, callable $writer, array $extraHeaders = []): StreamedResponse
     {
         return response()->streamDownload(function () use ($writer): void {
             $out = fopen('php://output', 'w');
@@ -321,6 +323,7 @@ class PayrollExportService
             'Content-Type' => 'text/csv; charset=UTF-8',
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, no-store, max-age=0',
+            ...$extraHeaders,
         ]);
     }
 

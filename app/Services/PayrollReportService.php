@@ -41,7 +41,10 @@ class PayrollReportService
         string $runPublicId = '',
         string $branchId = '',
         string $departmentId = '',
+        string $statusFilter = 'all',
     ): array {
+        $normalizedStatus = in_array($statusFilter, ['all', 'finalized_paid'], true) ? $statusFilter : 'all';
+
         $availableYears = PayrollRun::query()
             ->where('company_id', $companyId)
             ->pluck('period_key')
@@ -59,6 +62,7 @@ class PayrollReportService
         $yearRuns = PayrollRun::query()
             ->where('company_id', $companyId)
             ->where('period_key', 'like', $selectedYear.'-%')
+            ->when($normalizedStatus === 'finalized_paid', fn (Builder $q) => $q->whereIn('status', ['finalized', 'paid']))
             ->orderByDesc('period_key')
             ->orderBy('run_type')
             ->get(['id', 'public_id', 'period_key', 'run_type', 'label', 'status']);
@@ -71,6 +75,7 @@ class PayrollReportService
             $selectedRun?->id,
             $branchId,
             $departmentId,
+            $normalizedStatus,
         )->get();
 
         $itemIds = $items->pluck('id');
@@ -97,9 +102,11 @@ class PayrollReportService
         $totalBpjsEmployee = $bpjsKesEmp + $bpjsJhtEmp + $bpjsJpEmp;
         $totalBpjsCompany = $bpjsKesComp + $bpjsJhtComp + $bpjsJpComp + $bpjsJkkComp + $bpjsJkmComp;
 
-        // Monthly trend across selected year (affected by branch & dept filters, NOT single run)
-        $trendItems = $this->filteredItemsQuery($companyId, $selectedYear, null, $branchId, $departmentId)
-            ->get();
+        // Reuse $items directly when viewing the full year to avoid a duplicate DB query
+        $trendItems = $selectedRun === null
+            ? $items
+            : $this->filteredItemsQuery($companyId, $selectedYear, null, $branchId, $departmentId, $normalizedStatus)
+                ->get();
         $monthlyTrend = $trendItems
             ->groupBy(fn (PayrollItem $i) => $i->payrollRun?->period_key ?? '')
             ->filter(fn ($_, string $k) => $k !== '')
@@ -189,6 +196,7 @@ class PayrollReportService
                 'run' => $selectedRun?->public_id ?? '',
                 'branch_id' => $branchId,
                 'department_id' => $departmentId,
+                'status' => $normalizedStatus,
             ],
             'options' => [
                 'years' => $availableYears,
@@ -248,12 +256,14 @@ class PayrollReportService
         string $branchId,
         string $departmentId,
         User $actor,
+        string $statusFilter = 'all',
     ): StreamedResponse {
-        $report = $this->build($companyId, $year, $runPublicId, $branchId, $departmentId);
+        $report = $this->build($companyId, $year, $runPublicId, $branchId, $departmentId, $statusFilter);
 
         AuditLogger::record('payroll.report_exported', null, null, [
             'year' => $report['filters']['year'],
             'run' => $report['filters']['run'] ?: 'all',
+            'status' => $report['filters']['status'],
             'employees_count' => $report['summary']['employees_count'],
             'total_thp' => $report['summary']['total_thp'],
         ], null, $actor);
@@ -307,6 +317,7 @@ class PayrollReportService
         ?int $runId,
         string $branchId,
         string $departmentId,
+        string $statusFilter = 'all',
     ): Builder {
         return PayrollItem::query()
             ->with([
@@ -315,11 +326,13 @@ class PayrollReportService
                 'employee.department:id,name',
                 'branch:id,code,name',
             ])
-            ->whereHas('payrollRun', function (Builder $q) use ($companyId, $year, $runId): void {
+            ->whereHas('payrollRun', function (Builder $q) use ($companyId, $year, $runId, $statusFilter): void {
                 $q->where('company_id', $companyId)
                     ->where('period_key', 'like', $year.'-%');
                 if ($runId !== null) {
                     $q->where('id', $runId);
+                } elseif ($statusFilter === 'finalized_paid') {
+                    $q->whereIn('status', ['finalized', 'paid']);
                 }
             })
             ->when($branchId !== '' && is_numeric($branchId), fn (Builder $q) => $q->where('branch_id', (int) $branchId))

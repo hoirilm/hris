@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { Pencil, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import InputError from '@/components/input-error';
 import { RupiahInput } from '@/components/rupiah-input';
 import { Badge } from '@/components/ui/badge';
@@ -59,6 +60,8 @@ export function PayrollSettingsPanel({
     const [editingRate, setEditingRate] = useState<StatutorySummaryRow | null>(
         null,
     );
+    const [resetOpen, setResetOpen] = useState(false);
+    const [resetting, setResetting] = useState(false);
 
     const settingForm = useForm({
         branch_id: settingBranchId ? String(settingBranchId) : '',
@@ -152,8 +155,13 @@ export function PayrollSettingsPanel({
 
     const resetBranchOverride = () => {
         if (!setting.id || !setting.has_branch_override) return;
+        setResetting(true);
         router.delete(`/payroll/pengaturan/${setting.id}`, {
             preserveScroll: true,
+            onFinish: () => {
+                setResetting(false);
+                setResetOpen(false);
+            },
         });
     };
 
@@ -184,7 +192,7 @@ export function PayrollSettingsPanel({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                onClick={resetBranchOverride}
+                                onClick={() => setResetOpen(true)}
                             >
                                 <RotateCcw className="size-3.5" />
                                 Reset Default
@@ -750,6 +758,17 @@ export function PayrollSettingsPanel({
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={resetOpen}
+                onOpenChange={setResetOpen}
+                title="Reset Pengaturan Cabang?"
+                description="Override aturan payroll khusus cabang ini akan dihapus dan kembali mengikuti pengaturan default perusahaan."
+                confirmLabel="Ya, Reset Default"
+                destructive
+                loading={resetting}
+                onConfirm={resetBranchOverride}
+            />
         </div>
     );
 }
