@@ -105,7 +105,7 @@ type ColumnKey =
 
 const columnMeta: Array<{ key: ColumnKey; label: string }> = [
     { key: 'branch', label: 'Cabang' },
-    { key: 'department', label: 'Departemen / Jabatan' },
+    { key: 'department', label: 'Jabatan & Dept' },
     { key: 'manager', label: 'Atasan Langsung' },
     { key: 'work_mode', label: 'Mode Kerja' },
     { key: 'today_status', label: 'Hari Ini' },
@@ -118,6 +118,13 @@ const workModeLabel: Record<string, string> = {
     wfo: 'WFO',
     wfa: 'WFA',
     hybrid: 'Hybrid',
+};
+
+const shortEmploymentStatusLabel: Record<string, string> = {
+    pkwtt: 'PKWTT',
+    pkwt: 'PKWT',
+    probation: 'Probation',
+    intern: 'Magang',
 };
 
 const todayStatusMeta: Record<
@@ -145,8 +152,8 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
     const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>({
         branch: true,
         department: true,
-        manager: true,
-        work_mode: true,
+        manager: !canManage,
+        work_mode: !canManage,
         today_status: true,
         tenure: !canManage,
         status: canManage,
@@ -656,7 +663,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                             />
                                         </th>
                                     )}
-                                    <th className="px-4 py-3">
+                                    <th className="px-4 py-3 whitespace-nowrap">
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -668,7 +675,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                         </button>
                                     </th>
                                     {visibleCols.branch && (
-                                        <th className="px-4 py-3">
+                                        <th className="px-4 py-3 whitespace-nowrap">
                                             <button
                                                 type="button"
                                                 onClick={() =>
@@ -681,26 +688,32 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                         </th>
                                     )}
                                     {visibleCols.department && (
-                                        <th className="px-4 py-3">
-                                            Departemen / Jabatan
+                                        <th className="px-4 py-3 whitespace-nowrap">
+                                            Jabatan & Dept
                                         </th>
                                     )}
                                     {visibleCols.manager && (
-                                        <th className="px-4 py-3">
+                                        <th className="px-4 py-3 whitespace-nowrap">
                                             Atasan Langsung
                                         </th>
                                     )}
                                     {visibleCols.work_mode && (
-                                        <th className="px-4 py-3">Mode Kerja</th>
+                                        <th className="px-4 py-3 whitespace-nowrap">
+                                            Mode Kerja
+                                        </th>
                                     )}
                                     {visibleCols.today_status && (
-                                        <th className="px-4 py-3">Hari Ini</th>
+                                        <th className="px-4 py-3 whitespace-nowrap">
+                                            Hari Ini
+                                        </th>
                                     )}
                                     {visibleCols.tenure && (
-                                        <th className="px-4 py-3">Masa Kerja</th>
+                                        <th className="px-4 py-3 whitespace-nowrap">
+                                            Masa Kerja
+                                        </th>
                                     )}
                                     {visibleCols.status && (
-                                        <th className="px-4 py-3">
+                                        <th className="px-4 py-3 whitespace-nowrap">
                                             <button
                                                 type="button"
                                                 onClick={() =>
@@ -716,7 +729,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                         </th>
                                     )}
                                     {visibleCols.join_date && (
-                                        <th className="px-4 py-3">
+                                        <th className="px-4 py-3 whitespace-nowrap">
                                             <button
                                                 type="button"
                                                 onClick={() =>
@@ -869,49 +882,50 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                     </div>
                                                 </td>
                                                 {visibleCols.branch && (
-                                                    <td className="px-4 py-3">
+                                                    <td className="px-4 py-3 whitespace-nowrap">
                                                         {emp.branch ? (
-                                                            <div className="flex items-center gap-1.5">
-                                                                <Badge
-                                                                    variant="outline"
-                                                                    className="text-[11px]"
-                                                                >
-                                                                    {
-                                                                        emp
-                                                                            .branch
-                                                                            .code
-                                                                    }
-                                                                </Badge>
-                                                                <span className="truncate">
-                                                                    {
-                                                                        emp
-                                                                            .branch
-                                                                            .name
-                                                                    }
-                                                                </span>
-                                                            </div>
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="text-[11px]"
+                                                                title={
+                                                                    emp.branch
+                                                                        .name
+                                                                }
+                                                            >
+                                                                {
+                                                                    emp.branch
+                                                                        .code
+                                                                }
+                                                            </Badge>
                                                         ) : (
-                                                            '-'
+                                                            <span className="text-muted-foreground">
+                                                                —
+                                                            </span>
                                                         )}
                                                     </td>
                                                 )}
                                                 {visibleCols.department && (
                                                     <td className="px-4 py-3">
-                                                        <div>
+                                                        <div className="font-medium text-foreground">
                                                             {emp.job_position ??
                                                                 '-'}
                                                         </div>
                                                         <div className="text-xs text-muted-foreground">
                                                             {emp.department ??
                                                                 '-'}
-                                                            {emp.job_position_level
+                                                            {emp.job_position_level &&
+                                                            emp.job_position_level.toLowerCase() !==
+                                                                (
+                                                                    emp.job_position ??
+                                                                    ''
+                                                                ).toLowerCase()
                                                                 ? ` · ${emp.job_position_level}`
                                                                 : ''}
                                                         </div>
                                                     </td>
                                                 )}
                                                 {visibleCols.manager && (
-                                                    <td className="px-4 py-3">
+                                                    <td className="px-4 py-3 whitespace-nowrap">
                                                         {emp.manager ? (
                                                             <Link
                                                                 href={`/karyawan/${emp.manager.public_id}`}
@@ -930,7 +944,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                     </td>
                                                 )}
                                                 {visibleCols.work_mode && (
-                                                    <td className="px-4 py-3">
+                                                    <td className="px-4 py-3 whitespace-nowrap">
                                                         <Badge variant="secondary">
                                                             {workModeLabel[
                                                                 emp.work_mode
@@ -940,7 +954,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                     </td>
                                                 )}
                                                 {visibleCols.today_status && (
-                                                    <td className="px-4 py-3">
+                                                    <td className="px-4 py-3 whitespace-nowrap">
                                                         {emp.today_status ? (
                                                             <Badge
                                                                 variant={
@@ -965,15 +979,22 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                     </td>
                                                 )}
                                                 {visibleCols.tenure && (
-                                                    <td className="px-4 py-3 text-muted-foreground tabular-nums">
+                                                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground tabular-nums">
                                                         {emp.tenure_label ??
                                                             '—'}
                                                     </td>
                                                 )}
                                                 {visibleCols.status &&
                                                     emp.employment_status && (
-                                                        <td className="px-4 py-3">
+                                                        <td className="px-4 py-3 whitespace-nowrap">
                                                             <Badge
+                                                                title={
+                                                                    employmentStatusLabel[
+                                                                        emp
+                                                                            .employment_status
+                                                                    ] ??
+                                                                    emp.employment_status
+                                                                }
                                                                 variant={
                                                                     emp.employment_status ===
                                                                     'pkwtt'
@@ -984,16 +1005,20 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                                           : 'info'
                                                                 }
                                                             >
-                                                                {employmentStatusLabel[
+                                                                {shortEmploymentStatusLabel[
                                                                     emp
                                                                         .employment_status
                                                                 ] ??
+                                                                    employmentStatusLabel[
+                                                                        emp
+                                                                            .employment_status
+                                                                    ] ??
                                                                     emp.employment_status}
                                                             </Badge>
                                                         </td>
                                                     )}
                                                 {visibleCols.join_date && (
-                                                    <td className="px-4 py-3 text-muted-foreground tabular-nums">
+                                                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground tabular-nums">
                                                         {formatDateId(
                                                             emp.join_date,
                                                         )}
