@@ -553,8 +553,7 @@ class ReimbursementController extends Controller
                 'employee:id,nip,full_name,branch_id,work_email,bank_name,bank_branch,bank_account_holder,bank_account_encrypted',
                 'employee.branch:id,name',
                 'category:id,name,is_taxable',
-            ])
-            ->orderByDesc('transaction_date');
+            ]);
 
         $this->applyFinanceFilters($query, $filters);
 
@@ -735,9 +734,10 @@ class ReimbursementController extends Controller
                 $sub->whereRaw("LOWER(merchant) LIKE ? ESCAPE '\\'", [$like])
                     ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '\\'", [$like])
                     ->orWhereRaw("LOWER(COALESCE(payment_reference, '')) LIKE ? ESCAPE '\\'", [$like])
-                    ->orWhereHas('employee', fn (Builder $eq) => $eq
-                        ->whereRaw("LOWER(full_name) LIKE ? ESCAPE '\\'", [$like])
-                        ->orWhereRaw("LOWER(nip) LIKE ? ESCAPE '\\'", [$like]));
+                    ->orWhereHas('employee', fn (Builder $eq) => $eq->where(function (Builder $empSub) use ($like) {
+                        $empSub->whereRaw("LOWER(full_name) LIKE ? ESCAPE '\\'", [$like])
+                            ->orWhereRaw("LOWER(nip) LIKE ? ESCAPE '\\'", [$like]);
+                    }));
             });
         }
     }

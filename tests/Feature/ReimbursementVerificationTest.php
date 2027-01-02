@@ -476,6 +476,24 @@ class ReimbursementVerificationTest extends TestCase
                 ->where('financeRecords.total', 0)
             );
 
+        // Searching by NIP must NOT leak other employees' claims (OR precedence inside whereHas)
+        Reimbursement::query()->create([
+            'employee_id' => $finUser->employee->id,
+            'category_id' => $this->internet->id,
+            'transaction_date' => '2026-12-25',
+            'merchant' => 'IndiHome',
+            'amount' => 100000,
+            'description' => 'Internet finance',
+            'payout_method' => 'separate',
+            'status' => 'pending_finance',
+        ]);
+        $this->actingAs($finUser)->get('/reimbursement?tab=pencairan&search=EMP-RA')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('financeRecords.total', 1)
+                ->where('financeRecords.data.0.merchant', 'Biznet Home')
+            );
+
         // Decide & Pay attach entity_type / entity_id to employee notifications
         $this->actingAs($finUser)->post("/reimbursement/{$claim->public_id}/keputusan", [
             'decision' => 'approve',
