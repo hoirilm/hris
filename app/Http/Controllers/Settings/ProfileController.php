@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\Attachment;
+use App\Models\Employee;
 use App\Models\User;
 use App\Services\AttendanceService;
 use App\Services\AuditLogger;
@@ -27,14 +28,27 @@ class ProfileController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $user->loadMissing([
-            'employee:id,public_id,user_id,nip,full_name,work_email,branch_id,department_id,job_position_id,work_mode',
-            'employee.branch:id,code,name',
-            'employee.department:id,name',
-            'employee.jobPosition:id,name,level_name',
-        ]);
-
-        $emp = $user->employee;
+        // Query directly instead of loadMissing(), because HandleInertiaRequests
+        // preloads a slim subset of columns on $user->employee.
+        $emp = Employee::query()
+            ->with([
+                'branch:id,code,name',
+                'department:id,name',
+                'jobPosition:id,name,level_name',
+            ])
+            ->where('user_id', $user->id)
+            ->first([
+                'id',
+                'public_id',
+                'user_id',
+                'nip',
+                'full_name',
+                'work_email',
+                'branch_id',
+                'department_id',
+                'job_position_id',
+                'work_mode',
+            ]);
 
         return Inertia::render('settings/profile', [
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,

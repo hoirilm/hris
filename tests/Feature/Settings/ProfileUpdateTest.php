@@ -4,10 +4,13 @@ namespace Tests\Feature\Settings;
 
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Department;
 use App\Models\Employee;
+use App\Models\JobPosition;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -32,6 +35,41 @@ class ProfileUpdateTest extends TestCase
             ->get(route('profile.edit'));
 
         $response->assertOk();
+    }
+
+    public function test_profile_page_returns_full_employee_summary_even_after_middleware_preload()
+    {
+        $company = Company::query()->firstOrCreate(['name' => 'PT Profil Summary'], ['npwp' => '01.234.567.8-901.001']);
+        $branch = Branch::query()->firstOrCreate(['code' => 'SBY'], ['company_id' => $company->id, 'name' => 'Surabaya', 'timezone' => 'Asia/Jakarta', 'latitude' => -7.25, 'longitude' => 112.75, 'geofence_radius_m' => 150, 'is_active' => true]);
+        $department = Department::query()->firstOrCreate(['company_id' => $company->id, 'code' => 'ENG'], ['name' => 'Engineering', 'is_active' => true]);
+        $position = JobPosition::query()->firstOrCreate(['company_id' => $company->id, 'code' => 'DEV'], ['name' => 'Software Engineer', 'level_rank' => 2, 'level_name' => 'Senior']);
+        $user = User::factory()->create();
+        Employee::query()->create([
+            'company_id' => $company->id,
+            'user_id' => $user->id,
+            'branch_id' => $branch->id,
+            'department_id' => $department->id,
+            'job_position_id' => $position->id,
+            'nip' => 'PF-SUMMARY-01',
+            'full_name' => 'Staff Summary',
+            'work_email' => 'summary@example.com',
+            'employment_status' => 'pkwtt',
+            'work_mode' => 'hybrid',
+            'join_date' => '2025-01-01',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('profile.edit'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('settings/profile')
+                ->where('employeeSummary.work_mode', 'hybrid')
+                ->where('employeeSummary.work_email', 'summary@example.com')
+                ->where('employeeSummary.department', 'Engineering')
+                ->where('employeeSummary.job_position', 'Software Engineer')
+                ->where('employeeSummary.job_position_level', 'Senior')
+                ->where('employeeSummary.branch.code', 'SBY'));
     }
 
     public function test_profile_name_can_be_updated_and_email_is_locked_for_non_super_admin()

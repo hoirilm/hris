@@ -37,7 +37,7 @@ type EmployeeSummary = {
     nip: string;
     full_name: string;
     work_email: string;
-    work_mode: string;
+    work_mode: string | null;
     branch: { code: string; name: string } | null;
     department: string | null;
     job_position: string | null;
@@ -480,10 +480,12 @@ export default function Profile({
                                         Mode Kerja
                                     </dt>
                                     <dd className="font-medium">
-                                        {workModeLabel[
-                                            employeeSummary.work_mode
-                                        ] ??
-                                            employeeSummary.work_mode.toUpperCase()}
+                                        {employeeSummary.work_mode
+                                            ? (workModeLabel[
+                                                  employeeSummary.work_mode
+                                              ] ??
+                                              employeeSummary.work_mode.toUpperCase())
+                                            : '-'}
                                     </dd>
                                 </div>
                                 <div className="space-y-0.5">
