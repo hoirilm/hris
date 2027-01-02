@@ -625,7 +625,7 @@ export default function Dashboard({
             <div className="flex flex-1 flex-col gap-6">
                 {/* Clean Deel-style Page Header (no gradient, no blurred decoration, max 1 Primary CTA) */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="flex items-center gap-3.5">
+                    <div className="flex items-center gap-4">
                         <button
                             type="button"
                             onClick={() => setAvatarOpen(true)}
@@ -633,13 +633,13 @@ export default function Dashboard({
                             title="Klik untuk memperbesar foto profil"
                             className="group relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
                         >
-                            <Avatar className="size-12 overflow-hidden rounded-full border border-border transition-colors group-hover:border-primary/60">
+                            <Avatar className="size-16 overflow-hidden rounded-full border border-border transition-colors group-hover:border-primary/60 sm:size-[72px]">
                                 <AvatarImage
                                     src={auth.user.avatar ?? undefined}
                                     alt={auth.user.name}
                                     className="object-cover"
                                 />
-                                <AvatarFallback className="bg-muted text-sm font-semibold text-foreground">
+                                <AvatarFallback className="bg-muted text-lg font-semibold text-foreground">
                                     {initialsOf(auth.user.name)}
                                 </AvatarFallback>
                             </Avatar>
@@ -647,7 +647,7 @@ export default function Dashboard({
                                 aria-hidden="true"
                                 className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/45 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
                             >
-                                <ZoomIn className="size-4" />
+                                <ZoomIn className="size-5" />
                             </span>
                         </button>
                         <div className="min-w-0 space-y-1">
