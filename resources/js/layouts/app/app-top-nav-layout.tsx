@@ -163,7 +163,7 @@ export default function AppTopNavLayout({
 
             {/* Deel-style Sticky Top Navigation Bar (64px) */}
             <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-border bg-card print:hidden">
-                <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+                <div className="mx-auto flex h-full w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                     {/* Left: Brand & Horizontal Primary Links */}
                     <div className="flex h-full shrink-0 items-center gap-4 lg:gap-6">
                         <div className="flex shrink-0 items-center gap-2">
@@ -392,7 +392,7 @@ export default function AppTopNavLayout({
             {/* Thin Breadcrumb Strip (shown only on sub-pages with > 1 crumb) */}
             {breadcrumbs.length > 1 && (
                 <div className="border-b border-border bg-card/60 print:hidden">
-                    <div className="mx-auto flex w-full max-w-[1440px] items-center px-4 py-2 sm:px-6 lg:px-8">
+                    <div className="mx-auto flex w-full max-w-7xl items-center px-4 py-2 sm:px-6 lg:px-8">
                         <Breadcrumbs breadcrumbs={breadcrumbs} />
                     </div>
                 </div>
@@ -401,7 +401,7 @@ export default function AppTopNavLayout({
             {/* Main Workspace */}
             <main
                 id="main-content"
-                className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 py-6 pb-24 sm:px-6 md:pb-8 lg:px-8 print:m-0 print:max-w-none print:p-0"
+                className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6 pb-24 sm:px-6 md:pb-8 lg:px-8 print:m-0 print:max-w-none print:p-0"
             >
                 {children}
             </main>
