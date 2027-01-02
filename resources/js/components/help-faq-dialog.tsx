@@ -284,9 +284,17 @@ const faqItems: FaqItem[] = [
         id: 'org-perusahaan-hub',
         category: 'organisasi',
         question: 'Apa saja fitur di menu Perusahaan?',
-        answer: 'Menu Perusahaan menyatukan 7 fitur kolaborasi & operasional: Pengumuman (target cabang/departemen + tanda dibaca), Dokumen (pustaka SOP/kebijakan privat dengan signed URL), Polling (dukungan anonim), Tugas (penugasan & tenggat), Onboarding (checklist karyawan baru), Aset (inventaris stok & riwayat serah terima), serta SP & Teguran.',
+        answer: 'Menu Perusahaan menyatukan 7 fitur kolaborasi & operasional: Pengumuman (target cabang/departemen + tanda dibaca), Dokumen (pustaka SOP/kebijakan privat dengan signed URL), Polling (dukungan anonim), Tugas (papan 4 stage, tenggat & review), Onboarding (checklist karyawan baru), Aset (inventaris stok & riwayat serah terima), serta SP & Teguran.',
         link: { label: 'Buka Perusahaan', href: '/perusahaan' },
         keywords: ['pengumuman', 'sop', 'files', 'polling', 'survei', 'tugas', 'task', 'onboarding', 'aset', 'sp', 'teguran', 'reprimand'],
+    },
+    {
+        id: 'org-tugas-stages',
+        category: 'organisasi',
+        question: 'Bagaimana cara mengelola tahapan (stage) di menu Tugas?',
+        answer: 'Di Perusahaan → Tugas tersedia 4 tahapan: Belum Mulai, Dikerjakan, Menunggu Review, dan Selesai. Anda dapat beralih antara tampilan Papan (Kanban 4 kolom) dan Daftar, memindahkan tugas lewat drag & drop, tombol pindah tahap (←/→), atau dropdown status. Tersedia pula filter stage, prioritas, Tugas Saya, indikator terlambat, edit tugas (ikon pensil untuk pembuat/HR), serta notifikasi otomatis saat tugas siap direview, perlu revisi, atau selesai.',
+        link: { label: 'Buka Tugas', href: '/perusahaan?tab=tugas' },
+        keywords: ['tugas', 'task', 'stage', 'kanban', 'papan', 'review', 'terlambat', 'drag', 'edit'],
     },
     {
         id: 'org-dokumen-privat',

@@ -72,6 +72,8 @@ export type PollRow = {
     }>;
 };
 
+export type TaskStatus = 'todo' | 'in_progress' | 'in_review' | 'done';
+
 export type TaskRow = {
     public_id: string;
     title: string;
@@ -82,11 +84,14 @@ export type TaskRow = {
         full_name: string;
         nip: string;
     } | null;
+    is_mine?: boolean;
     creator_name: string;
     due_date: string | null;
+    is_overdue?: boolean;
     priority: 'low' | 'medium' | 'high';
-    status: 'todo' | 'in_progress' | 'done';
+    status: TaskStatus;
     completed_at: string | null;
+    created_at?: string | null;
     can_edit: boolean;
     can_update_status: boolean;
 };

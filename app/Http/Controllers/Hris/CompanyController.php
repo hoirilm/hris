@@ -199,32 +199,40 @@ class CompanyController extends Controller
                     }
                 });
             })
-            ->orderByRaw("CASE status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END")
+            ->orderByRaw("CASE status WHEN 'in_review' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'todo' THEN 2 ELSE 3 END")
             ->orderByRaw("CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END")
             ->orderBy('due_date')
             ->orderByDesc('id')
             ->limit(100)
             ->get()
-            ->map(fn (CompanyTask $t) => [
-                'public_id' => $t->public_id,
-                'title' => $t->title,
-                'description' => $t->description,
-                'assignee' => $t->assignee ? [
-                    'id' => $t->assignee->id,
-                    'public_id' => $t->assignee->public_id,
-                    'full_name' => $t->assignee->full_name,
-                    'nip' => $t->assignee->nip,
-                ] : null,
-                'creator_name' => $t->creator?->name ?? 'Sistem',
-                'due_date' => $t->due_date?->toDateString(),
-                'priority' => $t->priority,
-                'status' => $t->status,
-                'completed_at' => $t->completed_at?->toISOString(),
-                'can_edit' => $canManageCompany || (int) $t->created_by === (int) $user->id,
-                'can_update_status' => $canManageCompany
-                    || (int) $t->created_by === (int) $user->id
-                    || ($myEmployee !== null && (int) $t->assigned_to_employee_id === (int) $myEmployee->id),
-            ])
+            ->map(function (CompanyTask $t) use ($canManageCompany, $user, $myEmployee) {
+                $today = now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+                $dueDate = $t->due_date?->toDateString();
+
+                return [
+                    'public_id' => $t->public_id,
+                    'title' => $t->title,
+                    'description' => $t->description,
+                    'assignee' => $t->assignee ? [
+                        'id' => $t->assignee->id,
+                        'public_id' => $t->assignee->public_id,
+                        'full_name' => $t->assignee->full_name,
+                        'nip' => $t->assignee->nip,
+                    ] : null,
+                    'is_mine' => $myEmployee !== null && (int) $t->assigned_to_employee_id === (int) $myEmployee->id,
+                    'creator_name' => $t->creator?->name ?? 'Sistem',
+                    'due_date' => $dueDate,
+                    'is_overdue' => $dueDate !== null && $t->status !== 'done' && $dueDate < $today,
+                    'priority' => $t->priority,
+                    'status' => $t->status,
+                    'completed_at' => $t->completed_at?->toISOString(),
+                    'created_at' => $t->created_at?->toISOString(),
+                    'can_edit' => $canManageCompany || (int) $t->created_by === (int) $user->id,
+                    'can_update_status' => $canManageCompany
+                        || (int) $t->created_by === (int) $user->id
+                        || ($myEmployee !== null && (int) $t->assigned_to_employee_id === (int) $myEmployee->id),
+                ];
+            })
             ->values();
 
         // 5. Onboarding Templates & Employee Progress
@@ -812,6 +820,7 @@ class CompanyController extends Controller
             'assigned_to_employee_id' => ['required', 'integer', 'exists:employees,id'],
             'due_date' => ['nullable', 'date'],
             'priority' => ['required', Rule::in(['low', 'medium', 'high'])],
+            'status' => ['nullable', Rule::in(['todo', 'in_progress', 'in_review', 'done'])],
         ]);
 
         $assignee = Employee::query()->findOrFail($data['assigned_to_employee_id']);
@@ -820,6 +829,7 @@ class CompanyController extends Controller
             abort_unless(in_array((int) $assignee->id, $allowedIds, true), 403, 'Anda hanya dapat menugaskan anggota tim Anda.');
         }
 
+        $initialStatus = $data['status'] ?? 'todo';
         $task = CompanyTask::query()->create([
             'public_id' => (string) Str::uuid(),
             'company_id' => (int) (Company::query()->value('id') ?? 1),
@@ -829,7 +839,8 @@ class CompanyController extends Controller
             'created_by' => $user->id,
             'due_date' => $data['due_date'] ?? null,
             'priority' => $data['priority'],
-            'status' => 'todo',
+            'status' => $initialStatus,
+            'completed_at' => $initialStatus === 'done' ? now() : null,
         ]);
 
         AppNotifier::notifyEmployee(
@@ -842,9 +853,66 @@ class CompanyController extends Controller
             (int) $task->id,
         );
 
-        AuditLogger::record('task.created', $task, null, ['title' => $task->title, 'assignee' => $assignee->nip], null, $user, $request);
+        AuditLogger::record('task.created', $task, null, ['title' => $task->title, 'assignee' => $assignee->nip, 'status' => $initialStatus], null, $user, $request);
 
         return back()->with('success', 'Tugas berhasil diberikan kepada '.$assignee->full_name.'.');
+    }
+
+    public function updateTask(Request $request, CompanyTask $task): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canManageSettings() || (int) $task->created_by === (int) $user->id, 403, 'Anda tidak memiliki izin mengubah tugas ini.');
+
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:200'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'assigned_to_employee_id' => ['required', 'integer', 'exists:employees,id'],
+            'due_date' => ['nullable', 'date'],
+            'priority' => ['required', Rule::in(['low', 'medium', 'high'])],
+            'status' => ['required', Rule::in(['todo', 'in_progress', 'in_review', 'done'])],
+        ]);
+
+        $assignee = Employee::query()->findOrFail($data['assigned_to_employee_id']);
+        if (! $user->canManageSettings()) {
+            $allowedIds = array_values(array_unique(array_filter([$user->employee?->id, ...$user->subordinateEmployeeIds()])));
+            abort_unless(in_array((int) $assignee->id, $allowedIds, true), 403, 'Anda hanya dapat menugaskan anggota tim Anda.');
+        }
+
+        $oldAssigneeId = (int) $task->assigned_to_employee_id;
+        $oldStatus = $task->status;
+
+        $task->update([
+            'title' => $data['title'],
+            'description' => $data['description'] ?? null,
+            'assigned_to_employee_id' => $assignee->id,
+            'due_date' => $data['due_date'] ?? null,
+            'priority' => $data['priority'],
+            'status' => $data['status'],
+            'completed_at' => $data['status'] === 'done'
+                ? ($task->completed_at ?? now())
+                : null,
+        ]);
+
+        if ($oldAssigneeId !== (int) $assignee->id) {
+            AppNotifier::notifyEmployee(
+                $assignee,
+                'task',
+                'Tugas Baru: '.$task->title,
+                $task->due_date ? 'Tenggat: '.$task->due_date->format('d M Y') : 'Dialihkan oleh '.$user->name,
+                '/perusahaan?tab=tugas',
+                'CompanyTask',
+                (int) $task->id,
+            );
+        }
+
+        AuditLogger::record('task.updated', $task, ['status' => $oldStatus], [
+            'title' => $task->title,
+            'assignee' => $assignee->nip,
+            'status' => $task->status,
+            'priority' => $task->priority,
+        ], null, $user, $request);
+
+        return back()->with('success', 'Tugas berhasil diperbarui.');
     }
 
     public function updateTaskStatus(Request $request, CompanyTask $task): RedirectResponse
@@ -855,26 +923,57 @@ class CompanyController extends Controller
         abort_unless($canUpdate, 403);
 
         $data = $request->validate([
-            'status' => ['required', Rule::in(['todo', 'in_progress', 'done'])],
+            'status' => ['required', Rule::in(['todo', 'in_progress', 'in_review', 'done'])],
         ]);
 
         $oldStatus = $task->status;
+        $newStatus = $data['status'];
+
         $task->update([
-            'status' => $data['status'],
-            'completed_at' => $data['status'] === 'done' ? now() : null,
+            'status' => $newStatus,
+            'completed_at' => $newStatus === 'done' ? now() : null,
         ]);
 
-        if ($oldStatus !== $data['status'] && $data['status'] === 'done' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
-            AppNotifier::notifyUser(
-                (int) $task->created_by,
-                'task',
-                'Tugas Selesai: '.$task->title,
-                'Diselesaikan oleh '.$user->name,
-                '/perusahaan?tab=tugas',
-            );
+        if ($oldStatus !== $newStatus) {
+            AuditLogger::record('task.status_updated', $task, ['status' => $oldStatus], ['status' => $newStatus], null, $user, $request);
+
+            if ($newStatus === 'in_review' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
+                AppNotifier::notifyUser(
+                    (int) $task->created_by,
+                    'task',
+                    'Tugas Siap Direview: '.$task->title,
+                    'Diajukan untuk review oleh '.$user->name,
+                    '/perusahaan?tab=tugas',
+                    'CompanyTask',
+                    (int) $task->id,
+                );
+            } elseif ($newStatus === 'done' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
+                AppNotifier::notifyUser(
+                    (int) $task->created_by,
+                    'task',
+                    'Tugas Selesai: '.$task->title,
+                    'Diselesaikan oleh '.$user->name,
+                    '/perusahaan?tab=tugas',
+                    'CompanyTask',
+                    (int) $task->id,
+                );
+            } elseif ($oldStatus === 'in_review' && in_array($newStatus, ['todo', 'in_progress'], true) && ! $isAssignee) {
+                $assignee = $task->assignee()->first(['id', 'user_id']);
+                if ($assignee !== null) {
+                    AppNotifier::notifyEmployee(
+                        $assignee,
+                        'task',
+                        'Tugas Perlu Revisi: '.$task->title,
+                        'Dikembalikan ke tahap '.($newStatus === 'in_progress' ? 'Dikerjakan' : 'Belum Mulai').' oleh '.$user->name,
+                        '/perusahaan?tab=tugas',
+                        'CompanyTask',
+                        (int) $task->id,
+                    );
+                }
+            }
         }
 
-        return back()->with('success', 'Status tugas diperbarui.');
+        return back()->with('success', 'Stage tugas diperbarui.');
     }
 
     public function destroyTask(Request $request, CompanyTask $task): RedirectResponse

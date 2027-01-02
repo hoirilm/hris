@@ -441,4 +441,76 @@ class CompanyRelationalTest extends TestCase
         Storage::disk($newAtt->disk)->assertExists($newAtt->storage_path);
         $this->assertSame('pkwt-v3.pdf', $newAtt->original_name);
     }
+
+    public function test_task_stages_edit_and_stage_notifications(): void
+    {
+        $env = $this->setupCompanyEnv();
+
+        $this->actingAs($env['manager'])->post('/perusahaan/tugas', [
+            'title' => 'Audit inventaris Q1',
+            'description' => 'Cek seluruh aset cabang Jakarta.',
+            'assigned_to_employee_id' => $env['staffEmp']->id,
+            'due_date' => now()->subDay()->toDateString(),
+            'priority' => 'high',
+            'status' => 'todo',
+        ])->assertRedirect();
+
+        $task = CompanyTask::query()->where('title', 'Audit inventaris Q1')->firstOrFail();
+        $this->assertSame('todo', $task->status);
+
+        // Exposed as overdue & is_mine for assignee
+        $this->actingAs($env['staff'])->get('/perusahaan?tab=tugas')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('tasks.0.status', 'todo')
+                ->where('tasks.0.is_overdue', true)
+                ->where('tasks.0.is_mine', true)
+                ->where('tasks.0.can_edit', false)
+            );
+
+        // Assignee moves todo -> in_progress -> in_review (notifies creator)
+        $this->actingAs($env['staff'])->patch("/perusahaan/tugas/{$task->public_id}/status", ['status' => 'in_progress'])->assertRedirect();
+        $this->assertSame('in_progress', $task->fresh()->status);
+
+        $this->actingAs($env['staff'])->patch("/perusahaan/tugas/{$task->public_id}/status", ['status' => 'in_review'])->assertRedirect();
+        $this->assertSame('in_review', $task->fresh()->status);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['manager']->id,
+            'entity_type' => 'CompanyTask',
+            'entity_id' => $task->id,
+            'title' => 'Tugas Siap Direview: Audit inventaris Q1',
+        ]);
+
+        // Manager returns task from in_review -> in_progress (notifies assignee)
+        $this->actingAs($env['manager'])->patch("/perusahaan/tugas/{$task->public_id}/status", ['status' => 'in_progress'])->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['staff']->id,
+            'entity_type' => 'CompanyTask',
+            'entity_id' => $task->id,
+            'title' => 'Tugas Perlu Revisi: Audit inventaris Q1',
+        ]);
+
+        // Staff cannot edit task details
+        $this->actingAs($env['staff'])->patch("/perusahaan/tugas/{$task->public_id}", [
+            'title' => 'Diubah staff',
+            'assigned_to_employee_id' => $env['staffEmp']->id,
+            'priority' => 'low',
+            'status' => 'done',
+        ])->assertForbidden();
+
+        // Manager edits task & completes it
+        $this->actingAs($env['manager'])->patch("/perusahaan/tugas/{$task->public_id}", [
+            'title' => 'Audit inventaris Q1 (Final)',
+            'description' => 'Diperbarui oleh manajer.',
+            'assigned_to_employee_id' => $env['staffEmp']->id,
+            'due_date' => now()->addDays(5)->toDateString(),
+            'priority' => 'medium',
+            'status' => 'done',
+        ])->assertRedirect();
+
+        $task->refresh();
+        $this->assertSame('Audit inventaris Q1 (Final)', $task->title);
+        $this->assertSame('done', $task->status);
+        $this->assertNotNull($task->completed_at);
+    }
 }

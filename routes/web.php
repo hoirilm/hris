@@ -91,6 +91,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/polling/{poll}/tutup', [CompanyController::class, 'closePoll'])->name('polls.close');
 
         Route::post('/tugas', [CompanyController::class, 'storeTask'])->name('tasks.store');
+        Route::patch('/tugas/{task}', [CompanyController::class, 'updateTask'])->name('tasks.update');
         Route::patch('/tugas/{task}/status', [CompanyController::class, 'updateTaskStatus'])->name('tasks.status');
         Route::delete('/tugas/{task}', [CompanyController::class, 'destroyTask'])->name('tasks.destroy');
 
