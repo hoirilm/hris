@@ -16,6 +16,13 @@ class ProfileUpdateRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        $user = $this->user();
+        if ($user !== null && ! $user->hasRole('super_admin')) {
+            $this->merge(['email' => $user->email]);
+
+            return;
+        }
+
         if (config('fortify.lowercase_usernames') && is_string($this->input('email'))) {
             $this->merge(['email' => Str::lower($this->input('email'))]);
         }

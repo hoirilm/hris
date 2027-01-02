@@ -62,7 +62,7 @@ const faqItems: FaqItem[] = [
         id: 'akun-foto',
         category: 'akun',
         question: 'Bagaimana cara mengubah foto profil atau data akun?',
-        answer: 'Klik foto profil Anda di pojok kanan atas navbar, lalu pilih "Profil & Keamanan". Anda dapat mengunggah foto berformat JPG, PNG, atau WEBP maksimal 2 MB. Di halaman Beranda, klik avatar untuk memperbesar foto (tombol "Ubah Foto Profil" juga tersedia di dalam popup).',
+        answer: 'Klik foto profil Anda di pojok kanan atas navbar, lalu pilih "Profil & Keamanan". Anda dapat mengunggah foto JPG, PNG, atau WEBP dan memotongnya 1×1 (geser & zoom) sebelum disimpan. Email kerja bersifat read-only bagi karyawan (diubah oleh HR/Admin) dan penonaktifan akun dilakukan melalui proses Offboarding. Di halaman Beranda, klik avatar untuk memperbesar foto.',
         link: { label: 'Buka Profil & Keamanan', href: '/settings/profile' },
         keywords: ['avatar', 'gambar', 'upload', 'ganti foto', 'nama'],
     },

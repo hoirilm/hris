@@ -13,6 +13,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -24,9 +25,32 @@ class ProfileController extends Controller
      */
     public function edit(Request $request): Response
     {
+        /** @var User $user */
+        $user = $request->user();
+        $user->loadMissing([
+            'employee:id,public_id,user_id,nip,full_name,work_email,branch_id,department_id,job_position_id,work_mode',
+            'employee.branch:id,code,name',
+            'employee.department:id,name',
+            'employee.jobPosition:id,name,level_name',
+        ]);
+
+        $emp = $user->employee;
+
         return Inertia::render('settings/profile', [
-            'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
+            'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'canEditEmail' => $user->hasRole('super_admin'),
+            'employeeSummary' => $emp !== null ? [
+                'public_id' => $emp->public_id,
+                'nip' => $emp->nip,
+                'full_name' => $emp->full_name,
+                'work_email' => $emp->work_email,
+                'work_mode' => $emp->work_mode,
+                'branch' => $emp->branch ? ['code' => $emp->branch->code, 'name' => $emp->branch->name] : null,
+                'department' => $emp->department?->name,
+                'job_position' => $emp->jobPosition?->name,
+                'job_position_level' => $emp->jobPosition?->level_name,
+            ] : null,
         ]);
     }
 
@@ -35,17 +59,36 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        /** @var User $user */
+        $user = $request->user();
+        $old = $user->only(['name', 'email']);
 
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
+        $user->fill($request->validated());
+
+        $emailChanged = $user->isDirty('email');
+        if ($emailChanged) {
+            $user->email_verified_at = null;
         }
 
-        $request->user()->save();
+        if ($user->isDirty(['name', 'email'])) {
+            $user->save();
+            AuditLogger::record(
+                'user.profile_updated',
+                $user,
+                $old,
+                $user->only(['name', 'email']),
+                null,
+                $user,
+                $request,
+            );
+        }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile updated.')]);
-
-        return to_route('profile.edit');
+        return to_route('profile.edit')->with(
+            'success',
+            $emailChanged
+                ? 'Profil diperbarui. Silakan verifikasi alamat email baru Anda.'
+                : 'Profil berhasil diperbarui.',
+        );
     }
 
     /**
@@ -121,21 +164,52 @@ class ProfileController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        if ($user->employee()->where('is_active', true)->exists()) {
+            return back()->withErrors([
+                'password' => 'Akun yang terhubung dengan karyawan aktif tidak dapat dihapus sendiri. Hubungi HR/Admin untuk proses offboarding.',
+            ]);
+        }
+
+        if ($user->hasRole('super_admin')) {
+            $otherSuperAdmins = User::query()
+                ->where('is_active', true)
+                ->where('id', '!=', $user->id)
+                ->whereHas('roles', fn ($q) => $q->where('slug', 'super_admin'))
+                ->exists();
+
+            if (! $otherSuperAdmins) {
+                return back()->withErrors([
+                    'password' => 'Super Admin terakhir tidak dapat menghapus akunnya sendiri.',
+                ]);
+            }
+        }
+
+        $hasAuditHistory = DB::table('audit_logs')->where('actor_id', $user->id)->exists();
+        if ($hasAuditHistory) {
+            return back()->withErrors([
+                'password' => 'Akun yang memiliki riwayat audit tidak dapat dihapus permanen. Hubungi HR/Admin untuk penonaktifan akun.',
+            ]);
+        }
+
+        $oldSnapshot = $user->only(['id', 'name', 'email']);
         $oldAvatar = $user->avatar_attachment_id !== null
             ? Attachment::query()->find($user->avatar_attachment_id)
             : null;
 
-        Auth::logout();
-
+        // Delete before ending guard session so AppServiceProvider's Logout audit listener
+        // does not attach actor_id to an immutable audit_logs row during deletion.
         $user->delete();
+
+        Auth::forgetGuards();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        AuditLogger::record('user.deleted', null, $oldSnapshot, null, 'Self-deleted unlinked account', null, $request);
 
         if ($oldAvatar !== null) {
             Storage::disk($oldAvatar->disk)->delete($oldAvatar->storage_path);
             $oldAvatar->delete();
         }
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
 
         return redirect('/');
     }

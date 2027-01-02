@@ -1,30 +1,22 @@
 import { Link } from '@inertiajs/react';
+import { Shield, UserCog } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
-import Heading from '@/components/heading';
-import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
-import { edit as editAppearance } from '@/routes/appearance';
 import { edit } from '@/routes/profile';
 import { edit as editSecurity } from '@/routes/security';
 import type { NavItem } from '@/types';
 
-const sidebarNavItems: NavItem[] = [
+const settingsTabs: NavItem[] = [
     {
-        title: 'Profile',
+        title: 'Profil',
         href: edit(),
-        icon: null,
+        icon: UserCog,
     },
     {
-        title: 'Security',
+        title: 'Keamanan',
         href: editSecurity(),
-        icon: null,
-    },
-    {
-        title: 'Appearance',
-        href: editAppearance(),
-        icon: null,
+        icon: Shield,
     },
 ];
 
@@ -32,47 +24,51 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
     return (
-        <div>
-            <Heading
-                title="Settings"
-                description="Manage your profile and account settings"
-            />
-
-            <div className="flex flex-col lg:flex-row lg:space-x-12">
-                <aside className="w-full max-w-xl lg:w-48">
-                    <nav
-                        className="flex flex-col space-y-1 space-x-0"
-                        aria-label="Settings"
-                    >
-                        {sidebarNavItems.map((item, index) => (
-                            <Button
-                                key={`${toUrl(item.href)}-${index}`}
-                                size="sm"
-                                variant="ghost"
-                                asChild
-                                className={cn('w-full justify-start', {
-                                    'bg-muted': isCurrentOrParentUrl(item.href),
-                                })}
-                            >
-                                <Link href={item.href}>
-                                    {item.icon && (
-                                        <item.icon className="h-4 w-4" />
-                                    )}
-                                    {item.title}
-                                </Link>
-                            </Button>
-                        ))}
-                    </nav>
-                </aside>
-
-                <Separator className="my-6 lg:hidden" />
-
-                <div className="flex-1 md:max-w-2xl">
-                    <section className="max-w-xl space-y-12">
-                        {children}
-                    </section>
-                </div>
+        <div className="flex w-full max-w-4xl flex-col gap-5">
+            <div className="space-y-1">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                    Pengaturan Akun
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                    Kelola foto profil, informasi akun, kata sandi, dan keamanan
+                    login Anda.
+                </p>
             </div>
+
+            <nav
+                aria-label="Navigasi Pengaturan"
+                className="flex gap-1 overflow-x-auto border-b border-border"
+            >
+                {settingsTabs.map((item) => {
+                    const Icon = item.icon;
+                    const active = isCurrentOrParentUrl(item.href);
+                    return (
+                        <Link
+                            key={toUrl(item.href)}
+                            href={item.href}
+                            aria-current={active ? 'page' : undefined}
+                            className={cn(
+                                '-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
+                                active
+                                    ? 'border-primary text-foreground'
+                                    : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
+                            )}
+                        >
+                            {Icon && (
+                                <Icon
+                                    className={cn(
+                                        'size-4',
+                                        active && 'text-primary',
+                                    )}
+                                />
+                            )}
+                            <span>{item.title}</span>
+                        </Link>
+                    );
+                })}
+            </nav>
+
+            <div className="flex flex-col gap-6">{children}</div>
         </div>
     );
 }

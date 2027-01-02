@@ -2,6 +2,10 @@
 
 namespace Tests\Feature\Settings;
 
+use App\Models\Branch;
+use App\Models\Company;
+use App\Models\Employee;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -9,6 +13,15 @@ use Tests\TestCase;
 class ProfileUpdateTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function createSuperAdmin(): User
+    {
+        $role = Role::query()->firstOrCreate(['slug' => 'super_admin'], ['name' => 'Super Admin']);
+        $user = User::factory()->create();
+        $user->roles()->sync([$role->id]);
+
+        return $user;
+    }
 
     public function test_profile_page_is_displayed()
     {
@@ -21,63 +34,63 @@ class ProfileUpdateTest extends TestCase
         $response->assertOk();
     }
 
-    public function test_profile_information_can_be_updated()
+    public function test_profile_name_can_be_updated_and_email_is_locked_for_non_super_admin()
     {
         $user = User::factory()->create();
+        $originalEmail = $user->email;
 
         $response = $this
             ->actingAs($user)
             ->patch(route('profile.update'), [
-                'name' => 'Test User',
-                'email' => 'test@example.com',
+                'name' => 'Updated Staff Name',
+                'email' => 'spoofed@example.com',
             ]);
 
         $response
             ->assertSessionHasNoErrors()
+            ->assertSessionHas('success')
             ->assertRedirect(route('profile.edit'));
 
         $user->refresh();
 
-        $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
+        $this->assertSame('Updated Staff Name', $user->name);
+        $this->assertSame($originalEmail, $user->email);
+        $this->assertNotNull($user->email_verified_at);
     }
 
-    public function test_email_is_stored_in_lowercase_so_the_user_can_still_log_in()
+    public function test_super_admin_can_update_email_and_resets_verification()
     {
-        $user = User::factory()->create();
-
-        $this
-            ->actingAs($user)
-            ->patch(route('profile.update'), [
-                'name' => 'Test User',
-                'email' => 'Test@Example.com',
-            ])
-            ->assertSessionHasNoErrors();
-
-        $this->assertSame('test@example.com', $user->refresh()->email);
-
-        $this->post(route('logout'));
-
-        $this->post(route('login.store'), [
-            'email' => 'Test@Example.com',
-            'password' => 'password',
-        ]);
-
-        $this->assertAuthenticatedAs($user);
-    }
-
-    public function test_email_must_be_unique_regardless_of_case()
-    {
-        User::factory()->create(['email' => 'taken@example.com']);
-
-        $user = User::factory()->create();
+        $admin = $this->createSuperAdmin();
 
         $response = $this
-            ->actingAs($user)
+            ->actingAs($admin)
+            ->patch(route('profile.update'), [
+                'name' => 'Test Admin',
+                'email' => 'Test@Example.com',
+            ]);
+
+        $response
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success')
+            ->assertRedirect(route('profile.edit'));
+
+        $admin->refresh();
+
+        $this->assertSame('Test Admin', $admin->name);
+        $this->assertSame('test@example.com', $admin->email);
+        $this->assertNull($admin->email_verified_at);
+    }
+
+    public function test_super_admin_email_must_be_unique_regardless_of_case()
+    {
+        User::factory()->create(['email' => 'taken@example.com']);
+        $admin = $this->createSuperAdmin();
+
+        $response = $this
+            ->actingAs($admin)
             ->from(route('profile.edit'))
             ->patch(route('profile.update'), [
-                'name' => 'Test User',
+                'name' => 'Test Admin',
                 'email' => 'Taken@Example.com',
             ]);
 
@@ -88,23 +101,61 @@ class ProfileUpdateTest extends TestCase
 
     public function test_email_verification_status_is_unchanged_when_the_email_address_is_unchanged()
     {
-        $user = User::factory()->create();
+        $admin = $this->createSuperAdmin();
 
         $response = $this
-            ->actingAs($user)
+            ->actingAs($admin)
             ->patch(route('profile.update'), [
                 'name' => 'Test User',
-                'email' => $user->email,
+                'email' => $admin->email,
             ]);
 
         $response
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('profile.edit'));
 
-        $this->assertNotNull($user->refresh()->email_verified_at);
+        $this->assertNotNull($admin->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account()
+    public function test_active_employee_cannot_self_delete_account()
+    {
+        $company = Company::query()->firstOrCreate(['name' => 'PT Profil Test'], ['npwp' => '01.234.567.8-901.000']);
+        $branch = Branch::query()->firstOrCreate(['code' => 'JKT'], ['company_id' => $company->id, 'name' => 'Jakarta', 'timezone' => 'Asia/Jakarta', 'latitude' => -6.2, 'longitude' => 106.8, 'geofence_radius_m' => 150, 'is_active' => true]);
+        $user = User::factory()->create();
+        Employee::query()->create([
+            'company_id' => $company->id,
+            'user_id' => $user->id,
+            'branch_id' => $branch->id,
+            'nip' => 'PF-001',
+            'full_name' => 'Karyawan Aktif',
+            'work_email' => $user->email,
+            'employment_status' => 'pkwtt',
+            'work_mode' => 'wfo',
+            'join_date' => '2025-01-01',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user)
+            ->from(route('profile.edit'))
+            ->delete(route('profile.destroy'), ['password' => 'password'])
+            ->assertSessionHasErrors('password');
+
+        $this->assertNotNull($user->fresh());
+    }
+
+    public function test_last_super_admin_cannot_self_delete_account()
+    {
+        $admin = $this->createSuperAdmin();
+
+        $this->actingAs($admin)
+            ->from(route('profile.edit'))
+            ->delete(route('profile.destroy'), ['password' => 'password'])
+            ->assertSessionHasErrors('password');
+
+        $this->assertNotNull($admin->fresh());
+    }
+
+    public function test_unlinked_non_admin_user_can_delete_their_account()
     {
         $user = User::factory()->create();
 
