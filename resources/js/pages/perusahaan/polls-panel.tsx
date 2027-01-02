@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { BarChart3, Lock, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -41,6 +42,8 @@ type Props = {
 
 export function PollsPanel({ items, options, canManage }: Props) {
     const [open, setOpen] = useState(false);
+    const [closeTarget, setCloseTarget] = useState<PollRow | null>(null);
+    const [closing, setClosing] = useState(false);
     const form = useForm<{
         question: string;
         description: string;
@@ -153,13 +156,7 @@ export function PollsPanel({ items, options, canManage }: Props) {
                                             type="button"
                                             variant="outline"
                                             size="sm"
-                                            onClick={() =>
-                                                router.post(
-                                                    `/perusahaan/polling/${p.public_id}/tutup`,
-                                                    {},
-                                                    { preserveScroll: true },
-                                                )
-                                            }
+                                            onClick={() => setCloseTarget(p)}
                                         >
                                             <Lock className="size-3.5" />
                                             Tutup
@@ -436,6 +433,31 @@ export function PollsPanel({ items, options, canManage }: Props) {
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={closeTarget !== null}
+                onOpenChange={(o) => !o && setCloseTarget(null)}
+                title="Tutup Polling?"
+                description={`Polling "${closeTarget?.question ?? ''}" akan ditutup permanen dan tidak lagi menerima suara baru.`}
+                confirmLabel="Ya, Tutup"
+                destructive={false}
+                loading={closing}
+                onConfirm={() => {
+                    if (!closeTarget) return;
+                    setClosing(true);
+                    router.post(
+                        `/perusahaan/polling/${closeTarget.public_id}/tutup`,
+                        {},
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setClosing(false);
+                                setCloseTarget(null);
+                            },
+                        },
+                    );
+                }}
+            />
         </div>
     );
 }

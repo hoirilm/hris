@@ -8,6 +8,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,10 @@ type Props = {
 
 export function AnnouncementsPanel({ items, options, canManage }: Props) {
     const [open, setOpen] = useState(false);
+    const [deleteTarget, setDeleteTarget] = useState<AnnouncementRow | null>(
+        null,
+    );
+    const [deleting, setDeleting] = useState(false);
     const form = useForm<{
         title: string;
         body: string;
@@ -188,12 +193,7 @@ export function AnnouncementsPanel({ items, options, canManage }: Props) {
                                                     size="icon"
                                                     aria-label="Hapus pengumuman"
                                                     onClick={() =>
-                                                        router.delete(
-                                                            `/perusahaan/pengumuman/${a.public_id}`,
-                                                            {
-                                                                preserveScroll: true,
-                                                            },
-                                                        )
+                                                        setDeleteTarget(a)
                                                     }
                                                 >
                                                     <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
@@ -446,6 +446,29 @@ export function AnnouncementsPanel({ items, options, canManage }: Props) {
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={deleteTarget !== null}
+                onOpenChange={(o) => !o && setDeleteTarget(null)}
+                title="Hapus Pengumuman?"
+                description={`Pengumuman "${deleteTarget?.title ?? ''}" beserta riwayat tanda bacanya akan dihapus permanen.`}
+                confirmLabel="Ya, Hapus"
+                loading={deleting}
+                onConfirm={() => {
+                    if (!deleteTarget) return;
+                    setDeleting(true);
+                    router.delete(
+                        `/perusahaan/pengumuman/${deleteTarget.public_id}`,
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setDeleting(false);
+                                setDeleteTarget(null);
+                            },
+                        },
+                    );
+                }}
+            />
         </div>
     );
 }

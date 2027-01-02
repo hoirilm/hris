@@ -8,6 +8,7 @@ import {
     UserPlus,
 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -60,6 +61,10 @@ export function OnboardingPanel({
 }: Props) {
     const [tplOpen, setTplOpen] = useState(false);
     const [assignOpen, setAssignOpen] = useState(false);
+    const [deleteTpl, setDeleteTpl] = useState<OnboardingTemplateRow | null>(
+        null,
+    );
+    const [deleting, setDeleting] = useState(false);
 
     const tplForm = useForm({
         title: '',
@@ -158,12 +163,7 @@ export function OnboardingPanel({
                                     variant="ghost"
                                     size="icon"
                                     aria-label="Hapus template"
-                                    onClick={() =>
-                                        router.delete(
-                                            `/perusahaan/onboarding/template/${t.id}`,
-                                            { preserveScroll: true },
-                                        )
-                                    }
+                                    onClick={() => setDeleteTpl(t)}
                                 >
                                     <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
                                 </Button>
@@ -450,6 +450,29 @@ export function OnboardingPanel({
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={deleteTpl !== null}
+                onOpenChange={(o) => !o && setDeleteTpl(null)}
+                title="Hapus Template Onboarding?"
+                description={`Langkah "${deleteTpl?.title ?? ''}" akan dihapus dari template standar. Checklist karyawan yang sudah dibuat tidak ikut terhapus.`}
+                confirmLabel="Ya, Hapus"
+                loading={deleting}
+                onConfirm={() => {
+                    if (!deleteTpl) return;
+                    setDeleting(true);
+                    router.delete(
+                        `/perusahaan/onboarding/template/${deleteTpl.id}`,
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setDeleting(false);
+                                setDeleteTpl(null);
+                            },
+                        },
+                    );
+                }}
+            />
         </div>
     );
 }

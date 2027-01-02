@@ -14,6 +14,7 @@ use App\Models\LeaveRequest;
 use App\Models\LeaveType;
 use App\Models\OvertimeRequest;
 use App\Models\User;
+use App\Services\AppNotifier;
 use App\Services\AttendanceService;
 use App\Services\AuditLogger;
 use App\Services\FingerprintImportService;
@@ -622,6 +623,11 @@ class AttendanceController extends Controller
             default => 'Keputusan berhasil disimpan.',
         };
 
+        $leaveEmployee = $result->employee()->first(['id', 'user_id']);
+        if ($leaveEmployee !== null) {
+            AppNotifier::notifyEmployee($leaveEmployee, 'approval', 'Status Cuti/Izin Diperbarui', $msg, '/kehadiran?tab=cuti');
+        }
+
         return back()->with('success', $msg);
     }
 
@@ -725,6 +731,11 @@ class AttendanceController extends Controller
             'rejected' => 'Pengajuan lembur ditolak.',
             default => 'Keputusan lembur disimpan.',
         };
+
+        $otEmployee = $result->employee()->first(['id', 'user_id']);
+        if ($otEmployee !== null) {
+            AppNotifier::notifyEmployee($otEmployee, 'approval', 'Status Lembur Diperbarui', $msg, '/kehadiran?tab=lembur');
+        }
 
         return back()->with('success', $msg);
     }

@@ -7,6 +7,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -55,6 +56,10 @@ type Props = {
 export function FilesPanel({ items, options, canManage }: Props) {
     const [open, setOpen] = useState(false);
     const [catFilter, setCatFilter] = useState<string>('all');
+    const [deleteTarget, setDeleteTarget] = useState<CompanyFileRow | null>(
+        null,
+    );
+    const [deleting, setDeleting] = useState(false);
 
     const form = useForm<{
         title: string;
@@ -207,12 +212,7 @@ export function FilesPanel({ items, options, canManage }: Props) {
                                             variant="ghost"
                                             size="icon"
                                             aria-label="Hapus dokumen"
-                                            onClick={() =>
-                                                router.delete(
-                                                    `/perusahaan/dokumen/${f.public_id}`,
-                                                    { preserveScroll: true },
-                                                )
-                                            }
+                                            onClick={() => setDeleteTarget(f)}
                                         >
                                             <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
                                         </Button>
@@ -396,6 +396,29 @@ export function FilesPanel({ items, options, canManage }: Props) {
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={deleteTarget !== null}
+                onOpenChange={(o) => !o && setDeleteTarget(null)}
+                title="Hapus Dokumen Perusahaan?"
+                description={`Dokumen "${deleteTarget?.title ?? ''}" dan file fisiknya di private storage akan dihapus permanen.`}
+                confirmLabel="Ya, Hapus"
+                loading={deleting}
+                onConfirm={() => {
+                    if (!deleteTarget) return;
+                    setDeleting(true);
+                    router.delete(
+                        `/perusahaan/dokumen/${deleteTarget.public_id}`,
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setDeleting(false);
+                                setDeleteTarget(null);
+                            },
+                        },
+                    );
+                }}
+            />
         </div>
     );
 }

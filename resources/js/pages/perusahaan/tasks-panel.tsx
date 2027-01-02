@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { Calendar, CheckSquare, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,8 @@ type Props = {
 export function TasksPanel({ items, options, canCreate }: Props) {
     const [open, setOpen] = useState(false);
     const [statusFilter, setStatusFilter] = useState('all');
+    const [deleteTarget, setDeleteTarget] = useState<TaskRow | null>(null);
+    const [deleting, setDeleting] = useState(false);
 
     const form = useForm({
         title: '',
@@ -197,12 +200,7 @@ export function TasksPanel({ items, options, canCreate }: Props) {
                                             variant="ghost"
                                             size="icon"
                                             aria-label="Hapus tugas"
-                                            onClick={() =>
-                                                router.delete(
-                                                    `/perusahaan/tugas/${t.public_id}`,
-                                                    { preserveScroll: true },
-                                                )
-                                            }
+                                            onClick={() => setDeleteTarget(t)}
                                         >
                                             <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
                                         </Button>
@@ -327,6 +325,29 @@ export function TasksPanel({ items, options, canCreate }: Props) {
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={deleteTarget !== null}
+                onOpenChange={(o) => !o && setDeleteTarget(null)}
+                title="Hapus Tugas?"
+                description={`Tugas "${deleteTarget?.title ?? ''}" akan dihapus permanen dari daftar penugasan.`}
+                confirmLabel="Ya, Hapus"
+                loading={deleting}
+                onConfirm={() => {
+                    if (!deleteTarget) return;
+                    setDeleting(true);
+                    router.delete(
+                        `/perusahaan/tugas/${deleteTarget.public_id}`,
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setDeleting(false);
+                                setDeleteTarget(null);
+                            },
+                        },
+                    );
+                }}
+            />
         </div>
     );
 }

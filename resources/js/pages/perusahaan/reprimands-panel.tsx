@@ -6,6 +6,7 @@ import {
     Plus,
 } from 'lucide-react';
 import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,9 @@ type Props = {
 
 export function ReprimandsPanel({ items, options, canManage }: Props) {
     const [open, setOpen] = useState(false);
+    const [revokeTarget, setRevokeTarget] = useState<ReprimandRow | null>(null);
+    const [ackTarget, setAckTarget] = useState<ReprimandRow | null>(null);
+    const [busy, setBusy] = useState(false);
     const form = useForm<{
         employee_id: string;
         type: ReprimandRow['type'];
@@ -195,13 +199,7 @@ export function ReprimandsPanel({ items, options, canManage }: Props) {
                                     {r.can_acknowledge && (
                                         <Button
                                             size="sm"
-                                            onClick={() =>
-                                                router.post(
-                                                    `/perusahaan/sp/${r.public_id}/konfirmasi`,
-                                                    {},
-                                                    { preserveScroll: true },
-                                                )
-                                            }
+                                            onClick={() => setAckTarget(r)}
                                         >
                                             Konfirmasi Terima
                                         </Button>
@@ -210,13 +208,7 @@ export function ReprimandsPanel({ items, options, canManage }: Props) {
                                         <Button
                                             variant="ghost"
                                             size="sm"
-                                            onClick={() =>
-                                                router.post(
-                                                    `/perusahaan/sp/${r.public_id}/cabut`,
-                                                    {},
-                                                    { preserveScroll: true },
-                                                )
-                                            }
+                                            onClick={() => setRevokeTarget(r)}
                                         >
                                             Cabut
                                         </Button>
@@ -383,6 +375,55 @@ export function ReprimandsPanel({ items, options, canManage }: Props) {
                     </form>
                 </DialogContent>
             </Dialog>
+
+            <ConfirmDialog
+                open={revokeTarget !== null}
+                onOpenChange={(o) => !o && setRevokeTarget(null)}
+                title="Cabut Surat Peringatan?"
+                description={`Status ${revokeTarget ? typeMeta[revokeTarget.type].label : 'SP'} untuk ${revokeTarget?.employee?.full_name ?? ''} akan diubah menjadi dicabut dan tercatat di audit log.`}
+                confirmLabel="Ya, Cabut"
+                loading={busy}
+                onConfirm={() => {
+                    if (!revokeTarget) return;
+                    setBusy(true);
+                    router.post(
+                        `/perusahaan/sp/${revokeTarget.public_id}/cabut`,
+                        {},
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setBusy(false);
+                                setRevokeTarget(null);
+                            },
+                        },
+                    );
+                }}
+            />
+
+            <ConfirmDialog
+                open={ackTarget !== null}
+                onOpenChange={(o) => !o && setAckTarget(null)}
+                title="Konfirmasi Terima Surat?"
+                description={`Dengan mengonfirmasi, sistem mencatat waktu bahwa Anda telah membaca dan menerima ${ackTarget ? typeMeta[ackTarget.type].label : 'surat'} ini di audit log.`}
+                confirmLabel="Ya, Konfirmasi"
+                destructive={false}
+                loading={busy}
+                onConfirm={() => {
+                    if (!ackTarget) return;
+                    setBusy(true);
+                    router.post(
+                        `/perusahaan/sp/${ackTarget.public_id}/konfirmasi`,
+                        {},
+                        {
+                            preserveScroll: true,
+                            onFinish: () => {
+                                setBusy(false);
+                                setAckTarget(null);
+                            },
+                        },
+                    );
+                }}
+            />
         </div>
     );
 }

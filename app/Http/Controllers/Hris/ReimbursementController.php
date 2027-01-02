@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\Reimbursement;
 use App\Models\ReimbursementCategory;
 use App\Models\User;
+use App\Services\AppNotifier;
 use App\Services\AuditLogger;
 use App\Services\ReimbursementService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -343,6 +344,11 @@ class ReimbursementController extends Controller
             default => 'Keputusan disimpan.',
         };
 
+        $claimEmp = $updated->employee()->first(['id', 'user_id']);
+        if ($claimEmp !== null) {
+            AppNotifier::notifyEmployee($claimEmp, 'approval', 'Status Reimbursement Diperbarui', $msg, '/reimbursement');
+        }
+
         return back()->with('success', $msg);
     }
 
@@ -413,6 +419,11 @@ class ReimbursementController extends Controller
             $data['payment_note'] ?? null,
             $request->file('payment_proof'),
         );
+
+        $paidEmp = $reimbursement->employee()->first(['id', 'user_id']);
+        if ($paidEmp !== null) {
+            AppNotifier::notifyEmployee($paidEmp, 'approval', 'Reimbursement Telah Dicairkan', $reimbursement->title.' telah ditandai dibayar.', '/reimbursement');
+        }
 
         return back()->with('success', 'Klaim ditandai sudah dibayar.');
     }
