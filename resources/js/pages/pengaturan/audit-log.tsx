@@ -2,7 +2,6 @@ import { Head, router } from '@inertiajs/react';
 import {
     Download,
     ExternalLink,
-    Eye,
     MapPin,
     Monitor,
     Server,
@@ -239,16 +238,13 @@ export default function AuditLogPage({ logs, filters }: Props) {
                                         <th className="px-4 py-3">
                                             IP / Lokasi
                                         </th>
-                                        <th className="px-4 py-3 text-right">
-                                            Detail
-                                        </th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y">
                                     {logs.data.length === 0 ? (
                                         <tr>
                                             <td
-                                                colSpan={8}
+                                                colSpan={7}
                                                 className="px-4 py-8 text-center text-muted-foreground"
                                             >
                                                 Belum ada catatan audit.
@@ -258,10 +254,20 @@ export default function AuditLogPage({ logs, filters }: Props) {
                                         logs.data.map((log) => (
                                             <tr
                                                 key={log.id}
+                                                tabIndex={0}
                                                 onClick={() =>
                                                     setSelectedLog(log)
                                                 }
-                                                className="cursor-pointer align-top transition-colors hover:bg-muted/35"
+                                                onKeyDown={(e) => {
+                                                    if (
+                                                        e.key === 'Enter' ||
+                                                        e.key === ' '
+                                                    ) {
+                                                        e.preventDefault();
+                                                        setSelectedLog(log);
+                                                    }
+                                                }}
+                                                className="cursor-pointer align-top transition-colors hover:bg-muted/35 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none focus-visible:ring-inset"
                                             >
                                                 <td className="px-4 py-3 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                                                     {formatDateTimeId(
@@ -320,20 +326,6 @@ export default function AuditLogPage({ logs, filters }: Props) {
                                                             )}
                                                         </div>
                                                     )}
-                                                </td>
-                                                <td className="px-4 py-3 text-right">
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setSelectedLog(log);
-                                                        }}
-                                                    >
-                                                        <Eye className="size-3.5" />
-                                                        Lihat
-                                                    </Button>
                                                 </td>
                                             </tr>
                                         ))
