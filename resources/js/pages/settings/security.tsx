@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { edit as editProfile } from '@/routes/profile';
 import { edit } from '@/routes/security';
 import type { Props as ManagePasskeysProps } from '@/components/manage-passkeys';
 import ManagePasskeys from '@/components/manage-passkeys';
@@ -319,9 +320,8 @@ export default function Security(props: Props) {
 
 Security.layout = {
     breadcrumbs: [
-        {
-            title: 'Security settings',
-            href: edit(),
-        },
+        { title: 'Beranda', href: '/beranda' },
+        { title: 'Pengaturan', href: editProfile() },
+        { title: 'Keamanan', href: edit() },
     ],
 };
