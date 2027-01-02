@@ -530,7 +530,7 @@ export function ApprovalsPanel({
                                                     </div>
                                                 </div>
                                             </div>
-                                            <Badge variant="outline">
+                                            <Badge variant="warning">
                                                 {approvalStatusLabel[
                                                     ot.status
                                                 ] ?? ot.status}

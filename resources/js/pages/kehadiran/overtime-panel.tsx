@@ -7,6 +7,7 @@ import {
     type AttachmentPreviewTarget,
 } from '@/components/attachment-preview-dialog';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { EmptyState } from '@/components/empty-state';
 import {
     Select,
     SelectContent,
@@ -290,7 +291,10 @@ export function OvertimePanel({
                         value={statusFilter}
                         onValueChange={setStatusFilter}
                     >
-                        <SelectTrigger className="h-8 w-40 text-xs">
+                        <SelectTrigger
+                            aria-label="Filter status pengajuan lembur"
+                            className="h-8 w-40 text-xs"
+                        >
                             <SelectValue placeholder="Semua Status" />
                         </SelectTrigger>
                         <SelectContent>
@@ -311,11 +315,19 @@ export function OvertimePanel({
                 </CardHeader>
                 <CardContent>
                     {filteredRequests.length === 0 ? (
-                        <p className="py-8 text-center text-sm text-muted-foreground">
-                            {myRequests.length === 0
-                                ? 'Belum ada pengajuan lembur.'
-                                : 'Tidak ada pengajuan dengan status ini.'}
-                        </p>
+                        <EmptyState
+                            icon={Clock4}
+                            title={
+                                myRequests.length === 0
+                                    ? 'Belum ada pengajuan lembur'
+                                    : 'Tidak ada pengajuan dengan status ini'
+                            }
+                            description={
+                                myRequests.length === 0
+                                    ? 'Ajukan lembur menggunakan formulir di samping.'
+                                    : 'Ubah filter status untuk melihat riwayat lainnya.'
+                            }
+                        />
                     ) : (
                         <div className="divide-y">
                             {filteredRequests.map((ot) => (

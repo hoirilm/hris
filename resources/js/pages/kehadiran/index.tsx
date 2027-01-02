@@ -85,6 +85,34 @@ export default function KehadiranIndex(props: Props) {
         props.approvalBadgeCount ??
         props.pendingLeaves.length + props.pendingOvertimes.length;
 
+    const managementItems = [
+        ...(perms?.approve_team
+            ? [
+                  {
+                      id: 'persetujuan',
+                      label: 'Persetujuan',
+                      icon: CheckSquare,
+                      badge: approvalCount,
+                  },
+              ]
+            : []),
+        ...(perms?.manage_attendance
+            ? [
+                  {
+                      id: 'rekap',
+                      label: 'Rekap Cabang',
+                      icon: Users,
+                      badge: props.recapSummary.needs_review,
+                  },
+                  {
+                      id: 'fingerprint',
+                      label: 'Impor Fingerprint',
+                      icon: Fingerprint,
+                  },
+              ]
+            : []),
+    ];
+
     const tabGroups: TabGroup[] = [
         {
             id: 'personal',
@@ -96,38 +124,16 @@ export default function KehadiranIndex(props: Props) {
                 { id: 'lembur', label: 'Lembur', icon: Clock4 },
             ],
         },
-        {
-            id: 'management',
-            label: 'Tim & HR',
-            tone: 'management',
-            items: [
-                ...(perms?.approve_team
-                    ? [
-                          {
-                              id: 'persetujuan',
-                              label: 'Persetujuan',
-                              icon: CheckSquare,
-                              badge: approvalCount,
-                          },
-                      ]
-                    : []),
-                ...(perms?.manage_attendance
-                    ? [
-                          {
-                              id: 'rekap',
-                              label: 'Rekap Cabang',
-                              icon: Users,
-                              badge: props.recapSummary.needs_review,
-                          },
-                          {
-                              id: 'fingerprint',
-                              label: 'Impor Fingerprint',
-                              icon: Fingerprint,
-                          },
-                      ]
-                    : []),
-            ],
-        },
+        ...(managementItems.length > 0
+            ? [
+                  {
+                      id: 'management',
+                      label: 'Tim & HR',
+                      tone: 'management' as const,
+                      items: managementItems,
+                  },
+              ]
+            : []),
     ];
 
     const switchTab = (tabId: string) => {

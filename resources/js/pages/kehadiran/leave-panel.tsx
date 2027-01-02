@@ -306,7 +306,7 @@ export function LeavePanel({
                                 }}
                                 className={`flex flex-col gap-1.5 rounded-xl border bg-card px-3.5 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-accent/40 ${
                                     isSelected
-                                        ? 'border-primary/60 bg-primary/5 ring-1 ring-primary/40'
+                                        ? 'border-primary bg-primary/5'
                                         : ''
                                 }`}
                             >
@@ -319,7 +319,7 @@ export function LeavePanel({
                                             {bal.leave_type}
                                         </span>
                                     </span>
-                                    <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                                    <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
                                         {bal.year}
                                     </span>
                                 </div>
@@ -327,7 +327,7 @@ export function LeavePanel({
                                     <span className="text-lg font-semibold tabular-nums">
                                         {bal.remaining_days} hari
                                     </span>
-                                    <span className="text-[10px] text-muted-foreground">
+                                    <span className="text-[11px] text-muted-foreground">
                                         sisa
                                     </span>
                                 </div>
@@ -343,7 +343,7 @@ export function LeavePanel({
                                         style={{ width: `${pct}%` }}
                                     />
                                 </div>
-                                <div className="truncate text-[10px] text-muted-foreground tabular-nums">
+                                <div className="truncate text-[11px] text-muted-foreground tabular-nums">
                                     Kuota {bal.quota_days}
                                     {bal.carry_over > 0
                                         ? ` (+${bal.carry_over})`

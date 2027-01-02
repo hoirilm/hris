@@ -1,6 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import { Eye, Fingerprint, Upload } from 'lucide-react';
 import { useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -416,9 +417,11 @@ export function FingerprintPanel({
                 </CardHeader>
                 <CardContent>
                     {imports.length === 0 ? (
-                        <p className="py-8 text-center text-sm text-muted-foreground">
-                            Belum ada riwayat impor fingerprint.
-                        </p>
+                        <EmptyState
+                            icon={Fingerprint}
+                            title="Belum ada riwayat impor fingerprint"
+                            description="Unggah file CSV mesin absensi di atas untuk mulai memetakan & mengimpor log."
+                        />
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
@@ -453,7 +456,7 @@ export function FingerprintPanel({
                                 <tbody className="divide-y">
                                     {imports.map((imp) => (
                                         <tr key={imp.id}>
-                                            <td className="py-2.5 pr-3 text-xs whitespace-nowrap text-muted-foreground">
+                                            <td className="py-2.5 pr-3 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                                                 {formatDateTimeId(
                                                     imp.created_at,
                                                 )}
@@ -474,13 +477,13 @@ export function FingerprintPanel({
                                                     {imp.source_device}
                                                 </div>
                                             </td>
-                                            <td className="py-2.5 pr-3 text-right font-medium text-emerald-600 tabular-nums">
+                                            <td className="py-2.5 pr-3 text-right font-medium text-emerald-600 tabular-nums dark:text-emerald-400">
                                                 {imp.matched_rows}
                                             </td>
                                             <td className="py-2.5 pr-3 text-right text-muted-foreground tabular-nums">
                                                 {imp.duplicate_rows}
                                             </td>
-                                            <td className="py-2.5 pr-3 text-right text-amber-600 tabular-nums">
+                                            <td className="py-2.5 pr-3 text-right text-amber-600 tabular-nums dark:text-amber-400">
                                                 {imp.unmatched_rows}
                                             </td>
                                             <td className="py-2.5 pr-3 text-right text-destructive tabular-nums">

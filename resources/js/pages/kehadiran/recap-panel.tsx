@@ -425,7 +425,7 @@ export function RecapPanel({
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                     <Button size="sm" variant="outline">
-                                        <Download className="mr-1.5 size-3.5" />
+                                        <Download className="size-3.5" />
                                         Export CSV
                                     </Button>
                                 </DropdownMenuTrigger>
@@ -449,7 +449,7 @@ export function RecapPanel({
                                 variant="outline"
                                 onClick={() => setHolidayOpen(true)}
                             >
-                                <CalendarPlus className="mr-1.5 size-3.5" />
+                                <CalendarPlus className="size-3.5" />
                                 Hari Libur
                             </Button>
                             <Button
@@ -464,7 +464,7 @@ export function RecapPanel({
                                     setManualOpen(true);
                                 }}
                             >
-                                <Plus className="mr-1.5 size-3.5" />
+                                <Plus className="size-3.5" />
                                 Input Manual
                             </Button>
                         </div>
@@ -488,7 +488,8 @@ export function RecapPanel({
                             </Button>
                             <Input
                                 type="date"
-                                className="h-9 w-36 rounded-none border-y-0 text-xs"
+                                aria-label="Pilih tanggal rekap kehadiran"
+                                className="h-9 w-36 rounded-none border-x border-y-0 border-border text-xs"
                                 value={filters.date}
                                 onChange={(e) =>
                                     applyFilter({ date: e.target.value })
@@ -1131,8 +1132,8 @@ export function RecapPanel({
                                         {h.name}{' '}
                                         {h.is_joint_leave && (
                                             <Badge
-                                                variant="outline"
-                                                className="ml-1 text-[10px]"
+                                                variant="info"
+                                                className="ml-1.5"
                                             >
                                                 Cuti Bersama
                                             </Badge>

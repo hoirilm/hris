@@ -380,7 +380,7 @@ export function ClockPanel({
                     </div>
 
                     {isClockedIn && isClockedOut ? (
-                        <Alert className="border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        <Alert className="border-emerald-500/30 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200">
                             <CheckCircle2 className="size-4" />
                             <AlertDescription>
                                 Absensi hari ini lengkap (
@@ -626,10 +626,10 @@ export function ClockPanel({
                                 type="button"
                                 onClick={() => setHistoryView('heatmap')}
                                 aria-label="Tampilan kalender heatmap"
-                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
                                     historyView === 'heatmap'
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'border-border bg-card text-foreground'
+                                        : 'border-transparent text-muted-foreground hover:text-foreground'
                                 }`}
                             >
                                 <Calendar className="size-3.5" />
@@ -641,10 +641,10 @@ export function ClockPanel({
                                 type="button"
                                 onClick={() => setHistoryView('table')}
                                 aria-label="Tampilan daftar tabel"
-                                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
                                     historyView === 'table'
-                                        ? 'bg-card text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'border-border bg-card text-foreground'
+                                        : 'border-transparent text-muted-foreground hover:text-foreground'
                                 }`}
                             >
                                 <List className="size-3.5" />
@@ -736,9 +736,12 @@ export function ClockPanel({
                                             <td className="py-2.5 pr-3 font-medium whitespace-nowrap">
                                                 {formatDateId(row.work_date)}
                                                 {row.needs_review && (
-                                                    <span className="ml-1.5 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                                                    <Badge
+                                                        variant="warning"
+                                                        className="ml-1.5"
+                                                    >
                                                         Review
-                                                    </span>
+                                                    </Badge>
                                                 )}
                                             </td>
                                             <td className="py-2.5 pr-3 text-xs text-muted-foreground uppercase">
