@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\ApprovalController;
 use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\LeaveController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OvertimeController;
@@ -82,6 +83,25 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::delete('/clear-read', [NotificationController::class, 'clearRead'])->name('clear-read');
             Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
             Route::post('/{notification}/unread', [NotificationController::class, 'markUnread'])->name('unread');
+        });
+
+        // Hub Perusahaan & Direktori Rekan Kerja (ESS read/self-action, aman UU PDP)
+        Route::prefix('company')->name('company.')->group(function () {
+            Route::get('/overview', [CompanyController::class, 'overview'])->name('overview');
+            Route::get('/announcements', [CompanyController::class, 'announcements'])->name('announcements.index');
+            Route::post('/announcements/{announcement}/read', [CompanyController::class, 'markAnnouncementRead'])->name('announcements.read');
+            Route::get('/files', [CompanyController::class, 'files'])->name('files.index');
+            Route::get('/polls', [CompanyController::class, 'polls'])->name('polls.index');
+            Route::post('/polls/{poll}/vote', [CompanyController::class, 'votePoll'])->name('polls.vote');
+            Route::get('/tasks', [CompanyController::class, 'tasks'])->name('tasks.index');
+            Route::post('/tasks/{task}/status', [CompanyController::class, 'updateTaskStatus'])->name('tasks.status');
+            Route::get('/onboarding', [CompanyController::class, 'onboarding'])->name('onboarding.index');
+            Route::post('/onboarding/{item}/submit', [CompanyController::class, 'submitOnboardingItem'])->name('onboarding.submit');
+            Route::get('/assets', [CompanyController::class, 'assets'])->name('assets.index');
+            Route::get('/reprimands', [CompanyController::class, 'reprimands'])->name('reprimands.index');
+            Route::post('/reprimands/{reprimand}/acknowledge', [CompanyController::class, 'acknowledgeReprimand'])->name('reprimands.acknowledge');
+            Route::get('/directory', [CompanyController::class, 'directory'])->name('directory.index');
+            Route::get('/directory/{employee}', [CompanyController::class, 'showColleague'])->name('directory.show');
         });
     });
 });
