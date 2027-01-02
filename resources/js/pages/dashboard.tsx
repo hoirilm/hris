@@ -9,7 +9,6 @@ import {
     Calculator,
     Calendar,
     CalendarDays,
-    Camera,
     CheckCircle2,
     CheckSquare,
     Clock,
@@ -26,6 +25,7 @@ import {
     Users,
     Wallet,
     X,
+    ZoomIn,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { GroupedTabBar } from '@/components/grouped-tab-bar';
@@ -39,6 +39,14 @@ import {
     CardHeader,
     CardTitle,
 } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { WorkforceCharts } from '@/components/workforce-charts';
 import {
     attendanceStatusLabel,
@@ -367,6 +375,7 @@ export default function Dashboard({
     const [celebrationTab, setCelebrationTab] = useState<
         'birthday' | 'anniversary'
     >('birthday');
+    const [avatarOpen, setAvatarOpen] = useState(false);
     const [twoFaDismissed, setTwoFaDismissed] = useState<boolean>(() => {
         if (typeof window === 'undefined') return false;
         try {
@@ -617,11 +626,11 @@ export default function Dashboard({
                 {/* Clean Deel-style Page Header (no gradient, no blurred decoration, max 1 Primary CTA) */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                     <div className="flex items-center gap-3.5">
-                        <Link
-                            href={editProfile()}
-                            prefetch
-                            aria-label="Buka profil dan ubah foto profil"
-                            title="Profil & Foto Profil"
+                        <button
+                            type="button"
+                            onClick={() => setAvatarOpen(true)}
+                            aria-label={`Perbesar foto profil ${auth.user.name}`}
+                            title="Klik untuk memperbesar foto profil"
                             className="group relative shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
                         >
                             <Avatar className="size-12 overflow-hidden rounded-full border border-border transition-colors group-hover:border-primary/60">
@@ -638,9 +647,9 @@ export default function Dashboard({
                                 aria-hidden="true"
                                 className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/45 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
                             >
-                                <Camera className="size-4" />
+                                <ZoomIn className="size-4" />
                             </span>
-                        </Link>
+                        </button>
                         <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
                                 <span>{todayLabel}</span>
@@ -1771,6 +1780,63 @@ export default function Dashboard({
                     </section>
                 )}
             </div>
+
+            <Dialog open={avatarOpen} onOpenChange={setAvatarOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="text-base">
+                            {auth.user.name}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {auth.user.roles?.length
+                                ? auth.user.roles.map((r) => r.name).join(', ')
+                                : auth.user.email}
+                            {auth.user.roles?.length && auth.user.email
+                                ? ` · ${auth.user.email}`
+                                : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex items-center justify-center rounded-xl border border-border bg-muted/30 p-4">
+                        {auth.user.avatar ? (
+                            <img
+                                src={auth.user.avatar}
+                                alt={`Foto profil ${auth.user.name}`}
+                                className="max-h-[65vh] w-full rounded-lg object-contain"
+                            />
+                        ) : (
+                            <div className="flex flex-col items-center gap-3 py-8 text-center">
+                                <Avatar className="size-28 rounded-full ring-2 ring-border">
+                                    <AvatarFallback className="bg-muted text-3xl font-semibold text-foreground">
+                                        {initialsOf(auth.user.name)}
+                                    </AvatarFallback>
+                                </Avatar>
+                                <p className="text-xs text-muted-foreground">
+                                    Anda belum mengunggah foto profil.
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                    <DialogFooter className="gap-2 sm:justify-between">
+                        <Button variant="outline" size="sm" asChild>
+                            <Link
+                                href={editProfile()}
+                                prefetch
+                                onClick={() => setAvatarOpen(false)}
+                            >
+                                Ubah Foto Profil
+                            </Link>
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setAvatarOpen(false)}
+                        >
+                            Tutup
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
