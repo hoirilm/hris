@@ -129,13 +129,16 @@ class LeaveService
         }
 
         $year = (int) Carbon::parse($data['start_date'])->year;
+        $daysByYear = $this->countWorkingDaysByYear($workingDates);
         if ($leaveType->deducts_annual) {
             $annualType = $this->resolveAnnualType($employee, $leaveType);
-            $balance = $this->ensureBalance($employee, $annualType, $year);
-            if ($balance->remainingDays() < $daysCount) {
-                throw ValidationException::withMessages([
-                    'end_date' => "Saldo cuti tahunan tidak mencukupi (tersisa {$balance->remainingDays()} hari, dibutuhkan {$daysCount} hari).",
-                ]);
+            foreach ($daysByYear as $yr => $yrDays) {
+                $balance = $this->ensureBalance($employee, $annualType, $yr);
+                if ($balance->remainingDays() < $yrDays) {
+                    throw ValidationException::withMessages([
+                        'end_date' => "Saldo cuti tahunan {$yr} tidak mencukupi (tersisa {$balance->remainingDays()} hari, dibutuhkan {$yrDays} hari).",
+                    ]);
+                }
             }
         }
 
@@ -204,6 +207,11 @@ class LeaveService
         return DB::transaction(function () use ($leave, $employee, $actor, $decision, $note, $isDirectManager, $isHrInScope): LeaveRequest {
             /** @var LeaveRequest $locked */
             $locked = LeaveRequest::query()->lockForUpdate()->with('leaveType')->findOrFail($leave->id);
+            if (! in_array($locked->status, ['pending_manager', 'pending_hr'], true)) {
+                throw ValidationException::withMessages([
+                    'decision' => 'Pengajuan ini sudah tidak menunggu persetujuan.',
+                ]);
+            }
             $oldStatus = $locked->status;
 
             if ($decision === 'reject') {
@@ -243,30 +251,40 @@ class LeaveService
             /** @var LeaveType $leaveType */
             $leaveType = $locked->leaveType;
             $daysCount = (float) $locked->days_count;
-            $year = (int) $locked->start_date->year;
+            $schedule = $this->attendanceService->resolveSchedule($employee);
+            $workingDates = $this->workingDatesBetween(
+                (int) $employee->company_id,
+                (int) $employee->branch_id,
+                $locked->start_date->toDateString(),
+                $locked->end_date->toDateString(),
+                $schedule,
+            );
+            $daysByYear = $this->countWorkingDaysByYear($workingDates);
 
             if ($leaveType->deducts_annual) {
                 $annualType = $this->resolveAnnualType($employee, $leaveType);
-                $balance = LeaveBalance::query()
-                    ->where('employee_id', $employee->id)
-                    ->where('leave_type_id', $annualType->id)
-                    ->where('year', $year)
-                    ->lockForUpdate()
-                    ->first();
+                foreach ($daysByYear as $yr => $yrDays) {
+                    $balance = LeaveBalance::query()
+                        ->where('employee_id', $employee->id)
+                        ->where('leave_type_id', $annualType->id)
+                        ->where('year', $yr)
+                        ->lockForUpdate()
+                        ->first();
 
-                if ($balance === null) {
-                    $balance = $this->ensureBalance($employee, $annualType, $year);
-                }
+                    if ($balance === null) {
+                        $balance = $this->ensureBalance($employee, $annualType, $yr);
+                    }
 
-                if ($balance->remainingDays() < $daysCount) {
-                    throw ValidationException::withMessages([
-                        'decision' => "Saldo cuti tahunan karyawan tidak mencukupi (sisa {$balance->remainingDays()} hari).",
+                    if ($balance->remainingDays() < $yrDays) {
+                        throw ValidationException::withMessages([
+                            'decision' => "Saldo cuti tahunan karyawan {$yr} tidak mencukupi (sisa {$balance->remainingDays()} hari, dibutuhkan {$yrDays} hari).",
+                        ]);
+                    }
+
+                    $balance->update([
+                        'used_days' => round((float) $balance->used_days + $yrDays, 2),
                     ]);
                 }
-
-                $balance->update([
-                    'used_days' => round((float) $balance->used_days + $daysCount, 2),
-                ]);
             }
 
             $updates = [
@@ -282,15 +300,6 @@ class LeaveService
             $locked->update($updates);
 
             // Reflect on attendance_records for working dates
-            $schedule = $this->attendanceService->resolveSchedule($employee);
-            $workingDates = $this->workingDatesBetween(
-                (int) $employee->company_id,
-                (int) $employee->branch_id,
-                $locked->start_date->toDateString(),
-                $locked->end_date->toDateString(),
-                $schedule,
-            );
-
             $attStatus = $leaveType->code === 'sick' ? 'sick' : 'leave';
             foreach ($workingDates as $date) {
                 $existing = AttendanceRecord::query()
@@ -377,25 +386,8 @@ class LeaveService
             /** @var LeaveType $leaveType */
             $leaveType = $locked->leaveType;
             $daysCount = (float) $locked->days_count;
-            $year = (int) $locked->start_date->year;
 
-            if ($leaveType->deducts_annual) {
-                $annualType = $this->resolveAnnualType($employee, $leaveType);
-                $balance = LeaveBalance::query()
-                    ->where('employee_id', $employee->id)
-                    ->where('leave_type_id', $annualType->id)
-                    ->where('year', $year)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($balance !== null) {
-                    $balance->update([
-                        'used_days' => max(0, round((float) $balance->used_days - $daysCount, 2)),
-                    ]);
-                }
-            }
-
-            // Clean up untouched auto-generated leave/sick attendance rows
+            // Compute working dates first so balance refunds accurately across calendar years
             $workingDates = $this->workingDatesBetween(
                 (int) $employee->company_id,
                 (int) $employee->branch_id,
@@ -403,6 +395,27 @@ class LeaveService
                 $locked->end_date->toDateString(),
                 $this->attendanceService->resolveSchedule($employee),
             );
+            $daysByYear = $this->countWorkingDaysByYear($workingDates);
+
+            if ($leaveType->deducts_annual) {
+                $annualType = $this->resolveAnnualType($employee, $leaveType);
+                foreach ($daysByYear as $yr => $yrDays) {
+                    $balance = LeaveBalance::query()
+                        ->where('employee_id', $employee->id)
+                        ->where('leave_type_id', $annualType->id)
+                        ->where('year', $yr)
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($balance !== null) {
+                        $balance->update([
+                            'used_days' => max(0, round((float) $balance->used_days - $yrDays, 2)),
+                        ]);
+                    }
+                }
+            }
+
+            // Clean up untouched auto-generated leave/sick attendance rows
 
             foreach ($workingDates as $date) {
                 $existing = AttendanceRecord::query()
@@ -436,6 +449,21 @@ class LeaveService
 
             return $locked->refresh();
         });
+    }
+
+    /**
+     * @param  list<string>  $workingDates
+     * @return array<int, int>
+     */
+    private function countWorkingDaysByYear(array $workingDates): array
+    {
+        $counts = [];
+        foreach ($workingDates as $date) {
+            $yr = (int) substr($date, 0, 4);
+            $counts[$yr] = ($counts[$yr] ?? 0) + 1;
+        }
+
+        return $counts;
     }
 
     private function resolveAnnualType(Employee $employee, LeaveType $fallback): LeaveType

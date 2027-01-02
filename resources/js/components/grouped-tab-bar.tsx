@@ -61,7 +61,7 @@ export function GroupedTabBar({
                                 aria-selected={active}
                                 onClick={() => onSelect(tab.id)}
                                 className={cn(
-                                    '-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors',
+                                    '-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset',
                                     active
                                         ? 'border-primary text-foreground'
                                         : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',

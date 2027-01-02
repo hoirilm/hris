@@ -451,4 +451,125 @@ class AttendanceModuleTest extends TestCase
         $this->assertSame(0.0, (float) $bal->refresh()->used_days);
         $this->assertSame(0, AttendanceRecord::query()->where('employee_id', $empA->id)->where('status', 'leave')->count());
     }
+
+    public function test_cross_year_leave_splits_balance_deduction_and_refund(): void
+    {
+        [$hrUser] = $this->makeEmployeeUser(Role::HR_ADMIN, $this->jkt, 'HR-XY', '9301');
+        [$empUser, $emp] = $this->makeEmployeeUser(Role::EMPLOYEE, $this->jkt, 'EMP-XY', '9302');
+
+        // 2026-12-30 (Wed), 2026-12-31 (Thu) = 2 days in 2026
+        // 2027-01-01 (Fri), 2027-01-04 (Mon) = 2 days in 2027 (assuming no holiday seeded)
+        $this->actingAs($empUser)->post('/kehadiran/cuti', [
+            'leave_type_id' => $this->annualLeave->id,
+            'start_date' => '2026-12-30',
+            'end_date' => '2027-01-04',
+            'reason' => 'Libur akhir tahun',
+        ])->assertRedirect();
+
+        $leave = LeaveRequest::query()->where('employee_id', $emp->id)->firstOrFail();
+
+        $this->actingAs($hrUser)->post("/kehadiran/cuti/{$leave->id}/keputusan", [
+            'decision' => 'approve',
+        ])->assertRedirect();
+
+        $bal2026 = LeaveBalance::query()->where('employee_id', $emp->id)->where('year', 2026)->firstOrFail();
+        $bal2027 = LeaveBalance::query()->where('employee_id', $emp->id)->where('year', 2027)->firstOrFail();
+        $this->assertSame(2.0, (float) $bal2026->used_days);
+        $this->assertSame(2.0, (float) $bal2027->used_days);
+
+        // Single decision notification includes entity_type & entity_id
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $empUser->id,
+            'entity_type' => 'LeaveRequest',
+            'entity_id' => $leave->id,
+        ]);
+
+        // Re-approving an already approved leave is rejected without double-deduction
+        $this->actingAs($hrUser)->post("/kehadiran/cuti/{$leave->id}/keputusan", [
+            'decision' => 'approve',
+        ])->assertSessionHasErrors('decision');
+        $this->assertSame(2.0, (float) $bal2026->refresh()->used_days);
+        $this->assertSame(2.0, (float) $bal2027->refresh()->used_days);
+
+        // Revoking refunds both years cleanly
+        $this->actingAs($hrUser)->post("/kehadiran/cuti/{$leave->id}/revoke", [
+            'reason' => 'Jadwal berubah',
+        ])->assertRedirect();
+        $this->assertSame(0.0, (float) $bal2026->refresh()->used_days);
+        $this->assertSame(0.0, (float) $bal2027->refresh()->used_days);
+    }
+
+    public function test_overnight_clock_out_succeeds_and_lazy_tab_loading_preserves_badges(): void
+    {
+        [$hrUser] = $this->makeEmployeeUser(Role::HR_ADMIN, $this->jkt, 'HR-OV', '9401');
+        [$empUser, $emp] = $this->makeEmployeeUser(Role::EMPLOYEE, $this->jkt, 'EMP-OV', '9402');
+
+        // Clock in at 22:00 WIB on 2026-12-20
+        Carbon::setTestNow(Carbon::create(2026, 12, 20, 22, 0, 0, 'Asia/Jakarta'));
+        $this->actingAs($empUser)->post('/kehadiran/clock-in', [
+            'work_mode' => 'wfo',
+            'lat' => -6.2,
+            'lng' => 106.8,
+        ])->assertRedirect();
+
+        // Clock out next day at 02:00 WIB on 2026-12-21
+        Carbon::setTestNow(Carbon::create(2026, 12, 21, 2, 0, 0, 'Asia/Jakarta'));
+        $this->actingAs($empUser)->post('/kehadiran/clock-out', [
+            'lat' => -6.2,
+            'lng' => 106.8,
+        ])->assertRedirect();
+
+        $rec = AttendanceRecord::query()->where('employee_id', $emp->id)->whereDate('work_date', '2026-12-20')->firstOrFail();
+        $this->assertNotNull($rec->clock_out_at);
+        $this->assertGreaterThan(0, $rec->work_minutes);
+
+        // HR reviews record -> employee receives notification with entity_type AttendanceRecord
+        $this->actingAs($hrUser)->post("/kehadiran/rekap/{$rec->id}/tinjau", [
+            'work_mode' => 'wfo',
+            'status' => 'present',
+            'notes' => 'Shift malam terverifikasi',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $empUser->id,
+            'entity_type' => 'AttendanceRecord',
+            'entity_id' => $rec->id,
+        ]);
+
+        // Seed 1 pending leave so badge count > 0 on inactive tab
+        LeaveRequest::query()->create([
+            'employee_id' => $emp->id,
+            'leave_type_id' => $this->annualLeave->id,
+            'start_date' => '2026-12-28',
+            'end_date' => '2026-12-28',
+            'days_count' => 1,
+            'reason' => 'Cuti test',
+            'status' => 'pending_hr',
+        ]);
+
+        $this->actingAs($hrUser)->get('/kehadiran?tab=absen')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('activeTab', 'absen')
+                ->where('approvalBadgeCount', 1)
+                ->has('pendingLeaves', 0)
+                ->has('recapRecords', 0)
+            );
+
+        $this->actingAs($hrUser)->get('/kehadiran?tab=rekap&date=2026-12-20')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('activeTab', 'rekap')
+                ->where('recapSummary.present', 1)
+            );
+
+        $this->actingAs($hrUser)->get('/kehadiran?tab=persetujuan')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('activeTab', 'persetujuan')
+                ->has('pendingLeaves', 1)
+                ->has('approvedLeaves', 0)
+            );
+
+        Carbon::setTestNow();
+    }
 }

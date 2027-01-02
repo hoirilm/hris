@@ -117,7 +117,7 @@ const faqItems: FaqItem[] = [
         id: 'hadir-cuti',
         category: 'kehadiran',
         question: 'Bagaimana alur pengajuan cuti atau izin?',
-        answer: 'Masuk ke menu Kehadiran → tab Cuti & Izin, pilih jenis cuti, tentukan tanggal mulai/selesai, isi alasan (dan lampirkan surat dokter untuk izin sakit bila perlu), serta pilih rekan delegasi tugas bila tersedia. Pengajuan akan diteruskan berurutan ke Atasan Langsung dan HR.',
+        answer: 'Masuk ke menu Kehadiran → tab Cuti & Izin, pilih jenis cuti, tentukan tanggal mulai/selesai, isi alasan (dan lampirkan surat dokter untuk izin sakit bila perlu), serta pilih rekan delegasi tugas bila tersedia. Pengajuan akan diteruskan berurutan ke Atasan Langsung dan HR. HR/Admin cabang juga dapat membatalkan cuti yang sudah disetujui melalui tab Persetujuan → Cuti Disetujui (saldo otomatis dikembalikan).',
         link: { label: 'Ajukan Cuti & Izin', href: '/kehadiran' },
         keywords: ['izin', 'sakit', 'tahunan', 'delegasi', 'approval', 'kuota'],
     },

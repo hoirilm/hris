@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { GroupedTabBar, type TabGroup } from '@/components/grouped-tab-bar';
 import { ApprovalsPanel } from './approvals-panel';
+import { ApprovedLeavesCard } from './approved-leaves-card';
 import { ClockPanel } from './clock-panel';
 import { FingerprintPanel } from './fingerprint-panel';
 import { LeavePanel } from './leave-panel';
@@ -49,6 +50,8 @@ type Props = {
     delegateOptions: DelegateOption[];
     pendingLeaves: LeaveRequestRow[];
     pendingOvertimes: OvertimeRequestRow[];
+    approvedLeaves?: LeaveRequestRow[];
+    approvalBadgeCount?: number;
     recapFilters: {
         date: string;
         branch_id: string;
@@ -79,6 +82,7 @@ export default function KehadiranIndex(props: Props) {
     const perms = auth?.user?.permissions;
 
     const approvalCount =
+        props.approvalBadgeCount ??
         props.pendingLeaves.length + props.pendingOvertimes.length;
 
     const tabGroups: TabGroup[] = [
@@ -187,10 +191,17 @@ export default function KehadiranIndex(props: Props) {
                 )}
 
                 {props.activeTab === 'persetujuan' && perms?.approve_team && (
-                    <ApprovalsPanel
-                        pendingLeaves={props.pendingLeaves}
-                        pendingOvertimes={props.pendingOvertimes}
-                    />
+                    <div className="flex flex-col gap-5">
+                        <ApprovalsPanel
+                            pendingLeaves={props.pendingLeaves}
+                            pendingOvertimes={props.pendingOvertimes}
+                        />
+                        {perms?.manage_attendance && (
+                            <ApprovedLeavesCard
+                                approvedLeaves={props.approvedLeaves ?? []}
+                            />
+                        )}
+                    </div>
                 )}
 
                 {props.activeTab === 'rekap' && perms?.manage_attendance && (

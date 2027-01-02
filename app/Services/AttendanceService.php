@@ -295,6 +295,20 @@ class AttendanceService
             ->whereDate('work_date', $workDate)
             ->first();
 
+        // Support overnight shift clock-out (clocked in yesterday, still open)
+        if ($record === null || $record->clock_in_at === null) {
+            $yesterday = $now->copy()->subDay()->toDateString();
+            $overnight = AttendanceRecord::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('work_date', $yesterday)
+                ->whereNotNull('clock_in_at')
+                ->whereNull('clock_out_at')
+                ->first();
+            if ($overnight !== null) {
+                $record = $overnight;
+            }
+        }
+
         if ($record === null || $record->clock_in_at === null) {
             throw ValidationException::withMessages([
                 'clock_out' => 'Belum ada data Clock-In hari ini. Silakan Clock-In terlebih dahulu.',
@@ -329,7 +343,7 @@ class AttendanceService
         }
 
         $schedule = $this->resolveSchedule($employee);
-        $metrics = $this->calculateMetrics($workDate, $record->work_mode, $record->clock_in_at, $now, $schedule, $tz);
+        $metrics = $this->calculateMetrics($record->work_date->toDateString(), $record->work_mode, $record->clock_in_at, $now, $schedule, $tz);
 
         $combinedNotes = trim(implode(' ', array_filter([
             $record->notes,
