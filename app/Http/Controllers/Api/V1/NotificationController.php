@@ -23,6 +23,7 @@ class NotificationController extends Controller
             ->where('user_id', $user->id)
             ->when($filter === 'unread', fn ($q) => $q->whereNull('read_at'))
             ->when(in_array($type, self::ALLOWED_TYPES, true), fn ($q) => $q->where('type', $type))
+            ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate(20);
 

@@ -64,7 +64,7 @@ export default function AppTopNavLayout({
     children,
     breadcrumbs = [],
 }: AppLayoutProps) {
-    const { auth, flash, navBadges, notifications } = usePage().props;
+    const { auth, flash, navBadges, bellNotifications } = usePage().props;
     const { isCurrentUrl } = useCurrentUrl();
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
@@ -93,7 +93,7 @@ export default function AppTopNavLayout({
         );
     };
 
-    const unreadNotifs = notifications?.unread_count ?? 0;
+    const unreadNotifs = bellNotifications?.unread_count ?? 0;
 
     const branchScopeLabel =
         auth?.user?.branch_scopes && auth.user.branch_scopes.length > 0
@@ -238,12 +238,12 @@ export default function AppTopNavLayout({
                                     </Badge>
                                 </DropdownMenuLabel>
                                 <DropdownMenuSeparator />
-                                {(notifications?.items ?? []).length === 0 ? (
+                                {(bellNotifications?.items ?? []).length === 0 ? (
                                     <div className="px-2 py-3 text-center text-xs text-muted-foreground">
                                         Belum ada notifikasi.
                                     </div>
                                 ) : (
-                                    (notifications?.items ?? [])
+                                    (bellNotifications?.items ?? [])
                                         .slice(0, 5)
                                         .map((n) => (
                                             <DropdownMenuItem

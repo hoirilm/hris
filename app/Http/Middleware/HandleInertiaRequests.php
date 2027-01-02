@@ -68,10 +68,11 @@ class HandleInertiaRequests extends Middleware
                 'reimbursement' => 0,
                 'payroll' => 0,
             ],
-            'notifications' => fn () => $user ? [
+            'bellNotifications' => fn () => $user ? [
                 'unread_count' => UserNotification::query()->where('user_id', $user->id)->whereNull('read_at')->count(),
                 'items' => UserNotification::query()
                     ->where('user_id', $user->id)
+                    ->orderByDesc('created_at')
                     ->orderByDesc('id')
                     ->limit(5)
                     ->get(['public_id', 'type', 'title', 'body', 'link_url', 'read_at', 'created_at'])

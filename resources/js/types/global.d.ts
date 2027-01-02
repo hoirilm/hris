@@ -32,7 +32,7 @@ declare module '@inertiajs/core' {
             auth: Auth;
             flash: FlashMessages;
             navBadges?: NavBadges;
-            notifications?: {
+            bellNotifications?: {
                 unread_count: number;
                 items: SharedNotification[];
             };
