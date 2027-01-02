@@ -8,6 +8,7 @@ use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
 use App\Models\Reimbursement;
 use App\Models\User;
+use App\Services\AppNotifier;
 use App\Services\AttendanceService;
 use App\Services\LeaveService;
 use App\Services\OvertimeService;
@@ -241,6 +242,25 @@ class ApprovalController extends Controller
 
         $updated = $this->leaveService->decide($leaveRequest, $request->user(), $data['decision'], $data['decision_note'] ?? null);
 
+        $emp = $updated->employee()->first(['id', 'user_id']);
+        if ($emp !== null) {
+            $label = match ($updated->status) {
+                'pending_hr' => 'disetujui tahap 1 & diteruskan ke HR',
+                'approved' => 'disetujui',
+                'rejected' => 'ditolak',
+                default => 'diperbarui',
+            };
+            AppNotifier::notifyEmployee(
+                $emp,
+                'approval',
+                'Status Cuti/Izin Diperbarui',
+                "Pengajuan cuti/izin Anda {$label}.",
+                '/kehadiran?tab=cuti',
+                'LeaveRequest',
+                (int) $updated->id,
+            );
+        }
+
         return response()->json([
             'message' => 'Keputusan cuti/izin berhasil disimpan.',
             'status' => $updated->status,
@@ -262,6 +282,25 @@ class ApprovalController extends Controller
             $data['decision_note'] ?? null,
             isset($data['approved_minutes']) ? (int) $data['approved_minutes'] : null,
         );
+
+        $emp = $updated->employee()->first(['id', 'user_id']);
+        if ($emp !== null) {
+            $label = match ($updated->status) {
+                'pending_hr' => 'disetujui tahap 1 & diteruskan ke HR',
+                'approved' => 'disetujui',
+                'rejected' => 'ditolak',
+                default => 'diperbarui',
+            };
+            AppNotifier::notifyEmployee(
+                $emp,
+                'approval',
+                'Status Lembur Diperbarui',
+                "Pengajuan lembur Anda {$label}.",
+                '/kehadiran?tab=lembur',
+                'OvertimeRequest',
+                (int) $updated->id,
+            );
+        }
 
         return response()->json([
             'message' => 'Keputusan lembur berhasil disimpan.',
@@ -286,6 +325,25 @@ class ApprovalController extends Controller
             $data['payout_method'] ?? null,
             isset($data['approved_amount']) ? (int) $data['approved_amount'] : null,
         );
+
+        $emp = $updated->employee()->first(['id', 'user_id']);
+        if ($emp !== null) {
+            $label = match ($updated->status) {
+                'pending_finance' => 'disetujui tahap 1 & diteruskan ke Finance',
+                'approved' => 'disetujui & siap dicairkan',
+                'rejected' => 'ditolak',
+                default => 'diperbarui',
+            };
+            AppNotifier::notifyEmployee(
+                $emp,
+                'approval',
+                'Status Reimbursement Diperbarui',
+                "Klaim {$updated->merchant} {$label}.",
+                '/reimbursement',
+                'Reimbursement',
+                (int) $updated->id,
+            );
+        }
 
         return response()->json([
             'message' => 'Keputusan reimbursement berhasil disimpan.',

@@ -385,7 +385,7 @@ class ReimbursementController extends Controller
                         'rejected' => 'ditolak',
                         default => 'diperbarui',
                     };
-                    AppNotifier::notifyEmployee($emp, 'approval', 'Status Reimbursement Diperbarui', "Klaim {$updated->title} {$label}.", '/reimbursement', 'Reimbursement', (int) $updated->id);
+                    AppNotifier::notifyEmployee($emp, 'approval', 'Status Reimbursement Diperbarui', "Klaim {$updated->merchant} {$label}.", '/reimbursement', 'Reimbursement', (int) $updated->id);
                 }
                 $succeeded++;
             } catch (\Throwable) {
@@ -432,7 +432,7 @@ class ReimbursementController extends Controller
 
         $paidEmp = $reimbursement->employee()->first(['id', 'user_id']);
         if ($paidEmp !== null) {
-            AppNotifier::notifyEmployee($paidEmp, 'approval', 'Reimbursement Telah Dicairkan', $reimbursement->title.' telah ditandai dibayar.', '/reimbursement');
+            AppNotifier::notifyEmployee($paidEmp, 'approval', 'Reimbursement Telah Dicairkan', $reimbursement->merchant.' telah ditandai dibayar.', '/reimbursement');
         }
 
         return back()->with('success', 'Klaim ditandai sudah dibayar.');
@@ -471,7 +471,7 @@ class ReimbursementController extends Controller
                 );
                 $emp = $claim->employee()->first(['id', 'user_id']);
                 if ($emp !== null) {
-                    AppNotifier::notifyEmployee($emp, 'approval', 'Reimbursement Telah Dicairkan', $claim->title.' telah ditandai dibayar.', '/reimbursement', 'Reimbursement', (int) $claim->id);
+                    AppNotifier::notifyEmployee($emp, 'approval', 'Reimbursement Telah Dicairkan', $claim->merchant.' telah ditandai dibayar.', '/reimbursement', 'Reimbursement', (int) $claim->id);
                 }
                 $paid++;
             } catch (ValidationException) {

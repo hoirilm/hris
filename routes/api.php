@@ -79,7 +79,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::prefix('notifications')->name('notifications.')->group(function () {
             Route::get('/', [NotificationController::class, 'index'])->name('index');
             Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
+            Route::delete('/clear-read', [NotificationController::class, 'clearRead'])->name('clear-read');
             Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+            Route::post('/{notification}/unread', [NotificationController::class, 'markUnread'])->name('unread');
         });
     });
 });

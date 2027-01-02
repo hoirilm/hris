@@ -13,7 +13,7 @@ class SendHrisRemindersCommand extends Command
 {
     protected $signature = 'hris:send-reminders';
 
-    protected $description = 'Kirim notifikasi pengingat kontrak/probation ≤ 30 hari dan tugas jatuh tempo ≤ 3 hari';
+    protected $description = 'Kirim notifikasi pengingat kontrak/probation ≤ 30 hari, tugas jatuh tempo ≤ 3 hari, dan bersihkan notifikasi terbaca > 90 hari';
 
     public function handle(): int
     {
@@ -96,7 +96,13 @@ class SendHrisRemindersCommand extends Command
             }
         }
 
-        $this->info("Pengingat terkirim: {$sent}");
+        // 3. Auto-prune notifikasi yang sudah dibaca > 90 hari
+        $pruned = UserNotification::query()
+            ->whereNotNull('read_at')
+            ->where('read_at', '<', now()->subDays(90))
+            ->delete();
+
+        $this->info("Pengingat terkirim: {$sent}; notifikasi lama dibersihkan: {$pruned}");
 
         return self::SUCCESS;
     }

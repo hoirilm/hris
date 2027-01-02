@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
+use App\Models\Announcement;
 use App\Models\UserNotification;
 use App\Services\AppNotifier;
 use Illuminate\Http\RedirectResponse;
@@ -56,8 +57,12 @@ class NotificationController extends Controller
             $notification->update(['read_at' => now()]);
         }
 
-        // Two-way sync with announcement_reads when notification links to an announcement
-        if ($notification->entity_type === 'Announcement' && $notification->entity_id !== null) {
+        // Two-way sync with announcement_reads when notification links to an existing announcement
+        if (
+            $notification->entity_type === 'Announcement'
+            && $notification->entity_id !== null
+            && Announcement::query()->whereKey((int) $notification->entity_id)->exists()
+        ) {
             DB::table('announcement_reads')->upsert(
                 [[
                     'announcement_id' => (int) $notification->entity_id,
@@ -87,6 +92,13 @@ class NotificationController extends Controller
 
         $notification->update(['read_at' => null]);
 
+        if ($notification->entity_type === 'Announcement' && $notification->entity_id !== null) {
+            DB::table('announcement_reads')
+                ->where('announcement_id', (int) $notification->entity_id)
+                ->where('user_id', (int) $request->user()->id)
+                ->delete();
+        }
+
         return back();
     }
 
@@ -109,13 +121,16 @@ class NotificationController extends Controller
             ->update(['read_at' => now()]);
 
         if ($announcementIds !== []) {
-            $now = now();
-            $rows = array_map(fn ($aid) => [
-                'announcement_id' => (int) $aid,
-                'user_id' => $userId,
-                'read_at' => $now,
-            ], $announcementIds);
-            DB::table('announcement_reads')->upsert($rows, ['announcement_id', 'user_id'], ['read_at']);
+            $existingIds = Announcement::query()->whereIn('id', $announcementIds)->pluck('id')->all();
+            if ($existingIds !== []) {
+                $now = now();
+                $rows = array_map(fn ($aid) => [
+                    'announcement_id' => (int) $aid,
+                    'user_id' => $userId,
+                    'read_at' => $now,
+                ], $existingIds);
+                DB::table('announcement_reads')->upsert($rows, ['announcement_id', 'user_id'], ['read_at']);
+            }
         }
 
         return back()->with('success', 'Semua notifikasi ditandai telah dibaca.');

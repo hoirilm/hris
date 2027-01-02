@@ -82,6 +82,18 @@ export default function AppTopNavLayout({
         }
     }, [flash?.success, flash?.warning, flash?.error]);
 
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                router.reload({
+                    only: ['bellNotifications', 'navBadges'],
+                });
+            }
+        }, 60_000);
+
+        return () => window.clearInterval(timer);
+    }, []);
+
     const isActivePrefix = (href: string) => {
         if (href === '/beranda') {
             return isCurrentUrl('/beranda');

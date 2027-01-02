@@ -7,6 +7,15 @@ use App\Models\Branch;
 use App\Models\Company;
 use App\Models\CompanyTask;
 use App\Models\Employee;
+use App\Models\EmployeeLoan;
+use App\Models\EmployeeReprimand;
+use App\Models\LeaveRequest;
+use App\Models\LeaveType;
+use App\Models\OvertimeRequest;
+use App\Models\PayrollItem;
+use App\Models\PayrollRun;
+use App\Models\Reimbursement;
+use App\Models\ReimbursementCategory;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserNotification;
@@ -99,11 +108,15 @@ class NotificationSystemTest extends TestCase
         $this->assertNotNull($notif->fresh()->read_at);
         $this->assertTrue(DB::table('announcement_reads')->where('announcement_id', $ann->id)->where('user_id', $env['jktUser']->id)->exists());
 
-        // Mark unread & then mark announcement read -> syncs notification back to read
+        // Mark unread removes announcement_reads row symmetrically
         $this->actingAs($env['jktUser'])->post("/notifikasi/{$notif->public_id}/belum-baca")->assertRedirect();
         $this->assertNull($notif->fresh()->read_at);
+        $this->assertFalse(DB::table('announcement_reads')->where('announcement_id', $ann->id)->where('user_id', $env['jktUser']->id)->exists());
+
+        // Mark announcement read -> syncs notification back to read
         $this->actingAs($env['jktUser'])->post("/perusahaan/pengumuman/{$ann->public_id}/baca")->assertRedirect();
         $this->assertNotNull($notif->fresh()->read_at);
+        $this->assertTrue(DB::table('announcement_reads')->where('announcement_id', $ann->id)->where('user_id', $env['jktUser']->id)->exists());
 
         // Clear read deletes only read notifications for this user
         $this->actingAs($env['jktUser'])->delete('/notifikasi/bersihkan')->assertRedirect();
@@ -152,5 +165,341 @@ class NotificationSystemTest extends TestCase
         $this->postJson('/api/v1/notifications/read-all')
             ->assertOk()
             ->assertJsonPath('updated', 1);
+
+        // API v1 markUnread & clearRead parity + two-way announcement_reads sync
+        $ann = Announcement::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'company_id' => $env['company']->id,
+            'title' => 'Pengumuman API',
+            'body' => 'Isi pengumuman.',
+            'category' => 'info',
+            'target_scope' => 'all',
+            'published_at' => now(),
+            'created_by' => $env['admin']->id,
+        ]);
+        $annNotif = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'announcement',
+            'entity_type' => 'Announcement',
+            'entity_id' => $ann->id,
+            'title' => 'Pengumuman API',
+            'link_url' => '/perusahaan?tab=pengumuman',
+        ]);
+
+        $this->postJson("/api/v1/notifications/{$annNotif->public_id}/read")->assertOk();
+        $this->assertTrue(DB::table('announcement_reads')->where('announcement_id', $ann->id)->where('user_id', $env['jktUser']->id)->exists());
+
+        $this->postJson("/api/v1/notifications/{$annNotif->public_id}/unread")->assertOk();
+        $this->assertNull($annNotif->fresh()->read_at);
+        $this->assertFalse(DB::table('announcement_reads')->where('announcement_id', $ann->id)->where('user_id', $env['jktUser']->id)->exists());
+
+        // Clear read removes only read notifications
+        $this->deleteJson('/api/v1/notifications/clear-read')
+            ->assertOk()
+            ->assertJsonPath('deleted', 2);
+        $this->assertSame(1, UserNotification::query()->where('user_id', $env['jktUser']->id)->count());
+    }
+
+    public function test_orphan_announcement_notifications_do_not_cause_fk_error(): void
+    {
+        $env = $this->makeEnv();
+
+        $orphan1 = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'announcement',
+            'entity_type' => 'Announcement',
+            'entity_id' => 999999,
+            'title' => 'Orphan Web',
+            'link_url' => '/perusahaan?tab=pengumuman',
+        ]);
+        $orphan2 = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'announcement',
+            'entity_type' => 'Announcement',
+            'entity_id' => 999998,
+            'title' => 'Orphan API',
+            'link_url' => '/perusahaan?tab=pengumuman',
+        ]);
+
+        $this->actingAs($env['jktUser'])->post("/notifikasi/{$orphan1->public_id}/baca", ['stay' => true])->assertRedirect();
+        $this->assertNotNull($orphan1->fresh()->read_at);
+
+        $this->actingAs($env['jktUser'])->post('/notifikasi/baca-semua')->assertRedirect();
+        $this->assertNotNull($orphan2->fresh()->read_at);
+
+        // API orphan safety
+        $orphan3 = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'announcement',
+            'entity_type' => 'Announcement',
+            'entity_id' => 999997,
+            'title' => 'Orphan API 2',
+            'link_url' => '/perusahaan?tab=pengumuman',
+        ]);
+        Sanctum::actingAs($env['jktUser']);
+        $this->postJson("/api/v1/notifications/{$orphan3->public_id}/read")->assertOk();
+        $this->postJson('/api/v1/notifications/read-all')->assertOk();
+        $this->assertSame(0, DB::table('announcement_reads')->whereIn('announcement_id', [999999, 999998, 999997])->count());
+    }
+
+    public function test_company_cleanup_and_reprimand_revoke_notifications(): void
+    {
+        $env = $this->makeEnv();
+
+        $ann = Announcement::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'company_id' => $env['company']->id,
+            'title' => 'Hapus Saya',
+            'body' => 'Body',
+            'category' => 'info',
+            'target_scope' => 'all',
+            'published_at' => now(),
+            'created_by' => $env['admin']->id,
+        ]);
+        AppNotifier::notifyUser($env['jktUser']->id, 'announcement', 'Hapus Saya', null, '/perusahaan?tab=pengumuman', 'Announcement', $ann->id);
+
+        $this->actingAs($env['admin'])->delete("/perusahaan/pengumuman/{$ann->public_id}")->assertRedirect();
+        $this->assertSame(0, UserNotification::query()->where('entity_type', 'Announcement')->where('entity_id', $ann->id)->count());
+
+        $task = CompanyTask::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'company_id' => $env['company']->id,
+            'title' => 'Tugas Hapus',
+            'assigned_to_employee_id' => $env['jktEmp']->id,
+            'created_by' => $env['admin']->id,
+            'priority' => 'medium',
+            'status' => 'todo',
+        ]);
+        AppNotifier::notifyUser($env['jktUser']->id, 'task', 'Tugas Hapus', null, '/perusahaan?tab=tugas', 'CompanyTask', $task->id);
+        AppNotifier::notifyUser($env['jktUser']->id, 'task', 'Reminder Hapus', null, '/perusahaan?tab=tugas', 'CompanyTaskReminder', $task->id);
+
+        $this->actingAs($env['admin'])->delete("/perusahaan/tugas/{$task->public_id}")->assertRedirect();
+        $this->assertSame(0, UserNotification::query()->whereIn('entity_type', ['CompanyTask', 'CompanyTaskReminder'])->where('entity_id', $task->id)->count());
+
+        $sp = EmployeeReprimand::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'employee_id' => $env['jktEmp']->id,
+            'type' => 'sp1',
+            'category' => 'Keterlambatan',
+            'description' => 'Terlambat 3x.',
+            'issued_date' => now()->toDateString(),
+            'status' => 'active',
+            'issued_by' => $env['admin']->id,
+        ]);
+
+        $this->actingAs($env['admin'])->post("/perusahaan/sp/{$sp->public_id}/cabut")->assertRedirect();
+        $this->assertSame(1, UserNotification::query()
+            ->where('user_id', $env['jktUser']->id)
+            ->where('entity_type', 'EmployeeReprimand')
+            ->where('entity_id', $sp->id)
+            ->count());
+    }
+
+    public function test_api_v1_approvals_send_notifications_to_employees(): void
+    {
+        $env = $this->makeEnv();
+
+        $leaveType = LeaveType::query()->firstOrCreate(
+            ['code' => 'ANNUAL_NOTIF'],
+            ['company_id' => $env['company']->id, 'name' => 'Cuti Tahunan', 'default_quota' => 12, 'is_paid' => true, 'requires_attachment' => false, 'is_active' => true],
+        );
+        $leave = LeaveRequest::query()->create([
+            'employee_id' => $env['jktEmp']->id,
+            'leave_type_id' => $leaveType->id,
+            'start_date' => now()->addDays(5)->toDateString(),
+            'end_date' => now()->addDays(5)->toDateString(),
+            'days_count' => 1,
+            'reason' => 'Keperluan keluarga',
+            'status' => 'pending_hr',
+        ]);
+
+        $overtime = OvertimeRequest::query()->create([
+            'employee_id' => $env['jktEmp']->id,
+            'work_date' => now()->toDateString(),
+            'start_time' => '18:00:00',
+            'end_time' => '20:00:00',
+            'duration_minutes' => 120,
+            'reason' => 'Rilis fitur',
+            'status' => 'pending_hr',
+        ]);
+
+        $cat = ReimbursementCategory::query()->firstOrCreate(
+            ['code' => 'OPS_NOTIF'],
+            ['company_id' => $env['company']->id, 'name' => 'Operasional', 'requires_receipt' => false, 'is_taxable' => false, 'is_active' => true],
+        );
+        $claim = Reimbursement::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'employee_id' => $env['jktEmp']->id,
+            'category_id' => $cat->id,
+            'transaction_date' => now()->toDateString(),
+            'merchant' => 'Toko Alat Tulis',
+            'amount' => 75000,
+            'description' => 'Beli ATK',
+            'status' => 'pending_finance',
+            'payout_method' => 'separate',
+        ]);
+
+        Sanctum::actingAs($env['admin']);
+        $this->postJson("/api/v1/approvals/leaves/{$leave->id}", ['decision' => 'approve'])->assertOk();
+        $this->postJson("/api/v1/approvals/overtimes/{$overtime->id}", ['decision' => 'approve'])->assertOk();
+        $this->postJson("/api/v1/approvals/reimbursements/{$claim->public_id}", ['decision' => 'approve'])->assertOk();
+
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['jktUser']->id,
+            'entity_type' => 'LeaveRequest',
+            'entity_id' => $leave->id,
+        ]);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['jktUser']->id,
+            'entity_type' => 'OvertimeRequest',
+            'entity_id' => $overtime->id,
+        ]);
+        $claimNotif = UserNotification::query()
+            ->where('user_id', $env['jktUser']->id)
+            ->where('entity_type', 'Reimbursement')
+            ->where('entity_id', $claim->id)
+            ->firstOrFail();
+        $this->assertStringContainsString('Toko Alat Tulis', (string) $claimNotif->body);
+    }
+
+    public function test_payroll_review_pay_and_loan_decisions_send_notifications(): void
+    {
+        $env = $this->makeEnv();
+
+        $financeRole = Role::query()->firstOrCreate(['slug' => 'payroll_finance'], ['name' => 'Payroll Finance']);
+        $financeUser = User::factory()->create(['email' => 'fin@notif.test', 'email_verified_at' => now(), 'is_active' => true]);
+        $financeUser->roles()->sync([$financeRole->id]);
+
+        $run = PayrollRun::query()->create([
+            'company_id' => $env['company']->id,
+            'period_key' => '2027-01',
+            'run_type' => 'regular',
+            'label' => 'Payroll Jan 2027',
+            'pay_date' => '2027-01-25',
+            'status' => 'draft',
+            'created_by' => $financeUser->id,
+        ]);
+        $item = PayrollItem::query()->create([
+            'payroll_run_id' => $run->id,
+            'employee_id' => $env['jktEmp']->id,
+            'branch_id' => $env['jkt']->id,
+            'ptkp_snapshot' => 'TK/0',
+            'ter_category' => 'A',
+            'ter_rate' => 0,
+            'present_days' => 20,
+            'late_days' => 0,
+            'late_minutes' => 0,
+            'absent_days' => 0,
+            'total_earnings' => 5000000,
+            'gross_taxable' => 5000000,
+            'total_deductions' => 0,
+            'take_home_pay' => 5000000,
+            'total_company_cost' => 5000000,
+        ]);
+
+        // Finance submits -> admin notified
+        $this->actingAs($financeUser)->post("/payroll/run/{$run->public_id}/ajukan-review")->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['admin']->id,
+            'entity_type' => 'PayrollRun',
+            'entity_id' => $run->id,
+            'title' => 'Payroll Menunggu Persetujuan',
+        ]);
+
+        // Admin rejects review -> finance notified
+        $this->actingAs($env['admin'])->post("/payroll/run/{$run->public_id}/tolak-review", ['reason' => 'Perlu cek ulang lembur'])->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $financeUser->id,
+            'entity_type' => 'PayrollRun',
+            'entity_id' => $run->id,
+            'title' => 'Payroll Dikembalikan ke Draft',
+        ]);
+
+        // Mark paid directly after setting finalized status -> employee notified with slip link
+        $run->update(['status' => 'finalized']);
+        $this->actingAs($financeUser)->post("/payroll/run/{$run->public_id}/bayar", ['send_emails' => false])->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['jktUser']->id,
+            'entity_type' => 'PayrollItem',
+            'entity_id' => $item->id,
+            'title' => 'Slip Gaji Tersedia',
+        ]);
+
+        // Loan approve & reject
+        $loanApprove = EmployeeLoan::query()->create([
+            'employee_id' => $env['jktEmp']->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 1000000,
+            'tenor_months' => 2,
+            'installment_amount' => 500000,
+            'remaining_amount' => 1000000,
+            'start_period' => '2027-02',
+            'reason' => 'Darurat',
+            'status' => 'pending',
+        ]);
+        $this->actingAs($financeUser)->post("/payroll/kasbon/{$loanApprove->id}/setujui")->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['jktUser']->id,
+            'entity_type' => 'EmployeeLoan',
+            'entity_id' => $loanApprove->id,
+            'title' => 'Pengajuan Kasbon Disetujui',
+        ]);
+
+        $loanReject = EmployeeLoan::query()->create([
+            'employee_id' => $env['jktEmp']->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 2000000,
+            'tenor_months' => 2,
+            'installment_amount' => 1000000,
+            'remaining_amount' => 2000000,
+            'start_period' => '2027-02',
+            'reason' => 'Pribadi',
+            'status' => 'pending',
+        ]);
+        $this->actingAs($financeUser)->post("/payroll/kasbon/{$loanReject->id}/tolak")->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['jktUser']->id,
+            'entity_type' => 'EmployeeLoan',
+            'entity_id' => $loanReject->id,
+            'title' => 'Pengajuan Kasbon Ditolak',
+        ]);
+    }
+
+    public function test_reminder_command_prunes_read_notifications_older_than_90_days(): void
+    {
+        $env = $this->makeEnv();
+
+        $oldRead = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'system',
+            'title' => 'Lama Dibaca',
+            'read_at' => now()->subDays(95),
+        ]);
+        $recentRead = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'system',
+            'title' => 'Baru Dibaca',
+            'read_at' => now()->subDays(30),
+        ]);
+        $oldUnread = UserNotification::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'user_id' => $env['jktUser']->id,
+            'type' => 'system',
+            'title' => 'Lama Belum Dibaca',
+            'read_at' => null,
+        ]);
+        DB::table('user_notifications')->where('id', $oldUnread->id)->update(['created_at' => now()->subDays(120)]);
+
+        Artisan::call('hris:send-reminders');
+
+        $this->assertDatabaseMissing('user_notifications', ['id' => $oldRead->id]);
+        $this->assertDatabaseHas('user_notifications', ['id' => $recentRead->id]);
+        $this->assertDatabaseHas('user_notifications', ['id' => $oldUnread->id]);
     }
 }

@@ -549,6 +549,10 @@ class CompanyController extends Controller
         abort_unless($user->canManageSettings(), 403);
 
         AuditLogger::record('announcement.deleted', $announcement, ['title' => $announcement->title], null, null, $user, $request);
+        DB::table('user_notifications')
+            ->where('entity_type', 'Announcement')
+            ->where('entity_id', (int) $announcement->id)
+            ->delete();
         $announcement->delete();
 
         return back()->with('success', 'Pengumuman berhasil dihapus.');
@@ -792,6 +796,14 @@ class CompanyController extends Controller
         abort_unless($user->canManageSettings() || (int) $task->created_by === (int) $user->id, 403);
 
         AuditLogger::record('task.deleted', $task, ['title' => $task->title], null, null, $user, $request);
+        DB::table('user_notifications')
+            ->where('entity_type', 'CompanyTask')
+            ->where('entity_id', (int) $task->id)
+            ->delete();
+        DB::table('user_notifications')
+            ->where('entity_type', 'CompanyTaskReminder')
+            ->where('entity_id', (int) $task->id)
+            ->delete();
         $task->delete();
 
         return back()->with('success', 'Tugas berhasil dihapus.');
@@ -1081,6 +1093,19 @@ class CompanyController extends Controller
 
         $reprimand->update(['status' => 'revoked']);
         AuditLogger::record('reprimand.revoked', $reprimand, ['status' => 'active'], ['status' => 'revoked'], null, $user, $request);
+
+        $emp = $reprimand->employee()->first(['id', 'user_id']);
+        if ($emp !== null) {
+            AppNotifier::notifyEmployee(
+                $emp,
+                'reprimand',
+                'Pencabutan Surat Peringatan: '.strtoupper($reprimand->type),
+                "Status catatan kedisiplinan ({$reprimand->category}) telah dicabut.",
+                '/perusahaan?tab=sp',
+                'EmployeeReprimand',
+                (int) $reprimand->id,
+            );
+        }
 
         return back()->with('success', 'Status surat peringatan diubah menjadi dicabut.');
     }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Announcement;
 use App\Models\UserNotification;
 use App\Services\AppNotifier;
 use Illuminate\Http\JsonResponse;
@@ -54,7 +55,11 @@ class NotificationController extends Controller
             $notification->update(['read_at' => now()]);
         }
 
-        if ($notification->entity_type === 'Announcement' && $notification->entity_id !== null) {
+        if (
+            $notification->entity_type === 'Announcement'
+            && $notification->entity_id !== null
+            && Announcement::query()->whereKey((int) $notification->entity_id)->exists()
+        ) {
             DB::table('announcement_reads')->upsert(
                 [[
                     'announcement_id' => (int) $notification->entity_id,
@@ -67,6 +72,22 @@ class NotificationController extends Controller
         }
 
         return response()->json(['message' => 'Notifikasi ditandai dibaca.']);
+    }
+
+    public function markUnread(Request $request, UserNotification $notification): JsonResponse
+    {
+        abort_unless((int) $notification->user_id === (int) $request->user()->id, 403);
+
+        $notification->update(['read_at' => null]);
+
+        if ($notification->entity_type === 'Announcement' && $notification->entity_id !== null) {
+            DB::table('announcement_reads')
+                ->where('announcement_id', (int) $notification->entity_id)
+                ->where('user_id', (int) $request->user()->id)
+                ->delete();
+        }
+
+        return response()->json(['message' => 'Notifikasi ditandai belum dibaca.']);
     }
 
     public function markAllRead(Request $request): JsonResponse
@@ -88,17 +109,33 @@ class NotificationController extends Controller
             ->update(['read_at' => now()]);
 
         if ($announcementIds !== []) {
-            $now = now();
-            DB::table('announcement_reads')->upsert(
-                array_map(fn ($aid) => ['announcement_id' => (int) $aid, 'user_id' => $userId, 'read_at' => $now], $announcementIds),
-                ['announcement_id', 'user_id'],
-                ['read_at'],
-            );
+            $existingIds = Announcement::query()->whereIn('id', $announcementIds)->pluck('id')->all();
+            if ($existingIds !== []) {
+                $now = now();
+                DB::table('announcement_reads')->upsert(
+                    array_map(fn ($aid) => ['announcement_id' => (int) $aid, 'user_id' => $userId, 'read_at' => $now], $existingIds),
+                    ['announcement_id', 'user_id'],
+                    ['read_at'],
+                );
+            }
         }
 
         return response()->json([
             'message' => 'Semua notifikasi ditandai dibaca.',
             'updated' => $updated,
+        ]);
+    }
+
+    public function clearRead(Request $request): JsonResponse
+    {
+        $deleted = UserNotification::query()
+            ->where('user_id', $request->user()->id)
+            ->whereNotNull('read_at')
+            ->delete();
+
+        return response()->json([
+            'message' => $deleted > 0 ? "{$deleted} notifikasi yang sudah dibaca dibersihkan." : 'Tidak ada notifikasi yang sudah dibaca.',
+            'deleted' => $deleted,
         ]);
     }
 }

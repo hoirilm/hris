@@ -18,6 +18,7 @@ import {
     Wallet,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import {
     Sheet,
     SheetContent,
@@ -58,7 +59,8 @@ const items: Array<{
 
 export function MobileBottomNav() {
     const { isCurrentUrl } = useCurrentUrl();
-    const { auth, navBadges } = usePage().props;
+    const { auth, navBadges, bellNotifications } = usePage().props;
+    const unreadNotifs = bellNotifications?.unread_count ?? 0;
     const [sheetOpen, setSheetOpen] = useState(false);
     const cleanup = useMobileNavigation();
     const { resolvedAppearance, updateAppearance } = useAppearance();
@@ -241,7 +243,20 @@ export function MobileBottomNav() {
                                                 <Icon className="size-4.5 text-muted-foreground" />
                                                 {item.title}
                                             </span>
-                                            <ChevronRight className="size-4 text-muted-foreground" />
+                                            <span className="flex items-center gap-2">
+                                                {item.href === '/notifikasi' &&
+                                                    unreadNotifs > 0 && (
+                                                        <Badge
+                                                            variant="default"
+                                                            className="h-5 min-w-5 justify-center px-1.5 py-0 text-[10px] leading-none tabular-nums"
+                                                        >
+                                                            {unreadNotifs > 99
+                                                                ? '99+'
+                                                                : unreadNotifs}
+                                                        </Badge>
+                                                    )}
+                                                <ChevronRight className="size-4 text-muted-foreground" />
+                                            </span>
                                         </Link>
                                     );
                                 })}

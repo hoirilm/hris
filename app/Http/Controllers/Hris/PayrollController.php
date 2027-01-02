@@ -14,6 +14,7 @@ use App\Models\PayrollRun;
 use App\Models\PayrollSetting;
 use App\Models\StatutoryRate;
 use App\Models\User;
+use App\Services\AppNotifier;
 use App\Services\AuditLogger;
 use App\Services\LoanService;
 use App\Services\PayrollCalculatorService;
@@ -450,6 +451,25 @@ class PayrollController extends Controller
     {
         $this->calculator->submitForReview($payrollRun, $request->user());
 
+        $approverIds = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', (int) $request->user()->id)
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['super_admin', 'hr_admin']))
+            ->pluck('id')
+            ->all();
+
+        foreach ($approverIds as $uid) {
+            AppNotifier::notifyUser(
+                (int) $uid,
+                'approval',
+                'Payroll Menunggu Persetujuan',
+                "Payroll \"{$payrollRun->label}\" diajukan oleh {$request->user()->name} untuk direview.",
+                "/payroll?tab=proses&run={$payrollRun->public_id}",
+                'PayrollRun',
+                (int) $payrollRun->id,
+            );
+        }
+
         return back()->with('success', 'Payroll diajukan untuk persetujuan Direktur / HR Head.');
     }
 
@@ -460,6 +480,31 @@ class PayrollController extends Controller
         ]);
 
         $this->calculator->rejectReview($payrollRun, $request->user(), $data['reason']);
+
+        $targetIds = collect([$payrollRun->submitted_by, $payrollRun->created_by])
+            ->merge(
+                User::query()
+                    ->where('is_active', true)
+                    ->whereHas('roles', fn ($q) => $q->where('slug', 'payroll_finance'))
+                    ->pluck('id')
+            )
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->reject(fn (int $id) => $id === (int) $request->user()->id)
+            ->values();
+
+        foreach ($targetIds as $uid) {
+            AppNotifier::notifyUser(
+                $uid,
+                'approval',
+                'Payroll Dikembalikan ke Draft',
+                "Payroll \"{$payrollRun->label}\" dikembalikan: {$data['reason']}",
+                "/payroll?tab=proses&run={$payrollRun->public_id}",
+                'PayrollRun',
+                (int) $payrollRun->id,
+            );
+        }
 
         return back()->with('success', 'Payroll dikembalikan ke draft untuk diperbaiki.');
     }
@@ -546,6 +591,21 @@ class PayrollController extends Controller
             $data['payment_notes'] ?? null,
             (bool) ($data['send_emails'] ?? false),
         );
+
+        $items = $payrollRun->items()->with('employee:id,user_id')->get();
+        foreach ($items as $item) {
+            if ($item->employee !== null) {
+                AppNotifier::notifyEmployee(
+                    $item->employee,
+                    'system',
+                    'Slip Gaji Tersedia',
+                    "Payroll \"{$payrollRun->label}\" telah dibayarkan. Slip gaji Anda siap dilihat.",
+                    "/payroll/slip/{$item->public_id}",
+                    'PayrollItem',
+                    (int) $item->id,
+                );
+            }
+        }
 
         return back()->with('success', $request->boolean('send_emails')
             ? 'Payroll ditandai sudah dibayar & email notifikasi slip gaji dikirim.'
@@ -685,12 +745,38 @@ class PayrollController extends Controller
     {
         $this->loanService->approve($loan, $request->user());
 
+        $emp = $loan->employee()->first(['id', 'user_id']);
+        if ($emp !== null) {
+            AppNotifier::notifyEmployee(
+                $emp,
+                'approval',
+                'Pengajuan Kasbon Disetujui',
+                'Pengajuan kasbon sebesar Rp'.number_format((int) $loan->principal_amount, 0, ',', '.').' telah disetujui.',
+                '/payroll?tab=kasbon',
+                'EmployeeLoan',
+                (int) $loan->id,
+            );
+        }
+
         return back()->with('success', 'Kasbon disetujui & jadwal cicilan bulanan otomatis dibuat.');
     }
 
     public function rejectLoan(Request $request, EmployeeLoan $loan): RedirectResponse
     {
         $this->loanService->reject($loan, $request->user());
+
+        $emp = $loan->employee()->first(['id', 'user_id']);
+        if ($emp !== null) {
+            AppNotifier::notifyEmployee(
+                $emp,
+                'approval',
+                'Pengajuan Kasbon Ditolak',
+                'Pengajuan kasbon sebesar Rp'.number_format((int) $loan->principal_amount, 0, ',', '.').' tidak disetujui.',
+                '/payroll?tab=kasbon',
+                'EmployeeLoan',
+                (int) $loan->id,
+            );
+        }
 
         return back()->with('success', 'Pengajuan kasbon ditolak.');
     }
