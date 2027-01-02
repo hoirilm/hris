@@ -60,7 +60,7 @@ class AttachmentController extends Controller
             $isSelf = $user->employee?->id === $emp->id;
             $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
             $allowed = $isSelf || $isManager || $user->canManageReimbursements();
-        } elseif ($avatarOwner = User::query()->with('employee:id,branch_id,manager_id')->where('avatar_attachment_id', $attachment->id)->first()) {
+        } elseif ($avatarOwner = User::query()->with('employee:id,user_id,branch_id,manager_id')->where('avatar_attachment_id', $attachment->id)->first()) {
             $emp = $avatarOwner->employee;
             $isSelf = (int) $user->id === (int) $avatarOwner->id;
             $isManager = $emp !== null && $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;

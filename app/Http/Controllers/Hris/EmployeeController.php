@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Hris\StoreEmployeeRequest;
 use App\Http\Requests\Hris\UpdateEmployeeRequest;
 use App\Models\Attachment;
+use App\Models\AttendanceRecord;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Department;
@@ -17,6 +18,7 @@ use App\Models\EmployeeEducation;
 use App\Models\EmployeeFamilyMember;
 use App\Models\EmployeeLoan;
 use App\Models\JobPosition;
+use App\Models\LeaveRequest;
 use App\Models\Reimbursement;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -71,22 +73,79 @@ class EmployeeController extends Controller
             ->when($missingPinFilter, fn ($q) => $q->where('is_active', true)->whereNull('fingerprint_pin'))
             ->orderBy($sort, $dir);
 
-        $employees = $query->paginate(15)->withQueryString()->through(fn (Employee $emp) => [
-            'public_id' => $emp->public_id,
-            'nip' => $emp->nip,
-            'fingerprint_pin' => $canManage ? $emp->fingerprint_pin : null,
-            'full_name' => $emp->full_name,
-            'work_email' => $emp->work_email,
-            'avatar_url' => $emp->user?->avatarUrl(),
-            'phone' => $canManage ? $emp->phone : null,
-            'branch' => $emp->branch ? ['id' => $emp->branch->id, 'code' => $emp->branch->code, 'name' => $emp->branch->name] : null,
-            'department' => $emp->department?->name,
-            'job_position' => $emp->jobPosition?->name,
-            'employment_status' => $canManage ? $emp->employment_status : null,
-            'work_mode' => $emp->work_mode,
-            'join_date' => $canManage ? $emp->join_date?->toDateString() : null,
-            'is_active' => $emp->is_active,
-        ]);
+        $tz = (string) config('hris.default_timezone', 'Asia/Jakarta');
+        $today = now($tz)->toDateString();
+
+        $paginator = $query->paginate(15)->withQueryString();
+        $pageEmployeeIds = $paginator->getCollection()->pluck('id')->all();
+
+        $onLeaveIds = [];
+        $presentModes = [];
+        if ($pageEmployeeIds !== []) {
+            $onLeaveIds = LeaveRequest::query()
+                ->whereIn('employee_id', $pageEmployeeIds)
+                ->where('status', 'approved')
+                ->whereDate('start_date', '<=', $today)
+                ->whereDate('end_date', '>=', $today)
+                ->pluck('employee_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            $presentModes = AttendanceRecord::query()
+                ->whereIn('employee_id', $pageEmployeeIds)
+                ->whereDate('work_date', $today)
+                ->whereNotNull('clock_in_at')
+                ->whereIn('status', ['present', 'late', 'wfa'])
+                ->get(['employee_id', 'work_mode', 'status'])
+                ->mapWithKeys(fn (AttendanceRecord $r) => [
+                    (int) $r->employee_id => ($r->status === 'wfa' || $r->work_mode === 'wfa') ? 'wfa' : 'hadir',
+                ])
+                ->all();
+        }
+
+        $now = now($tz);
+        $employees = $paginator->through(function (Employee $emp) use ($canManage, $onLeaveIds, $presentModes, $now) {
+            $todayStatus = null;
+            if (in_array((int) $emp->id, $onLeaveIds, true)) {
+                $todayStatus = 'cuti';
+            } elseif (isset($presentModes[(int) $emp->id])) {
+                $todayStatus = $presentModes[(int) $emp->id];
+            }
+
+            $tenureLabel = null;
+            if ($emp->join_date !== null) {
+                $months = (int) floor($emp->join_date->diffInMonths($now));
+                if ($months >= 12) {
+                    $years = intdiv($months, 12);
+                    $tenureLabel = "{$years} thn";
+                } elseif ($months >= 1) {
+                    $tenureLabel = "{$months} bln";
+                } else {
+                    $tenureLabel = 'Baru';
+                }
+            }
+
+            return [
+                'public_id' => $emp->public_id,
+                'nip' => $emp->nip,
+                'fingerprint_pin' => $canManage ? $emp->fingerprint_pin : null,
+                'full_name' => $emp->full_name,
+                'work_email' => $emp->work_email,
+                'avatar_url' => $emp->user?->avatarUrl(),
+                'phone' => $canManage ? $emp->phone : null,
+                'branch' => $emp->branch ? ['id' => $emp->branch->id, 'code' => $emp->branch->code, 'name' => $emp->branch->name] : null,
+                'department' => $emp->department?->name,
+                'job_position' => $emp->jobPosition?->name,
+                'job_position_level' => $emp->jobPosition?->level_name,
+                'manager' => $emp->manager ? ['public_id' => $emp->manager->public_id, 'full_name' => $emp->manager->full_name] : null,
+                'employment_status' => $canManage ? $emp->employment_status : null,
+                'work_mode' => $emp->work_mode,
+                'today_status' => $todayStatus,
+                'tenure_label' => $tenureLabel,
+                'join_date' => $canManage ? $emp->join_date?->toDateString() : null,
+                'is_active' => $emp->is_active,
+            ];
+        });
 
         return Inertia::render('karyawan/index', [
             'employees' => $employees,
@@ -259,7 +318,7 @@ class EmployeeController extends Controller
     private function filteredQuery(?array $allowedBranchIds, string $search, mixed $branchFilter, mixed $deptFilter, mixed $statusFilter, bool $includePin = true, mixed $positionFilter = null)
     {
         return Employee::query()
-            ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name', 'user:id,avatar_attachment_id', 'user.avatar:id,public_id'])
+            ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name', 'manager:id,public_id,full_name', 'user:id,avatar_attachment_id', 'user.avatar:id,public_id'])
             ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
             ->when($search !== '', function ($q) use ($search, $includePin): void {
                 $like = '%'.mb_strtolower($search).'%';

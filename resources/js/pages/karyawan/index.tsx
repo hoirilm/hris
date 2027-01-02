@@ -3,7 +3,9 @@ import {
     ArrowDown,
     ArrowUp,
     ArrowUpDown,
+    Check,
     Columns3,
+    Copy,
     Download,
     Network,
     Plus,
@@ -14,6 +16,7 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -51,8 +54,12 @@ type EmployeeRow = {
     branch: { id: number; code: string; name: string } | null;
     department: string | null;
     job_position: string | null;
+    job_position_level: string | null;
+    manager: { public_id: string; full_name: string } | null;
     employment_status: string | null;
     work_mode: string;
+    today_status: 'cuti' | 'wfa' | 'hadir' | null;
+    tenure_label: string | null;
     join_date: string | null;
     is_active: boolean;
 };
@@ -86,14 +93,41 @@ type Props = {
     };
 };
 
-type ColumnKey = 'branch' | 'department' | 'status' | 'join_date';
+type ColumnKey =
+    | 'branch'
+    | 'department'
+    | 'manager'
+    | 'work_mode'
+    | 'today_status'
+    | 'tenure'
+    | 'status'
+    | 'join_date';
 
 const columnMeta: Array<{ key: ColumnKey; label: string }> = [
     { key: 'branch', label: 'Cabang' },
     { key: 'department', label: 'Departemen / Jabatan' },
+    { key: 'manager', label: 'Atasan Langsung' },
+    { key: 'work_mode', label: 'Mode Kerja' },
+    { key: 'today_status', label: 'Hari Ini' },
+    { key: 'tenure', label: 'Masa Kerja' },
     { key: 'status', label: 'Status' },
     { key: 'join_date', label: 'Bergabung' },
 ];
+
+const workModeLabel: Record<string, string> = {
+    wfo: 'WFO',
+    wfa: 'WFA',
+    hybrid: 'Hybrid',
+};
+
+const todayStatusMeta: Record<
+    'cuti' | 'wfa' | 'hadir',
+    { label: string; variant: 'success' | 'info' | 'warning' }
+> = {
+    hadir: { label: 'Hadir', variant: 'success' },
+    wfa: { label: 'WFA', variant: 'info' },
+    cuti: { label: 'Cuti', variant: 'warning' },
+};
 
 export default function KaryawanIndex({ employees, filters, options }: Props) {
     const { auth } = usePage().props;
@@ -107,17 +141,35 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
         'activate' | 'deactivate' | null
     >(null);
     const [bulkBusy, setBulkBusy] = useState(false);
+    const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
     const [visibleCols, setVisibleCols] = useState<Record<ColumnKey, boolean>>({
         branch: true,
         department: true,
+        manager: true,
+        work_mode: true,
+        today_status: true,
+        tenure: !canManage,
         status: canManage,
         join_date: canManage,
     });
     const availableColumns = canManage
         ? columnMeta
         : columnMeta.filter(
-              (col) => col.key === 'branch' || col.key === 'department',
+              (col) => col.key !== 'status' && col.key !== 'join_date',
           );
+
+    const copyEmail = async (email: string) => {
+        try {
+            await navigator.clipboard.writeText(email);
+            setCopiedEmail(email);
+            toast.success('Email kerja disalin');
+            window.setTimeout(() => {
+                setCopiedEmail((prev) => (prev === email ? null : prev));
+            }, 1800);
+        } catch {
+            toast.error('Gagal menyalin email');
+        }
+    };
 
     useEffect(() => {
         setSelectedIds([]);
@@ -315,7 +367,7 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                 })
                             }
                         >
-                            <SelectTrigger className="w-full md:w-[175px]">
+                            <SelectTrigger className="w-full md:w-[195px]">
                                 <SelectValue placeholder="Semua Departemen" />
                             </SelectTrigger>
                             <SelectContent>
@@ -540,12 +592,47 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                 {emp.branch.code}
                                             </Badge>
                                         )}
+                                        <Badge variant="secondary">
+                                            {workModeLabel[emp.work_mode] ??
+                                                emp.work_mode.toUpperCase()}
+                                        </Badge>
+                                        {emp.today_status && (
+                                            <Badge
+                                                variant={
+                                                    todayStatusMeta[
+                                                        emp.today_status
+                                                    ].variant
+                                                }
+                                            >
+                                                {
+                                                    todayStatusMeta[
+                                                        emp.today_status
+                                                    ].label
+                                                }
+                                            </Badge>
+                                        )}
                                         {emp.department && (
                                             <span className="text-muted-foreground">
                                                 {emp.department}
                                             </span>
                                         )}
+                                        {emp.tenure_label && !canManage && (
+                                            <span className="text-muted-foreground tabular-nums">
+                                                · {emp.tenure_label}
+                                            </span>
+                                        )}
                                     </div>
+                                    {emp.manager && (
+                                        <div className="text-xs text-muted-foreground">
+                                            Atasan:{' '}
+                                            <Link
+                                                href={`/karyawan/${emp.manager.public_id}`}
+                                                className="font-medium text-foreground hover:text-primary hover:underline"
+                                            >
+                                                {emp.manager.full_name}
+                                            </Link>
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
                         ))
@@ -597,6 +684,20 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                         <th className="px-4 py-3">
                                             Departemen / Jabatan
                                         </th>
+                                    )}
+                                    {visibleCols.manager && (
+                                        <th className="px-4 py-3">
+                                            Atasan Langsung
+                                        </th>
+                                    )}
+                                    {visibleCols.work_mode && (
+                                        <th className="px-4 py-3">Mode Kerja</th>
+                                    )}
+                                    {visibleCols.today_status && (
+                                        <th className="px-4 py-3">Hari Ini</th>
+                                    )}
+                                    {visibleCols.tenure && (
+                                        <th className="px-4 py-3">Masa Kerja</th>
                                     )}
                                     {visibleCols.status && (
                                         <th className="px-4 py-3">
@@ -740,9 +841,29 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                                     </Badge>
                                                                 )}
                                                             </div>
-                                                            <div className="truncate text-xs text-muted-foreground">
-                                                                {emp.nip} ·{' '}
-                                                                {emp.work_email}
+                                                            <div className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+                                                                <span className="truncate">
+                                                                    {emp.nip} ·{' '}
+                                                                    {emp.work_email}
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        copyEmail(
+                                                                            emp.work_email,
+                                                                        )
+                                                                    }
+                                                                    aria-label={`Salin email ${emp.full_name}`}
+                                                                    title="Salin email kerja"
+                                                                    className="inline-flex shrink-0 items-center rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                                                >
+                                                                    {copiedEmail ===
+                                                                    emp.work_email ? (
+                                                                        <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+                                                                    ) : (
+                                                                        <Copy className="size-3" />
+                                                                    )}
+                                                                </button>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -783,7 +904,70 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                         <div className="text-xs text-muted-foreground">
                                                             {emp.department ??
                                                                 '-'}
+                                                            {emp.job_position_level
+                                                                ? ` · ${emp.job_position_level}`
+                                                                : ''}
                                                         </div>
+                                                    </td>
+                                                )}
+                                                {visibleCols.manager && (
+                                                    <td className="px-4 py-3">
+                                                        {emp.manager ? (
+                                                            <Link
+                                                                href={`/karyawan/${emp.manager.public_id}`}
+                                                                className="text-foreground hover:text-primary hover:underline"
+                                                            >
+                                                                {
+                                                                    emp.manager
+                                                                        .full_name
+                                                                }
+                                                            </Link>
+                                                        ) : (
+                                                            <span className="text-muted-foreground">
+                                                                —
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                )}
+                                                {visibleCols.work_mode && (
+                                                    <td className="px-4 py-3">
+                                                        <Badge variant="secondary">
+                                                            {workModeLabel[
+                                                                emp.work_mode
+                                                            ] ??
+                                                                emp.work_mode.toUpperCase()}
+                                                        </Badge>
+                                                    </td>
+                                                )}
+                                                {visibleCols.today_status && (
+                                                    <td className="px-4 py-3">
+                                                        {emp.today_status ? (
+                                                            <Badge
+                                                                variant={
+                                                                    todayStatusMeta[
+                                                                        emp
+                                                                            .today_status
+                                                                    ].variant
+                                                                }
+                                                            >
+                                                                {
+                                                                    todayStatusMeta[
+                                                                        emp
+                                                                            .today_status
+                                                                    ].label
+                                                                }
+                                                            </Badge>
+                                                        ) : (
+                                                            <span className="text-muted-foreground">
+                                                                —
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                )}
+                                                {visibleCols.tenure && (
+                                                    <td className="px-4 py-3 text-muted-foreground tabular-nums">
+                                                        {emp.tenure_label ??
+                                                            '—'}
                                                     </td>
                                                 )}
                                                 {visibleCols.status &&
