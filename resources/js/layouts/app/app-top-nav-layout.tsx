@@ -5,13 +5,11 @@ import {
     Clock,
     LayoutGrid,
     MapPin,
-    Moon,
     Network,
     Receipt,
     Search,
     Settings,
     ShieldCheck,
-    Sun,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -33,7 +31,6 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { UserMenuContent } from '@/components/user-menu-content';
-import { useAppearance } from '@/hooks/use-appearance';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useInitials } from '@/hooks/use-initials';
 import { cn } from '@/lib/utils';
@@ -70,11 +67,9 @@ export default function AppTopNavLayout({
 }: AppLayoutProps) {
     const { auth, flash, navBadges } = usePage().props;
     const { isCurrentUrl } = useCurrentUrl();
-    const { resolvedAppearance, updateAppearance } = useAppearance();
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
 
-    const isDark = resolvedAppearance === 'dark';
     const perms = auth?.user?.permissions;
 
     useEffect(() => {
@@ -157,8 +152,6 @@ export default function AppTopNavLayout({
             ? auth.user.branch_scopes.map((b) => b.code).join(', ')
             : null;
 
-    const toggleTheme = () => updateAppearance(isDark ? 'light' : 'dark');
-
     return (
         <div className="flex min-h-screen flex-col bg-background text-foreground">
             <a
@@ -199,9 +192,6 @@ export default function AppTopNavLayout({
                             {primaryNavItems.map((item) => {
                                 const Icon = item.icon;
                                 const active = isActivePrefix(item.href);
-                                const count = item.badgeKey
-                                    ? (navBadges?.[item.badgeKey] ?? 0)
-                                    : 0;
 
                                 return (
                                     <Link
@@ -209,7 +199,7 @@ export default function AppTopNavLayout({
                                         href={item.href}
                                         prefetch
                                         className={cn(
-                                            'relative inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-2 text-[13px] font-medium whitespace-nowrap transition-colors lg:gap-2 lg:px-3 lg:text-sm',
+                                            'relative inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors lg:gap-2 lg:px-3 lg:text-sm',
                                             active
                                                 ? 'border-primary text-foreground'
                                                 : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -217,14 +207,6 @@ export default function AppTopNavLayout({
                                     >
                                         <Icon className="hidden size-4 shrink-0 lg:block" />
                                         <span>{item.title}</span>
-                                        {count > 0 && (
-                                            <span
-                                                aria-label={`${count} perlu tindakan`}
-                                                className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-50 px-1.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200 tabular-nums dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"
-                                            >
-                                                {formatCount(count)}
-                                            </span>
-                                        )}
                                     </Link>
                                 );
                             })}
@@ -278,26 +260,6 @@ export default function AppTopNavLayout({
                                                 </DropdownMenuItem>
                                             );
                                         })}
-                                        <DropdownMenuSeparator />
-                                        <DropdownMenuItem
-                                            onSelect={(e) => {
-                                                e.preventDefault();
-                                                toggleTheme();
-                                            }}
-                                            className="cursor-pointer justify-between"
-                                        >
-                                            <span className="flex items-center">
-                                                {isDark ? (
-                                                    <Sun className="mr-2 size-4 text-muted-foreground" />
-                                                ) : (
-                                                    <Moon className="mr-2 size-4 text-muted-foreground" />
-                                                )}
-                                                Tema Tampilan
-                                            </span>
-                                            <Badge variant="secondary">
-                                                {isDark ? 'Gelap' : 'Terang'}
-                                            </Badge>
-                                        </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             )}
@@ -333,9 +295,11 @@ export default function AppTopNavLayout({
                                     <Bell className="size-4" />
                                     {totalInbox > 0 && (
                                         <span
-                                            aria-hidden="true"
-                                            className="absolute top-1.5 right-1.5 flex size-2 rounded-full bg-amber-500 ring-2 ring-card"
-                                        />
+                                            aria-label={`${totalInbox} perlu tindakan`}
+                                            className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-slate-950 ring-2 ring-card tabular-nums dark:bg-amber-400"
+                                        >
+                                            {formatCount(totalInbox)}
+                                        </span>
                                     )}
                                 </Button>
                             </DropdownMenuTrigger>

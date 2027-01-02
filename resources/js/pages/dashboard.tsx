@@ -608,21 +608,33 @@ export default function Dashboard({
 
                 {/* Clean Deel-style Page Header (no gradient, no blurred decoration, max 1 Primary CTA) */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
-                            <span>{todayLabel}</span>
-                            {auth.user.roles?.map((r) => (
-                                <Badge key={r.slug} variant="secondary">
-                                    {r.name}
-                                </Badge>
-                            ))}
+                    <div className="flex items-center gap-3.5">
+                        <Avatar className="size-12 shrink-0 overflow-hidden rounded-full border border-border">
+                            <AvatarImage
+                                src={auth.user.avatar ?? undefined}
+                                alt={auth.user.name}
+                                className="object-cover"
+                            />
+                            <AvatarFallback className="bg-muted text-sm font-semibold text-foreground">
+                                {initialsOf(auth.user.name)}
+                            </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+                                <span>{todayLabel}</span>
+                                {auth.user.roles?.map((r) => (
+                                    <Badge key={r.slug} variant="secondary">
+                                        {r.name}
+                                    </Badge>
+                                ))}
+                            </div>
+                            <h1 className="truncate text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                                {greeting}, {auth.user.name}
+                            </h1>
+                            <p className="text-sm text-muted-foreground">
+                                {pageSubtitle}
+                            </p>
                         </div>
-                        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-                            {greeting}, {auth.user.name}
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            {pageSubtitle}
-                        </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
