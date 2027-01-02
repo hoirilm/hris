@@ -201,7 +201,10 @@ class AuditLogController extends Controller
             })
             ->when($filters['actor'] !== '', function (Builder $q) use ($filters): void {
                 $pattern = '%'.$this->escapeLike(mb_strtolower($filters['actor'])).'%';
-                $q->whereHas('actor', fn (Builder $a) => $a->whereRaw("LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(email) LIKE ? ESCAPE '\\'", [$pattern, $pattern]));
+                $q->whereHas('actor', fn (Builder $a) => $a->where(function (Builder $sub) use ($pattern): void {
+                    $sub->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$pattern])
+                        ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '\\'", [$pattern]);
+                }));
             })
             ->when($filters['date_from'] !== '', function (Builder $q) use ($filters, $tz): void {
                 $start = CarbonImmutable::createFromFormat('!Y-m-d', $filters['date_from'], $tz);

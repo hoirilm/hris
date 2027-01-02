@@ -241,6 +241,41 @@ class SecurityHardeningTest extends TestCase
             );
     }
 
+    public function test_audit_log_actor_filter_scopes_strictly_to_matching_actor(): void
+    {
+        $admin = $this->userWithRole(Role::SUPER_ADMIN);
+        $dimas = User::factory()->create([
+            'name' => 'Dimas Pratama',
+            'email' => 'dimas@example.test',
+        ]);
+        $siti = User::factory()->create([
+            'name' => 'Siti Rahma',
+            'email' => 'siti@example.test',
+        ]);
+
+        AuditLogger::record('auth.login', actor: $dimas, newValues: ['user' => 'dimas']);
+        AuditLogger::record('auth.login', actor: $siti, newValues: ['user' => 'siti']);
+        AuditLogger::record('auth.login', actor: $admin, newValues: ['user' => 'admin']);
+
+        // Matching by name must NOT leak other actors even when email OR matches a row in users
+        $this->actingAs($admin)
+            ->get('/pengaturan/audit-log?actor=dimas')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('logs.total', 1)
+                ->where('logs.data.0.actor_name', 'Dimas Pratama')
+            );
+
+        // Matching by email domain/prefix must NOT leak other actors
+        $this->actingAs($admin)
+            ->get('/pengaturan/audit-log?actor=siti%40')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('logs.total', 1)
+                ->where('logs.data.0.actor_name', 'Siti Rahma')
+            );
+    }
+
     public function test_audit_logger_redacts_extended_secret_keys(): void
     {
         $admin = $this->userWithRole(Role::SUPER_ADMIN);
