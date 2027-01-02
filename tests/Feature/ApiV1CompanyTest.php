@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Announcement;
+use App\Models\AssetHandoverLog;
 use App\Models\Company;
 use App\Models\CompanyTask;
 use App\Models\Employee;
+use App\Models\EmployeeAsset;
 use App\Models\EmployeeOnboardingItem;
 use App\Models\EmployeeReprimand;
 use App\Models\Poll;
@@ -213,5 +215,74 @@ class ApiV1CompanyTest extends TestCase
         $this->postJson("/api/v1/company/tasks/{$task->public_id}/status", ['status' => 'done'])
             ->assertOk();
         $this->assertSame('done', $task->refresh()->status);
+    }
+
+    public function test_employee_can_view_asset_handovers_and_report_issue_for_own_asset_only(): void
+    {
+        $ownerUser = User::query()->where('email', 'dimas@nusantaradigital.test')->firstOrFail();
+        $ownerEmp = $ownerUser->employee;
+        $this->assertNotNull($ownerEmp);
+        $hr = User::query()->whereHas('roles', fn ($q) => $q->whereIn('slug', [Role::HR_ADMIN, Role::SUPER_ADMIN]))->firstOrFail();
+
+        $asset = EmployeeAsset::query()->create([
+            'employee_id' => $ownerEmp->id,
+            'branch_id' => $ownerEmp->branch_id,
+            'asset_name' => 'MacBook Air M3 Test',
+            'category' => 'laptop',
+            'asset_code' => 'AST-TEST-001',
+            'assigned_date' => now()->subDays(10)->toDateString(),
+            'condition' => 'good',
+            'status' => 'borrowed',
+            'created_by' => $hr->id,
+        ]);
+
+        AssetHandoverLog::query()->create([
+            'asset_id' => $asset->id,
+            'to_employee_id' => $ownerEmp->id,
+            'event_type' => 'assigned',
+            'condition' => 'good',
+            'notes' => 'Diserahkan lengkap dengan charger.',
+            'acted_by' => $hr->id,
+        ]);
+
+        Sanctum::actingAs($ownerUser, ['ess']);
+        $this->getJson('/api/v1/company/assets')
+            ->assertOk()
+            ->assertJsonFragment([
+                'id' => $asset->id,
+                'name' => 'MacBook Air M3 Test',
+                'asset_code' => 'AST-TEST-001',
+            ])
+            ->assertJsonFragment([
+                'event_type' => 'assigned',
+                'notes' => 'Diserahkan lengkap dengan charger.',
+            ]);
+
+        $this->postJson("/api/v1/company/assets/{$asset->id}/report", [
+            'issue_type' => 'damaged',
+            'description' => 'Rus',
+        ])->assertStatus(422);
+
+        $this->postJson("/api/v1/company/assets/{$asset->id}/report", [
+            'issue_type' => 'damaged',
+            'description' => 'Layar berkedip saat digunakan bekerja.',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'asset.issue_reported',
+            'entity_id' => $asset->id,
+        ]);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $hr->id,
+            'entity_type' => 'EmployeeAsset',
+            'entity_id' => $asset->id,
+        ]);
+
+        $otherEmp = Employee::query()->where('id', '!=', $ownerEmp->id)->whereNotNull('user_id')->firstOrFail();
+        Sanctum::actingAs($otherEmp->user, ['ess']);
+        $this->postJson("/api/v1/company/assets/{$asset->id}/report", [
+            'issue_type' => 'lost',
+            'description' => 'Coba lapor aset milik orang lain.',
+        ])->assertForbidden();
     }
 }
