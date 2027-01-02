@@ -342,7 +342,7 @@ export function CommandPalette({
                 <DialogTitle className="sr-only">
                     Pencarian Cepat & Aksi
                 </DialogTitle>
-                <div className="flex items-center gap-2.5 border-b px-4 py-3">
+                <div className="flex items-center gap-2.5 border-b py-3 pr-11 pl-4">
                     <Search className="size-4 shrink-0 text-muted-foreground" />
                     <input
                         ref={inputRef}
@@ -353,10 +353,10 @@ export function CommandPalette({
                         }}
                         onKeyDown={handleKeyDown}
                         placeholder="Cari karyawan (nama / NIP / PIN) atau lompat ke menu..."
-                        className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                        className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                         aria-label="Pencarian cepat"
                     />
-                    <kbd className="hidden rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                    <kbd className="hidden shrink-0 rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
                         ESC
                     </kbd>
                 </div>
