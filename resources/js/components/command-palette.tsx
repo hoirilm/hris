@@ -1,5 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import {
+    Bell,
+    Building2,
     CalendarDays,
     CheckSquare,
     Clock,
@@ -180,6 +182,22 @@ export function CommandPalette({
                 subtitle: 'Slip gaji & proses payroll',
                 icon: Wallet,
                 action: () => go('/payroll'),
+            },
+            {
+                id: 'nav-perusahaan',
+                group: 'Navigasi',
+                label: 'Perusahaan',
+                subtitle: 'Pengumuman, dokumen, polling, tugas & SP',
+                icon: Building2,
+                action: () => go('/perusahaan'),
+            },
+            {
+                id: 'nav-notifikasi',
+                group: 'Navigasi',
+                label: 'Pusat Notifikasi',
+                subtitle: 'Riwayat & filter pemberitahuan',
+                icon: Bell,
+                action: () => go('/notifikasi'),
             },
         ];
 

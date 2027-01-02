@@ -73,7 +73,7 @@ export function UserMenuContent({ user }: Props) {
                     <DropdownMenuSeparator />
                     <DropdownMenuGroup>
                         <DropdownMenuLabel className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                            Perusahaan
+                            Pengaturan & Sistem
                         </DropdownMenuLabel>
                         {companyItems.map((item) => {
                             const Icon = item.icon;

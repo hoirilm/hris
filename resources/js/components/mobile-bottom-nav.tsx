@@ -59,8 +59,10 @@ const items: Array<{
 
 export function MobileBottomNav() {
     const { isCurrentUrl } = useCurrentUrl();
-    const { auth, navBadges, bellNotifications } = usePage().props;
+    const { props, url } = usePage();
+    const { auth, navBadges, bellNotifications } = props;
     const unreadNotifs = bellNotifications?.unread_count ?? 0;
+    const currentPathname = url.split('?')[0].split('#')[0] || '/';
     const [sheetOpen, setSheetOpen] = useState(false);
     const cleanup = useMobileNavigation();
     const { resolvedAppearance, updateAppearance } = useAppearance();
@@ -68,7 +70,7 @@ export function MobileBottomNav() {
 
     const perms = auth?.user?.permissions;
 
-    const settingsLinks: Array<{
+    const companyLinks: Array<{
         title: string;
         href: string;
         icon: typeof MapPin;
@@ -76,8 +78,13 @@ export function MobileBottomNav() {
         { title: 'Hub Perusahaan', href: '/perusahaan', icon: Building2 },
         { title: 'Pusat Notifikasi', href: '/notifikasi', icon: Bell },
     ];
+    const systemLinks: Array<{
+        title: string;
+        href: string;
+        icon: typeof MapPin;
+    }> = [];
     if (perms?.manage_settings) {
-        settingsLinks.push(
+        systemLinks.push(
             { title: 'Cabang & GPS', href: '/pengaturan/cabang', icon: MapPin },
             {
                 title: 'Organisasi',
@@ -87,7 +94,7 @@ export function MobileBottomNav() {
         );
     }
     if (perms?.view_audit_logs) {
-        settingsLinks.push({
+        systemLinks.push({
             title: 'Audit Log',
             href: '/pengaturan/audit-log',
             icon: ShieldCheck,
@@ -96,19 +103,20 @@ export function MobileBottomNav() {
 
     const isActive = (href: string) => {
         if (href === '/beranda') {
-            return isCurrentUrl('/beranda');
+            return currentPathname === '/beranda' || isCurrentUrl('/beranda');
         }
         return (
-            (typeof window !== 'undefined' &&
-                window.location.pathname.startsWith(href)) ||
+            currentPathname === href ||
+            currentPathname.startsWith(`${href}/`) ||
             isCurrentUrl(href)
         );
     };
 
     const settingsActive =
-        typeof window !== 'undefined' &&
-        (window.location.pathname.startsWith('/pengaturan') ||
-            window.location.pathname.startsWith('/settings'));
+        currentPathname.startsWith('/pengaturan') ||
+        currentPathname.startsWith('/settings') ||
+        currentPathname.startsWith('/perusahaan') ||
+        currentPathname.startsWith('/notifikasi');
 
     const handleLogout = () => {
         setSheetOpen(false);
@@ -133,6 +141,7 @@ export function MobileBottomNav() {
                             <li key={item.href}>
                                 <Link
                                     href={item.href}
+                                    aria-current={active ? 'page' : undefined}
                                     aria-label={
                                         count > 0
                                             ? `${item.label}, ${count} perlu tindakan`
@@ -218,13 +227,60 @@ export function MobileBottomNav() {
                         </div>
                     )}
 
-                    {settingsLinks.length > 0 && (
+                    <div className="mt-4">
+                        <div className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            Perusahaan
+                        </div>
+                        <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
+                            {companyLinks.map((item) => {
+                                const Icon = item.icon;
+                                const active = isActive(item.href);
+                                return (
+                                    <Link
+                                        key={item.href}
+                                        href={item.href}
+                                        prefetch
+                                        aria-current={
+                                            active ? 'page' : undefined
+                                        }
+                                        onClick={() => setSheetOpen(false)}
+                                        className={`flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                                            active
+                                                ? 'bg-primary/10 text-primary'
+                                                : 'text-foreground hover:bg-muted/70'
+                                        }`}
+                                    >
+                                        <span className="flex items-center gap-3">
+                                            <Icon className="size-4.5 text-muted-foreground" />
+                                            {item.title}
+                                        </span>
+                                        <span className="flex items-center gap-2">
+                                            {item.href === '/notifikasi' &&
+                                                unreadNotifs > 0 && (
+                                                    <Badge
+                                                        variant="default"
+                                                        className="h-5 min-w-5 justify-center px-1.5 py-0 text-[10px] leading-none tabular-nums"
+                                                    >
+                                                        {unreadNotifs > 99
+                                                            ? '99+'
+                                                            : unreadNotifs}
+                                                    </Badge>
+                                                )}
+                                            <ChevronRight className="size-4 text-muted-foreground" />
+                                        </span>
+                                    </Link>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {systemLinks.length > 0 && (
                         <div className="mt-4">
                             <div className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                                Perusahaan
+                                Pengaturan & Sistem
                             </div>
                             <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
-                                {settingsLinks.map((item) => {
+                                {systemLinks.map((item) => {
                                     const Icon = item.icon;
                                     const active = isActive(item.href);
                                     return (
@@ -232,6 +288,9 @@ export function MobileBottomNav() {
                                             key={item.href}
                                             href={item.href}
                                             prefetch
+                                            aria-current={
+                                                active ? 'page' : undefined
+                                            }
                                             onClick={() => setSheetOpen(false)}
                                             className={`flex min-h-12 items-center justify-between gap-3 px-3.5 py-2.5 text-sm font-medium transition-colors ${
                                                 active
@@ -243,20 +302,7 @@ export function MobileBottomNav() {
                                                 <Icon className="size-4.5 text-muted-foreground" />
                                                 {item.title}
                                             </span>
-                                            <span className="flex items-center gap-2">
-                                                {item.href === '/notifikasi' &&
-                                                    unreadNotifs > 0 && (
-                                                        <Badge
-                                                            variant="default"
-                                                            className="h-5 min-w-5 justify-center px-1.5 py-0 text-[10px] leading-none tabular-nums"
-                                                        >
-                                                            {unreadNotifs > 99
-                                                                ? '99+'
-                                                                : unreadNotifs}
-                                                        </Badge>
-                                                    )}
-                                                <ChevronRight className="size-4 text-muted-foreground" />
-                                            </span>
+                                            <ChevronRight className="size-4 text-muted-foreground" />
                                         </Link>
                                     );
                                 })}

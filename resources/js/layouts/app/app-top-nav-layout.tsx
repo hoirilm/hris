@@ -36,6 +36,7 @@ import type { AppLayoutProps, NavBadgeKey } from '@/types';
 
 const primaryNavItems: Array<{
     title: string;
+    shortTitle?: string;
     href: string;
     icon: typeof LayoutGrid;
     badgeKey?: NavBadgeKey;
@@ -51,6 +52,7 @@ const primaryNavItems: Array<{
     { title: 'Payroll', href: '/payroll', icon: Wallet, badgeKey: 'payroll' },
     {
         title: 'Reimbursement',
+        shortTitle: 'Reimburse',
         href: '/reimbursement',
         icon: Receipt,
         badgeKey: 'reimbursement',
@@ -64,7 +66,8 @@ export default function AppTopNavLayout({
     children,
     breadcrumbs = [],
 }: AppLayoutProps) {
-    const { auth, flash, navBadges, bellNotifications } = usePage().props;
+    const { props, url } = usePage();
+    const { auth, flash, navBadges, bellNotifications, name } = props;
     const { isCurrentUrl } = useCurrentUrl();
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
@@ -94,13 +97,14 @@ export default function AppTopNavLayout({
         return () => window.clearInterval(timer);
     }, []);
 
+    const currentPathname = url.split('?')[0].split('#')[0] || '/';
     const isActivePrefix = (href: string) => {
         if (href === '/beranda') {
-            return isCurrentUrl('/beranda');
+            return currentPathname === '/beranda' || isCurrentUrl('/beranda');
         }
         return (
-            (typeof window !== 'undefined' &&
-                window.location.pathname.startsWith(href)) ||
+            currentPathname === href ||
+            currentPathname.startsWith(`${href}/`) ||
             isCurrentUrl(href)
         );
     };
@@ -130,6 +134,7 @@ export default function AppTopNavLayout({
                             <Link
                                 href="/beranda"
                                 prefetch
+                                aria-label={`${name ?? 'KaryaHR'} — Ke Beranda`}
                                 className="flex items-center focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <AppLogo compact />
@@ -161,15 +166,34 @@ export default function AppTopNavLayout({
                                         key={item.href}
                                         href={item.href}
                                         prefetch
+                                        aria-current={
+                                            active ? 'page' : undefined
+                                        }
                                         className={cn(
-                                            'relative inline-flex h-full shrink-0 items-center gap-1 border-b-2 px-2 text-[13px] font-medium whitespace-nowrap transition-colors lg:gap-1.5 lg:px-2.5',
+                                            'relative inline-flex h-full shrink-0 items-center gap-1 border-b-2 px-1.5 text-xs font-medium whitespace-nowrap transition-colors lg:gap-1.5 lg:px-2.5 lg:text-[13px]',
                                             active
                                                 ? 'border-primary text-foreground'
-                                                : 'border-transparent text-muted-foreground hover:text-foreground',
+                                                : 'border-transparent text-slate-600 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground',
                                         )}
                                     >
-                                        <Icon className="hidden size-3.5 shrink-0 lg:block" />
-                                        <span>{item.title}</span>
+                                        <Icon
+                                            className={cn(
+                                                'hidden size-3.5 shrink-0 lg:block',
+                                                active && 'text-primary',
+                                            )}
+                                        />
+                                        {item.shortTitle ? (
+                                            <>
+                                                <span className="xl:hidden">
+                                                    {item.shortTitle}
+                                                </span>
+                                                <span className="hidden xl:inline">
+                                                    {item.title}
+                                                </span>
+                                            </>
+                                        ) : (
+                                            <span>{item.title}</span>
+                                        )}
                                         {badgeCount > 0 && (
                                             <Badge
                                                 variant="warning"
