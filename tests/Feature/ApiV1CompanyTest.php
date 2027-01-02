@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Announcement;
 use App\Models\Company;
+use App\Models\CompanyTask;
 use App\Models\Employee;
 use App\Models\EmployeeOnboardingItem;
 use App\Models\EmployeeReprimand;
@@ -179,5 +180,38 @@ class ApiV1CompanyTest extends TestCase
         Sanctum::actingAs($otherEmp->user, ['ess']);
         $this->postJson("/api/v1/company/reprimands/{$rep->public_id}/acknowledge")
             ->assertForbidden();
+    }
+
+    public function test_assignee_cannot_mark_task_done_only_creator_or_hr_can(): void
+    {
+        $hr = User::query()->whereHas('roles', fn ($q) => $q->whereIn('slug', [Role::HR_ADMIN, Role::SUPER_ADMIN]))->firstOrFail();
+        $assigneeUser = User::query()->where('email', 'dimas@nusantaradigital.test')->firstOrFail();
+        $assigneeEmp = $assigneeUser->employee;
+        $this->assertNotNull($assigneeEmp);
+
+        $task = CompanyTask::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'company_id' => (int) Company::query()->value('id'),
+            'title' => 'Review Kontrak Q1',
+            'assigned_to_employee_id' => $assigneeEmp->id,
+            'created_by' => $hr->id,
+            'priority' => 'medium',
+            'status' => 'in_progress',
+        ]);
+
+        // Assignee can submit for review
+        Sanctum::actingAs($assigneeUser, ['ess']);
+        $this->postJson("/api/v1/company/tasks/{$task->public_id}/status", ['status' => 'in_review'])
+            ->assertOk();
+
+        // Assignee cannot mark done directly
+        $this->postJson("/api/v1/company/tasks/{$task->public_id}/status", ['status' => 'done'])
+            ->assertForbidden();
+
+        // HR/Creator can mark done
+        Sanctum::actingAs($hr, ['ess']);
+        $this->postJson("/api/v1/company/tasks/{$task->public_id}/status", ['status' => 'done'])
+            ->assertOk();
+        $this->assertSame('done', $task->refresh()->status);
     }
 }

@@ -93,6 +93,7 @@ export type TaskRow = {
     completed_at: string | null;
     created_at?: string | null;
     can_edit: boolean;
+    can_complete?: boolean;
     can_update_status: boolean;
 };
 

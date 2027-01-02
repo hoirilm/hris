@@ -8,9 +8,11 @@ use App\Models\Attachment;
 use App\Models\User;
 use App\Services\AttendanceService;
 use App\Services\AuditLogger;
+use App\Services\SensitiveData;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -255,8 +257,31 @@ class AuthController extends Controller
      */
     private function serializeUser(User $user): array
     {
-        $user->loadMissing(['avatar:id,public_id', 'roles:id,slug,name', 'employee.branch:id,code,name,timezone,latitude,longitude,geofence_radius_m,require_selfie_wfo,require_selfie_wfa', 'employee.department:id,name', 'employee.jobPosition:id,name']);
+        $user->loadMissing([
+            'avatar:id,public_id',
+            'roles:id,slug,name',
+            'employee.branch:id,code,name,timezone,latitude,longitude,geofence_radius_m,require_selfie_wfo,require_selfie_wfa',
+            'employee.department:id,name',
+            'employee.jobPosition:id,name',
+            'employee.manager:id,full_name',
+            'employee.workSchedule:id,name,start_time,end_time',
+        ]);
         $emp = $user->employee;
+
+        $tenureLabel = null;
+        if ($emp?->join_date !== null) {
+            $tz = (string) ($emp->branch?->timezone ?? config('hris.default_timezone', 'Asia/Jakarta'));
+            $totalMonths = (int) floor($emp->join_date->diffInMonths(Carbon::now($tz)));
+            if ($totalMonths >= 12) {
+                $years = intdiv($totalMonths, 12);
+                $remMonths = $totalMonths % 12;
+                $tenureLabel = $remMonths > 0 ? "{$years} thn {$remMonths} bln" : "{$years} thn";
+            } elseif ($totalMonths >= 1) {
+                $tenureLabel = "{$totalMonths} bln";
+            } else {
+                $tenureLabel = 'Baru';
+            }
+        }
 
         return [
             'id' => $user->id,
@@ -275,8 +300,31 @@ class AuthController extends Controller
                 'nip' => $emp->nip,
                 'full_name' => $emp->full_name,
                 'work_mode' => $emp->work_mode,
+                'employment_status' => $emp->employment_status,
+                'join_date' => $emp->join_date?->toDateString(),
+                'contract_end_date' => $emp->contract_end_date?->toDateString(),
+                'tenure_label' => $tenureLabel,
+                'work_email' => $emp->work_email ?? $user->email,
+                'manager_name' => $emp->manager?->full_name,
+                'phone' => $emp->phone,
+                'address' => $emp->address,
+                'ptkp_status' => $emp->ptkp_status,
+                'tax_method' => $emp->tax_method,
+                'nik_masked' => SensitiveData::mask($emp->nik_encrypted, 4, 4),
+                'npwp_masked' => SensitiveData::mask($emp->npwp_encrypted, 4, 4),
+                'bank_name' => $emp->bank_name,
+                'bank_branch' => $emp->bank_branch,
+                'bank_account_masked' => SensitiveData::mask($emp->bank_account_encrypted, 0, 4),
+                'bpjs_kes_active' => (bool) $emp->bpjs_kes_active,
+                'bpjs_kes_faskes' => $emp->bpjs_kes_faskes,
+                'bpjs_tk_active' => (bool) $emp->bpjs_tk_active,
                 'department' => $emp->department?->name,
                 'job_position' => $emp->jobPosition?->name,
+                'work_schedule' => $emp->workSchedule !== null ? [
+                    'name' => $emp->workSchedule->name,
+                    'start_time' => substr((string) $emp->workSchedule->start_time, 0, 5),
+                    'end_time' => substr((string) $emp->workSchedule->end_time, 0, 5),
+                ] : null,
                 'branch' => $emp->branch !== null ? [
                     'id' => $emp->branch->id,
                     'code' => $emp->branch->code,

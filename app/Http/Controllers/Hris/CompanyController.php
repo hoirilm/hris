@@ -228,6 +228,7 @@ class CompanyController extends Controller
                     'completed_at' => $t->completed_at?->toISOString(),
                     'created_at' => $t->created_at?->toISOString(),
                     'can_edit' => $canManageCompany || (int) $t->created_by === (int) $user->id,
+                    'can_complete' => $canManageCompany || (int) $t->created_by === (int) $user->id,
                     'can_update_status' => $canManageCompany
                         || (int) $t->created_by === (int) $user->id
                         || ($myEmployee !== null && (int) $t->assigned_to_employee_id === (int) $myEmployee->id),
@@ -928,6 +929,10 @@ class CompanyController extends Controller
 
         $oldStatus = $task->status;
         $newStatus = $data['status'];
+        $canComplete = $user->canManageSettings() || (int) $task->created_by === (int) $user->id;
+        if (! $canComplete && ($newStatus === 'done' || $oldStatus === 'done')) {
+            abort(403, 'Hanya pembuat tugas atau HR yang dapat menandai tugas selesai atau membukanya kembali.');
+        }
 
         $task->update([
             'status' => $newStatus,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Announcement;
+use App\Models\AssetHandoverLog;
 use App\Models\Attachment;
 use App\Models\AttendanceRecord;
 use App\Models\Company;
@@ -335,6 +336,7 @@ class CompanyController extends Controller
                     'status' => $t->status,
                     'completed_at' => $t->completed_at?->toISOString(),
                     'created_at' => $t->created_at?->toISOString(),
+                    'can_complete' => $canManageCompany || (int) $t->created_by === (int) $user->id,
                     'can_update_status' => $canManageCompany
                         || (int) $t->created_by === (int) $user->id
                         || ($emp !== null && (int) $t->assigned_to_employee_id === (int) $emp->id),
@@ -357,6 +359,10 @@ class CompanyController extends Controller
 
         $oldStatus = $task->status;
         $newStatus = $data['status'];
+        $canComplete = $user->canManageSettings() || (int) $task->created_by === (int) $user->id;
+        if (! $canComplete && ($newStatus === 'done' || $oldStatus === 'done')) {
+            abort(403, 'Hanya pembuat tugas atau HR yang dapat menandai tugas selesai atau membukanya kembali.');
+        }
         $task->update([
             'status' => $newStatus,
             'completed_at' => $newStatus === 'done' ? now() : null,
@@ -610,6 +616,10 @@ class CompanyController extends Controller
         }
 
         $assets = EmployeeAsset::query()
+            ->with([
+                'branch:id,code,name',
+                'handovers' => fn ($q) => $q->with(['fromEmployee:id,full_name', 'toEmployee:id,full_name', 'actor:id,name'])->limit(10),
+            ])
             ->where('employee_id', $emp->id)
             ->orderByRaw("CASE status WHEN 'borrowed' THEN 0 ELSE 1 END")
             ->orderByDesc('assigned_date')
@@ -617,18 +627,90 @@ class CompanyController extends Controller
             ->map(fn (EmployeeAsset $a) => [
                 'id' => $a->id,
                 'asset_code' => $a->asset_code,
-                'name' => $a->name,
+                'name' => $a->asset_name,
                 'category' => $a->category,
-                'serial_number' => $a->serial_number,
+                'serial_number' => $a->serial_number ?? null,
                 'condition' => $a->condition,
                 'status' => $a->status,
+                'branch_name' => $a->branch?->name,
+                'branch_code' => $a->branch?->code,
                 'assigned_date' => $a->assigned_date?->toDateString(),
                 'returned_date' => $a->returned_date?->toDateString(),
                 'notes' => $a->notes,
+                'handovers' => $a->handovers->map(fn (AssetHandoverLog $h) => [
+                    'id' => $h->id,
+                    'event_type' => $h->event_type,
+                    'condition' => $h->condition,
+                    'notes' => $h->notes,
+                    'from_name' => $h->fromEmployee?->full_name,
+                    'to_name' => $h->toEmployee?->full_name,
+                    'actor_name' => $h->actor?->name ?? 'Sistem',
+                    'created_at' => $h->created_at?->toISOString(),
+                ])->values(),
             ])
             ->values();
 
         return response()->json(['assets' => $assets]);
+    }
+
+    public function reportAssetIssue(Request $request, EmployeeAsset $asset): JsonResponse
+    {
+        $user = $request->user();
+        $emp = $user->employee;
+        abort_unless($emp !== null && (int) $asset->employee_id === (int) $emp->id, 403);
+
+        $data = $request->validate([
+            'issue_type' => ['required', Rule::in(['damaged', 'lost', 'maintenance', 'other'])],
+            'description' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'description.required' => 'Keterangan kendala wajib diisi.',
+            'description.min' => 'Keterangan kendala minimal 5 karakter.',
+        ]);
+
+        $issueLabel = match ($data['issue_type']) {
+            'damaged' => 'Kerusakan',
+            'lost' => 'Kehilangan',
+            'maintenance' => 'Butuh Servis',
+            default => 'Kendala Lainnya',
+        };
+
+        AuditLogger::record('asset.issue_reported', $asset, null, [
+            'asset_code' => $asset->asset_code,
+            'asset_name' => $asset->asset_name,
+            'issue_type' => $data['issue_type'],
+        ], $data['description'], $user, $request);
+
+        $recipientIds = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', (int) $user->id)
+            ->where(function ($q) use ($emp): void {
+                $q->whereHas('roles', fn ($r) => $r->whereIn('slug', ['super_admin', 'hr_admin']))
+                    ->orWhere(function ($b) use ($emp): void {
+                        $b->whereHas('roles', fn ($r) => $r->where('slug', 'branch_admin'))
+                            ->whereHas('branchScopes', fn ($bs) => $bs->where('branches.id', $emp->branch_id));
+                    });
+            })
+            ->pluck('id')
+            ->unique()
+            ->all();
+
+        $title = "Laporan Aset ({$issueLabel}): {$asset->asset_name}";
+        $body = "{$emp->full_name} melaporkan {$issueLabel} pada aset {$asset->asset_code}: {$data['description']}";
+        foreach ($recipientIds as $uid) {
+            AppNotifier::notifyUser(
+                (int) $uid,
+                'system',
+                $title,
+                $body,
+                '/perusahaan?tab=aset',
+                'EmployeeAsset',
+                (int) $asset->id,
+            );
+        }
+
+        return response()->json([
+            'message' => 'Laporan kendala aset berhasil dikirim ke tim HR.',
+        ]);
     }
 
     public function reprimands(Request $request): JsonResponse

@@ -226,6 +226,9 @@ export function TasksPanel({ items, options, canCreate }: Props) {
 
     const moveStage = (task: TaskRow, nextStatus: TaskStatus) => {
         if (task.status === nextStatus || !task.can_update_status) return;
+        if ((nextStatus === 'done' || task.status === 'done') && !task.can_complete) {
+            return;
+        }
         router.patch(
             `/perusahaan/tugas/${task.public_id}/status`,
             { status: nextStatus },
@@ -694,7 +697,10 @@ export function TasksPanel({ items, options, canCreate }: Props) {
                                                                 variant="ghost"
                                                                 size="sm"
                                                                 disabled={
-                                                                    !prevStage
+                                                                    !prevStage ||
+                                                                    (t.status ===
+                                                                        'done' &&
+                                                                        !t.can_complete)
                                                                 }
                                                                 title={
                                                                     prevStage
@@ -719,29 +725,41 @@ export function TasksPanel({ items, options, canCreate }: Props) {
                                                                           .shortLabel
                                                                     : ''}
                                                             </Button>
-                                                            {nextStage && (
-                                                                <Button
-                                                                    type="button"
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    onClick={() =>
-                                                                        moveStage(
-                                                                            t,
-                                                                            nextStage,
-                                                                        )
-                                                                    }
-                                                                    className="h-6 px-2 text-[11px]"
-                                                                >
-                                                                    {
-                                                                        STAGES[
-                                                                            idx +
-                                                                                1
-                                                                        ]
-                                                                            .shortLabel
-                                                                    }
-                                                                    <ArrowRight className="size-3" />
-                                                                </Button>
-                                                            )}
+                                                            {nextStage &&
+                                                                (nextStage !==
+                                                                    'done' ||
+                                                                    t.can_complete) && (
+                                                                    <Button
+                                                                        type="button"
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        onClick={() =>
+                                                                            moveStage(
+                                                                                t,
+                                                                                nextStage,
+                                                                            )
+                                                                        }
+                                                                        className="h-6 px-2 text-[11px]"
+                                                                    >
+                                                                        {
+                                                                            STAGES[
+                                                                                idx +
+                                                                                    1
+                                                                            ]
+                                                                                .shortLabel
+                                                                        }
+                                                                        <ArrowRight className="size-3" />
+                                                                    </Button>
+                                                                )}
+                                                            {nextStage ===
+                                                                'done' &&
+                                                                !t.can_complete && (
+                                                                    <span className="text-[10px] font-medium text-muted-foreground">
+                                                                        Menunggu
+                                                                        review
+                                                                        HR/pembuat
+                                                                    </span>
+                                                                )}
                                                         </div>
                                                     )}
                                                 </div>
@@ -833,7 +851,9 @@ export function TasksPanel({ items, options, canCreate }: Props) {
                                         </div>
                                     </div>
                                     <div className="flex shrink-0 items-center gap-2">
-                                        {t.can_update_status ? (
+                                        {t.can_update_status &&
+                                        (t.status !== 'done' ||
+                                            t.can_complete) ? (
                                             <Select
                                                 value={t.status}
                                                 onValueChange={(v) =>
@@ -847,7 +867,11 @@ export function TasksPanel({ items, options, canCreate }: Props) {
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
-                                                    {STAGES.map((s) => (
+                                                    {STAGES.filter(
+                                                        (s) =>
+                                                            s.key !== 'done' ||
+                                                            t.can_complete,
+                                                    ).map((s) => (
                                                         <SelectItem
                                                             key={s.key}
                                                             value={s.key}

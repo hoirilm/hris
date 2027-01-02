@@ -98,6 +98,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/onboarding', [CompanyController::class, 'onboarding'])->name('onboarding.index');
             Route::post('/onboarding/{item}/submit', [CompanyController::class, 'submitOnboardingItem'])->name('onboarding.submit');
             Route::get('/assets', [CompanyController::class, 'assets'])->name('assets.index');
+            Route::post('/assets/{asset}/report', [CompanyController::class, 'reportAssetIssue'])->name('assets.report');
             Route::get('/reprimands', [CompanyController::class, 'reprimands'])->name('reprimands.index');
             Route::post('/reprimands/{reprimand}/acknowledge', [CompanyController::class, 'acknowledgeReprimand'])->name('reprimands.acknowledge');
             Route::get('/directory', [CompanyController::class, 'directory'])->name('directory.index');
