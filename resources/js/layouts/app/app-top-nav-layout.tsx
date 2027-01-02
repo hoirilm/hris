@@ -93,30 +93,6 @@ export default function AppTopNavLayout({
         );
     };
 
-    const inboxItems = [
-        {
-            key: 'kehadiran',
-            label: 'Persetujuan Kehadiran',
-            count: navBadges?.kehadiran ?? 0,
-            href: '/kehadiran?tab=persetujuan',
-            icon: Clock,
-        },
-        {
-            key: 'reimbursement',
-            label: 'Reimbursement',
-            count: navBadges?.reimbursement ?? 0,
-            href: '/reimbursement?tab=persetujuan',
-            icon: Receipt,
-        },
-        {
-            key: 'payroll',
-            label: 'Payroll & Kasbon',
-            count: navBadges?.payroll ?? 0,
-            href: '/payroll?tab=proses',
-            icon: Wallet,
-        },
-    ];
-    const totalInbox = inboxItems.reduce((sum, item) => sum + item.count, 0);
     const unreadNotifs = notifications?.unread_count ?? 0;
 
     const branchScopeLabel =
@@ -164,6 +140,9 @@ export default function AppTopNavLayout({
                             {primaryNavItems.map((item) => {
                                 const Icon = item.icon;
                                 const active = isActivePrefix(item.href);
+                                const badgeCount = item.badgeKey
+                                    ? (navBadges?.[item.badgeKey] ?? 0)
+                                    : 0;
 
                                 return (
                                     <Link
@@ -179,6 +158,15 @@ export default function AppTopNavLayout({
                                     >
                                         <Icon className="hidden size-4 shrink-0 lg:block" />
                                         <span>{item.title}</span>
+                                        {badgeCount > 0 && (
+                                            <Badge
+                                                variant="warning"
+                                                className="h-4.5 min-w-4.5 justify-center px-1 text-[10px] leading-none tabular-nums"
+                                                aria-label={`${badgeCount} perlu persetujuan`}
+                                            >
+                                                {formatCount(badgeCount)}
+                                            </Badge>
+                                        )}
                                     </Link>
                                 );
                             })}
@@ -220,74 +208,24 @@ export default function AppTopNavLayout({
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    aria-label="Kotak masuk persetujuan"
+                                    aria-label="Notifikasi"
+                                    title="Notifikasi"
                                     className="relative size-9 text-muted-foreground hover:text-foreground"
                                 >
                                     <Bell className="size-4" />
-                                    {totalInbox > 0 ? (
+                                    {unreadNotifs > 0 && (
                                         <span
-                                            aria-label={`${totalInbox} antrean persetujuan`}
-                                            className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-slate-950 ring-2 ring-card tabular-nums dark:bg-amber-400"
+                                            aria-label={`${unreadNotifs} notifikasi belum dibaca`}
+                                            className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground ring-2 ring-card tabular-nums"
                                         >
-                                            {formatCount(totalInbox)}
+                                            {formatCount(unreadNotifs)}
                                         </span>
-                                    ) : (
-                                        unreadNotifs > 0 && (
-                                            <span
-                                                aria-label={`${unreadNotifs} notifikasi belum dibaca`}
-                                                className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-card"
-                                            />
-                                        )
                                     )}
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-80">
-                                <DropdownMenuLabel className="flex items-center justify-between text-xs">
-                                    <span>Antrean Persetujuan</span>
-                                    <Badge
-                                        variant={
-                                            totalInbox > 0
-                                                ? 'warning'
-                                                : 'secondary'
-                                        }
-                                        className="tabular-nums"
-                                    >
-                                        {totalInbox}
-                                    </Badge>
-                                </DropdownMenuLabel>
-                                <DropdownMenuSeparator />
-                                {inboxItems.map((item) => {
-                                    const Icon = item.icon;
-                                    return (
-                                        <DropdownMenuItem
-                                            key={item.key}
-                                            asChild
-                                        >
-                                            <Link
-                                                href={item.href}
-                                                className="flex cursor-pointer items-center justify-between gap-2"
-                                            >
-                                                <span className="flex items-center gap-2">
-                                                    <Icon className="size-4 text-muted-foreground" />
-                                                    <span>{item.label}</span>
-                                                </span>
-                                                <Badge
-                                                    variant={
-                                                        item.count > 0
-                                                            ? 'warning'
-                                                            : 'secondary'
-                                                    }
-                                                    className="tabular-nums"
-                                                >
-                                                    {item.count}
-                                                </Badge>
-                                            </Link>
-                                        </DropdownMenuItem>
-                                    );
-                                })}
-                                <DropdownMenuSeparator />
                                 <DropdownMenuLabel className="flex items-center justify-between gap-2 text-xs">
-                                    <span>Notifikasi Terbaru</span>
+                                    <span>Notifikasi</span>
                                     <Badge
                                         variant={
                                             unreadNotifs > 0
@@ -299,6 +237,7 @@ export default function AppTopNavLayout({
                                         {unreadNotifs} baru
                                     </Badge>
                                 </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
                                 {(notifications?.items ?? []).length === 0 ? (
                                     <div className="px-2 py-3 text-center text-xs text-muted-foreground">
                                         Belum ada notifikasi.
