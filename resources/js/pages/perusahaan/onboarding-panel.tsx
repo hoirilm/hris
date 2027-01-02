@@ -386,14 +386,14 @@ export function OnboardingPanel({
                                 </span>
                                 <Badge
                                     variant="outline"
-                                    className="text-[10px]"
+                                    className="text-[11px]"
                                 >
                                     {catLabel[it.category] ?? it.category}
                                 </Badge>
                                 {it.status === 'submitted' && (
                                     <Badge
                                         variant="warning"
-                                        className="text-[10px]"
+                                        className="text-[11px]"
                                     >
                                         Menunggu Verifikasi
                                     </Badge>
@@ -401,7 +401,7 @@ export function OnboardingPanel({
                                 {it.status === 'rejected' && (
                                     <Badge
                                         variant="destructive"
-                                        className="text-[10px]"
+                                        className="text-[11px]"
                                     >
                                         Perlu Perbaikan
                                     </Badge>
@@ -409,7 +409,7 @@ export function OnboardingPanel({
                                 {it.is_completed && (
                                     <Badge
                                         variant="success"
-                                        className="text-[10px]"
+                                        className="text-[11px]"
                                     >
                                         {it.is_auto
                                             ? 'Terverifikasi Sistem'
@@ -420,7 +420,7 @@ export function OnboardingPanel({
                                     it.verification_mode === 'hr_only' && (
                                         <Badge
                                             variant="secondary"
-                                            className="text-[10px]"
+                                            className="text-[11px]"
                                         >
                                             <Lock className="size-2.5" />
                                             Khusus HR

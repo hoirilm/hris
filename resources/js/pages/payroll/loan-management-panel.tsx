@@ -551,7 +551,7 @@ export function LoanManagementPanel({
                                                                     }}
                                                                 />
                                                             </div>
-                                                            <span className="text-[10px] text-muted-foreground tabular-nums">
+                                                            <span className="text-[11px] text-muted-foreground tabular-nums">
                                                                 {
                                                                     l.paid_installments_count
                                                                 }
@@ -595,7 +595,7 @@ export function LoanManagementPanel({
                                                                             ? 'warning'
                                                                             : 'outline'
                                                                     }
-                                                                    className="px-1.5 py-0 text-[10px]"
+                                                                    className="px-1.5 py-0 text-[11px]"
                                                                 >
                                                                     {l
                                                                         .finance_check
@@ -615,7 +615,7 @@ export function LoanManagementPanel({
                                                                 0 && (
                                                                 <Badge
                                                                     variant="warning"
-                                                                    className="px-1.5 py-0 text-[10px]"
+                                                                    className="px-1.5 py-0 text-[11px]"
                                                                 >
                                                                     +
                                                                     {
@@ -630,7 +630,7 @@ export function LoanManagementPanel({
                                                                 .exceeds_contract && (
                                                                 <Badge
                                                                     variant="destructive"
-                                                                    className="px-1.5 py-0 text-[10px]"
+                                                                    className="px-1.5 py-0 text-[11px]"
                                                                 >
                                                                     &gt; kontrak
                                                                 </Badge>
@@ -1030,7 +1030,7 @@ export function LoanManagementPanel({
                                                                 variant={installmentStatusVariant(
                                                                     inst.status,
                                                                 )}
-                                                                className="px-1.5 py-0 text-[10px]"
+                                                                className="px-1.5 py-0 text-[11px]"
                                                             >
                                                                 {detailLoan
                                                                     .installments

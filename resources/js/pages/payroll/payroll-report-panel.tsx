@@ -461,8 +461,8 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
                                                     <div
                                                         className={`w-full max-w-14 rounded-t-lg transition-all ${
                                                             isActive
-                                                                ? 'bg-teal-500 shadow-sm'
-                                                                : 'bg-teal-500/45 group-hover:bg-teal-500/80'
+                                                                ? 'bg-primary'
+                                                                : 'bg-primary/45 group-hover:bg-primary/80'
                                                         }`}
                                                         style={{
                                                             height: `${pct}%`,
@@ -543,10 +543,10 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
                                             onClick={() =>
                                                 setBreakdownMode('department')
                                             }
-                                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium ${
                                                 breakdownMode === 'department'
-                                                    ? 'bg-background shadow-xs'
-                                                    : 'text-muted-foreground'
+                                                    ? 'border-border bg-card text-foreground'
+                                                    : 'border-transparent text-muted-foreground'
                                             }`}
                                         >
                                             <Users className="size-3" />
@@ -557,10 +557,10 @@ export function PayrollReportPanel({ data }: { data: PayrollReportData }) {
                                             onClick={() =>
                                                 setBreakdownMode('branch')
                                             }
-                                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium ${
+                                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium ${
                                                 breakdownMode === 'branch'
-                                                    ? 'bg-background shadow-xs'
-                                                    : 'text-muted-foreground'
+                                                    ? 'border-border bg-card text-foreground'
+                                                    : 'border-transparent text-muted-foreground'
                                             }`}
                                         >
                                             <Building2 className="size-3" />

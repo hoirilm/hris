@@ -373,11 +373,12 @@ class AttendanceController extends Controller
                     ->when($reviewOnly, fn ($q) => $q->where('needs_review', true))
                     ->when($recapStatus !== '' && array_key_exists($recapStatus, self::STATUS_LABELS), fn ($q) => $q->where('status', $recapStatus))
                     ->when($recapSearch !== '', function (Builder $q) use ($recapSearch) {
-                        $like = '%'.mb_strtolower($recapSearch).'%';
-                        $q->whereHas('employee', fn (Builder $eq) => $eq
-                            ->whereRaw('LOWER(full_name) LIKE ?', [$like])
-                            ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
-                            ->orWhereHas('department', fn (Builder $dq) => $dq->whereRaw('LOWER(name) LIKE ?', [$like])));
+                        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($recapSearch)).'%';
+                        $q->whereHas('employee', fn (Builder $eq) => $eq->where(function (Builder $sub) use ($like) {
+                            $sub->whereRaw("LOWER(full_name) LIKE ? ESCAPE '\\'", [$like])
+                                ->orWhereRaw("LOWER(nip) LIKE ? ESCAPE '\\'", [$like])
+                                ->orWhereHas('department', fn (Builder $dq) => $dq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]));
+                        }));
                     })
                     ->orderBy('branch_id')
                     ->orderBy('employee_id');

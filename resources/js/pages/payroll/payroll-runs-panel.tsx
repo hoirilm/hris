@@ -946,7 +946,7 @@ export function PayrollRunsPanel({
                                                 }`}
                                             />
                                             <span
-                                                className={`mx-1.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 text-[10px] font-semibold transition-colors ${
+                                                className={`mx-1.5 flex size-6 shrink-0 items-center justify-center rounded-full border-2 text-[11px] font-semibold transition-colors ${
                                                     isDone
                                                         ? 'border-emerald-500 bg-emerald-500 text-white'
                                                         : isWaiting
@@ -1171,7 +1171,7 @@ export function PayrollRunsPanel({
                                             .length > 0 && (
                                             <Badge
                                                 variant="info"
-                                                className="px-1.5 py-0 text-[10px]"
+                                                className="px-1.5 py-0 text-[11px]"
                                             >
                                                 +
                                                 {
@@ -1185,7 +1185,7 @@ export function PayrollRunsPanel({
                                             .length > 0 && (
                                             <Badge
                                                 variant="outline"
-                                                className="px-1.5 py-0 text-[10px]"
+                                                className="px-1.5 py-0 text-[11px]"
                                             >
                                                 -
                                                 {
@@ -1254,7 +1254,7 @@ export function PayrollRunsPanel({
                                                                         ? 'warning'
                                                                         : 'info'
                                                                 }
-                                                                className="px-1.5 py-0 text-[10px]"
+                                                                className="px-1.5 py-0 text-[11px]"
                                                             >
                                                                 {formatSignedPct(
                                                                     sw.pct,

@@ -21,18 +21,18 @@ class GlobalSearchController extends Controller
 
         $allowedBranchIds = $user->accessibleBranchIds();
         $canSearchPin = $user->canManageEmployees();
-        $like = '%'.mb_strtolower($q).'%';
+        $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($q)).'%';
 
         $employees = Employee::query()
             ->with(['branch:id,code,name', 'jobPosition:id,name'])
             ->where('is_active', true)
             ->when($allowedBranchIds !== null, fn ($query) => $query->whereIn('branch_id', $allowedBranchIds))
             ->where(function ($sub) use ($like, $canSearchPin): void {
-                $sub->whereRaw('LOWER(full_name) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(work_email) LIKE ?', [$like]);
+                $sub->whereRaw("LOWER(full_name) LIKE ? ESCAPE '\\'", [$like])
+                    ->orWhereRaw("LOWER(nip) LIKE ? ESCAPE '\\'", [$like])
+                    ->orWhereRaw("LOWER(work_email) LIKE ? ESCAPE '\\'", [$like]);
                 if ($canSearchPin) {
-                    $sub->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ?", [$like]);
+                    $sub->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ? ESCAPE '\\'", [$like]);
                 }
             })
             ->orderBy('full_name')

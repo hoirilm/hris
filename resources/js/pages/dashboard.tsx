@@ -1252,7 +1252,7 @@ export default function Dashboard({
                                                                                         }
                                                                                     />
                                                                                 )}
-                                                                                <AvatarFallback className="text-[10px] font-medium">
+                                                                                <AvatarFallback className="text-[11px] font-medium">
                                                                                     {initialsOf(
                                                                                         emp.full_name,
                                                                                     )}

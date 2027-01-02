@@ -1308,49 +1308,54 @@ class CompanyController extends Controller
             'notes' => ['nullable', 'string', 'max:300'],
         ]);
 
-        $fromEmployeeId = $asset->employee_id;
-        $toEmployeeId = null;
-        $eventType = 'status_changed';
-        $status = $asset->status;
+        DB::transaction(function () use ($asset, $data, $user, $request): void {
+            /** @var EmployeeAsset $asset */
+            $asset = EmployeeAsset::query()->lockForUpdate()->findOrFail($asset->id);
 
-        if ($data['action'] === 'assign' || $data['action'] === 'transfer') {
-            $toEmployeeId = (int) $data['employee_id'];
-            $status = 'borrowed';
-            $eventType = $fromEmployeeId !== null ? 'transferred' : 'assigned';
-            $asset->update([
-                'employee_id' => $toEmployeeId,
-                'assigned_date' => now()->toDateString(),
-                'returned_date' => null,
-                'condition' => $data['condition'],
-                'status' => $status,
-            ]);
-        } elseif ($data['action'] === 'return') {
-            $status = $data['condition'] === 'damaged' ? 'damaged' : ($data['condition'] === 'lost' ? 'lost' : 'available');
-            $eventType = 'returned';
-            $asset->update([
-                'employee_id' => null,
-                'returned_date' => now()->toDateString(),
-                'condition' => $data['condition'],
-                'status' => $status,
-            ]);
-        } else {
-            $asset->update([
-                'condition' => $data['condition'],
-                'status' => $data['condition'] === 'lost' ? 'lost' : ($data['condition'] === 'damaged' && $asset->employee_id === null ? 'damaged' : $asset->status),
-            ]);
-        }
+            $fromEmployeeId = $asset->employee_id;
+            $toEmployeeId = null;
+            $eventType = 'status_changed';
+            $status = $asset->status;
 
-        AssetHandoverLog::query()->create([
-            'asset_id' => $asset->id,
-            'from_employee_id' => $fromEmployeeId,
-            'to_employee_id' => $toEmployeeId,
-            'event_type' => $eventType,
-            'condition' => $data['condition'],
-            'notes' => $data['notes'] ?? null,
-            'acted_by' => $user->id,
-        ]);
+            if ($data['action'] === 'assign' || $data['action'] === 'transfer') {
+                $toEmployeeId = (int) $data['employee_id'];
+                $status = 'borrowed';
+                $eventType = $fromEmployeeId !== null ? 'transferred' : 'assigned';
+                $asset->update([
+                    'employee_id' => $toEmployeeId,
+                    'assigned_date' => now()->toDateString(),
+                    'returned_date' => null,
+                    'condition' => $data['condition'],
+                    'status' => $status,
+                ]);
+            } elseif ($data['action'] === 'return') {
+                $status = $data['condition'] === 'damaged' ? 'damaged' : ($data['condition'] === 'lost' ? 'lost' : 'available');
+                $eventType = 'returned';
+                $asset->update([
+                    'employee_id' => null,
+                    'returned_date' => now()->toDateString(),
+                    'condition' => $data['condition'],
+                    'status' => $status,
+                ]);
+            } else {
+                $asset->update([
+                    'condition' => $data['condition'],
+                    'status' => $data['condition'] === 'lost' ? 'lost' : ($data['condition'] === 'damaged' && $asset->employee_id === null ? 'damaged' : $asset->status),
+                ]);
+            }
 
-        AuditLogger::record('asset.handover', $asset, ['employee_id' => $fromEmployeeId], ['event' => $eventType, 'employee_id' => $toEmployeeId, 'condition' => $data['condition']], null, $user, $request);
+            AssetHandoverLog::query()->create([
+                'asset_id' => $asset->id,
+                'from_employee_id' => $fromEmployeeId,
+                'to_employee_id' => $toEmployeeId,
+                'event_type' => $eventType,
+                'condition' => $data['condition'],
+                'notes' => $data['notes'] ?? null,
+                'acted_by' => $user->id,
+            ]);
+
+            AuditLogger::record('asset.handover', $asset, ['employee_id' => $fromEmployeeId], ['event' => $eventType, 'employee_id' => $toEmployeeId, 'condition' => $data['condition']], null, $user, $request);
+        });
 
         return back()->with('success', 'Riwayat serah terima aset berhasil diperbarui.');
     }

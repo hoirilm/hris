@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Company;
 use App\Models\UserNotification;
 use App\Services\ActionCounterService;
+use App\Services\AppNotifier;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -81,7 +82,7 @@ class HandleInertiaRequests extends Middleware
                         'type' => $n->type,
                         'title' => $n->title,
                         'body' => $n->body,
-                        'link_url' => $n->link_url,
+                        'link_url' => AppNotifier::safeInternalUrl($n->link_url),
                         'read_at' => $n->read_at?->toISOString(),
                         'created_at' => $n->created_at?->toISOString(),
                     ])

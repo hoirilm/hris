@@ -499,7 +499,7 @@ export function DisbursementPanel({
                                                         {c.is_taxable && (
                                                             <Badge
                                                                 variant="outline"
-                                                                className="px-1.5 py-0 text-[10px]"
+                                                                className="px-1.5 py-0 text-[11px]"
                                                             >
                                                                 PPh 21
                                                             </Badge>
@@ -507,7 +507,7 @@ export function DisbursementPanel({
                                                         {c.duplicate_hint && (
                                                             <Badge
                                                                 variant="destructive"
-                                                                className="px-1.5 py-0 text-[10px]"
+                                                                className="px-1.5 py-0 text-[11px]"
                                                                 title={
                                                                     c.duplicate_hint
                                                                 }
@@ -540,7 +540,7 @@ export function DisbursementPanel({
                                                         )}
                                                     </div>
                                                     {c.is_old_receipt && (
-                                                        <div className="text-[10px] text-amber-700 dark:text-amber-300">
+                                                        <div className="text-[11px] text-amber-700 dark:text-amber-300">
                                                             Nota {c.age_days}{' '}
                                                             hari
                                                         </div>
@@ -556,7 +556,7 @@ export function DisbursementPanel({
                                                         null &&
                                                         c.approved_amount <
                                                             c.amount && (
-                                                            <div className="text-[10px] text-muted-foreground line-through">
+                                                            <div className="text-[11px] text-muted-foreground line-through">
                                                                 {formatRupiah(
                                                                     c.amount,
                                                                 )}
@@ -574,7 +574,7 @@ export function DisbursementPanel({
                                                         ] ?? c.status}
                                                     </Badge>
                                                     {c.payment_reference && (
-                                                        <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                                        <div className="mt-0.5 text-[11px] text-muted-foreground">
                                                             Ref:{' '}
                                                             {
                                                                 c.payment_reference

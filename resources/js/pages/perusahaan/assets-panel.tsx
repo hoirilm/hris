@@ -251,7 +251,7 @@ export function AssetsPanel({ items, options, canManage }: Props) {
                                             {a.asset_code && (
                                                 <Badge
                                                     variant="outline"
-                                                    className="font-mono text-[10px]"
+                                                    className="font-mono text-[11px]"
                                                 >
                                                     {a.asset_code}
                                                 </Badge>

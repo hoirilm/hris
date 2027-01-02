@@ -6,6 +6,8 @@ import {
     Check,
     CheckCheck,
     CheckSquare,
+    ChevronLeft,
+    ChevronRight,
     ListChecks,
     MailOpen,
     Megaphone,
@@ -298,24 +300,65 @@ export default function NotifikasiIndex({
                 )}
 
                 {notifications.last_page > 1 && (
-                    <div className="flex justify-end gap-1.5">
-                        {notifications.links.map((link, idx) => (
-                            <Button
-                                key={idx}
-                                size="sm"
-                                variant={link.active ? 'default' : 'outline'}
-                                disabled={!link.url}
-                                onClick={() =>
-                                    link.url && router.visit(link.url)
-                                }
-                            >
-                                <span
-                                    dangerouslySetInnerHTML={{
-                                        __html: link.label,
-                                    }}
-                                />
-                            </Button>
-                        ))}
+                    <div className="flex items-center justify-end gap-1">
+                        {(() => {
+                            const prevUrl = notifications.links[0]?.url ?? null;
+                            const nextUrl =
+                                notifications.links[
+                                    notifications.links.length - 1
+                                ]?.url ?? null;
+                            const pageLinks = notifications.links.slice(1, -1);
+                            return (
+                                <>
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="outline"
+                                        className="size-8"
+                                        aria-label="Halaman sebelumnya"
+                                        disabled={!prevUrl}
+                                        onClick={() =>
+                                            prevUrl && router.visit(prevUrl)
+                                        }
+                                    >
+                                        <ChevronLeft className="size-4" />
+                                    </Button>
+                                    {pageLinks.map((link, idx) => (
+                                        <Button
+                                            key={`${link.label}-${idx}`}
+                                            type="button"
+                                            size="sm"
+                                            variant={
+                                                link.active
+                                                    ? 'default'
+                                                    : 'outline'
+                                            }
+                                            className="h-8 min-w-8 px-2 tabular-nums"
+                                            disabled={!link.url}
+                                            onClick={() =>
+                                                link.url &&
+                                                router.visit(link.url)
+                                            }
+                                        >
+                                            {link.label}
+                                        </Button>
+                                    ))}
+                                    <Button
+                                        type="button"
+                                        size="icon"
+                                        variant="outline"
+                                        className="size-8"
+                                        aria-label="Halaman berikutnya"
+                                        disabled={!nextUrl}
+                                        onClick={() =>
+                                            nextUrl && router.visit(nextUrl)
+                                        }
+                                    >
+                                        <ChevronRight className="size-4" />
+                                    </Button>
+                                </>
+                            );
+                        })()}
                     </div>
                 )}
 

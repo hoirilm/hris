@@ -378,7 +378,7 @@ export function MyClaimsPanel({
                                                         : 'Bebas'}
                                                 </span>
                                                 {u.monthly_limit !== null && (
-                                                    <span className="ml-1.5 text-[10px] text-muted-foreground">
+                                                    <span className="ml-1.5 text-[11px] text-muted-foreground">
                                                         /{' '}
                                                         {formatRupiah(
                                                             u.monthly_limit,

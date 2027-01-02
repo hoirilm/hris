@@ -175,7 +175,7 @@ export default function Bupot1721A1({
                 </div>
 
                 {/* Formal A4 Document */}
-                <article className="rounded-2xl border bg-card p-6 text-foreground shadow-sm md:p-8 print:rounded-none print:border-0 print:bg-white print:p-6 print:text-slate-950 print:shadow-none">
+                <article className="rounded-2xl border bg-card p-6 text-foreground md:p-8 print:rounded-none print:border-0 print:bg-white print:p-6 print:text-slate-950">
                     <header className="flex flex-col justify-between gap-2 border-b-2 border-foreground pb-4 sm:flex-row sm:items-start print:border-slate-900">
                         <div>
                             <div className="text-xs font-semibold tracking-wider text-muted-foreground uppercase print:text-slate-600">

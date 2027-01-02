@@ -75,6 +75,9 @@
             "@types:check",
             "@php artisan test"
         ],
+        "test:audit": [
+            "@php artisan test --compact tests/Feature/FullMenuSecurityAuditTest.php tests/Feature/SecurityHardeningTest.php tests/Feature/EmployeeTalentaProfileTest.php tests/Feature/PayrollModuleTest.php tests/Feature/ReimbursementVerificationTest.php tests/Feature/CompanyRelationalTest.php tests/Feature/NotificationSystemTest.php tests/Feature/NavActionBadgesTest.php"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
