@@ -16,7 +16,6 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
-import { TableSkeleton } from '@/components/table-skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -121,15 +120,6 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
           );
 
     useEffect(() => {
-        const removeStart = router.on('start', () => setLoading(true));
-        const removeFinish = router.on('finish', () => setLoading(false));
-        return () => {
-            removeStart();
-            removeFinish();
-        };
-    }, []);
-
-    useEffect(() => {
         setSelectedIds([]);
     }, [
         employees.current_page,
@@ -147,7 +137,13 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
             Object.fromEntries(
                 Object.entries(merged).filter(([, v]) => v !== ''),
             ),
-            { preserveState: true, replace: true },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+                onStart: () => setLoading(true),
+                onFinish: () => setLoading(false),
+            },
         );
     };
 
@@ -471,14 +467,12 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                 )}
 
                 {/* Mobile Card List (< 640px) */}
-                <div className="space-y-3 sm:hidden">
-                    {loading ? (
-                        <Card>
-                            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-                                Memuat data karyawan...
-                            </CardContent>
-                        </Card>
-                    ) : employees.data.length === 0 ? (
+                <div
+                    className={`space-y-3 transition-opacity sm:hidden ${
+                        loading ? 'pointer-events-none opacity-60' : ''
+                    }`}
+                >
+                    {employees.data.length === 0 ? (
                         <Card>
                             <CardContent className="p-0">
                                 <EmptyState
@@ -636,13 +630,14 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                     )}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-border/70">
-                                {loading ? (
-                                    <TableSkeleton
-                                        rows={6}
-                                        columns={visibleColCount}
-                                    />
-                                ) : employees.data.length === 0 ? (
+                            <tbody
+                                className={`divide-y divide-border/70 transition-opacity ${
+                                    loading
+                                        ? 'pointer-events-none opacity-60'
+                                        : ''
+                                }`}
+                            >
+                                {employees.data.length === 0 ? (
                                     <tr>
                                         <td colSpan={visibleColCount}>
                                             <EmptyState
@@ -658,6 +653,19 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                                             setQ('');
                                                             router.get(
                                                                 '/karyawan',
+                                                                {},
+                                                                {
+                                                                    preserveState: true,
+                                                                    preserveScroll: true,
+                                                                    onStart: () =>
+                                                                        setLoading(
+                                                                            true,
+                                                                        ),
+                                                                    onFinish: () =>
+                                                                        setLoading(
+                                                                            false,
+                                                                        ),
+                                                                },
                                                             );
                                                         }}
                                                     >
@@ -828,6 +836,9 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                                     link.url &&
                                     router.visit(link.url, {
                                         preserveState: true,
+                                        preserveScroll: true,
+                                        onStart: () => setLoading(true),
+                                        onFinish: () => setLoading(false),
                                     })
                                 }
                             >
