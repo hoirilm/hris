@@ -24,7 +24,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
     return (
-        <div className="flex w-full max-w-4xl flex-col gap-5">
+        <div className="flex w-full flex-col gap-5">
             <div className="space-y-1">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                     Pengaturan Akun
