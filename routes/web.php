@@ -4,9 +4,11 @@ use App\Http\Controllers\Hris\AttachmentController;
 use App\Http\Controllers\Hris\AttendanceController;
 use App\Http\Controllers\Hris\AuditLogController;
 use App\Http\Controllers\Hris\BranchController;
+use App\Http\Controllers\Hris\CompanyController;
 use App\Http\Controllers\Hris\DashboardController;
 use App\Http\Controllers\Hris\EmployeeController;
 use App\Http\Controllers\Hris\GlobalSearchController;
+use App\Http\Controllers\Hris\NotificationController;
 use App\Http\Controllers\Hris\OrganizationController;
 use App\Http\Controllers\Hris\PayrollController;
 use App\Http\Controllers\Hris\ReimbursementController;
@@ -70,6 +72,46 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/organisasi/jabatan/{position}', [OrganizationController::class, 'destroyPosition'])->name('jabatan.destroy');
 
         Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit.index');
+        Route::get('/audit-log/export', [AuditLogController::class, 'export'])->middleware('throttle:10,1')->name('audit.export');
+    });
+
+    // Modul Perusahaan (Company Relational: Pengumuman, Dokumen, Polling, Tugas, Onboarding, Aset, SP)
+    Route::prefix('perusahaan')->name('perusahaan.')->group(function () {
+        Route::get('/', [CompanyController::class, 'index'])->name('index');
+
+        Route::post('/pengumuman', [CompanyController::class, 'storeAnnouncement'])->name('announcements.store');
+        Route::post('/pengumuman/{announcement}/baca', [CompanyController::class, 'markAnnouncementRead'])->name('announcements.read');
+        Route::delete('/pengumuman/{announcement}', [CompanyController::class, 'destroyAnnouncement'])->name('announcements.destroy');
+
+        Route::post('/dokumen', [CompanyController::class, 'storeFile'])->name('files.store');
+        Route::delete('/dokumen/{companyFile}', [CompanyController::class, 'destroyFile'])->name('files.destroy');
+
+        Route::post('/polling', [CompanyController::class, 'storePoll'])->name('polls.store');
+        Route::post('/polling/{poll}/vote', [CompanyController::class, 'votePoll'])->name('polls.vote');
+        Route::post('/polling/{poll}/tutup', [CompanyController::class, 'closePoll'])->name('polls.close');
+
+        Route::post('/tugas', [CompanyController::class, 'storeTask'])->name('tasks.store');
+        Route::patch('/tugas/{task}/status', [CompanyController::class, 'updateTaskStatus'])->name('tasks.status');
+        Route::delete('/tugas/{task}', [CompanyController::class, 'destroyTask'])->name('tasks.destroy');
+
+        Route::post('/onboarding/template', [CompanyController::class, 'storeOnboardingTemplate'])->name('onboarding.template.store');
+        Route::delete('/onboarding/template/{template}', [CompanyController::class, 'destroyOnboardingTemplate'])->name('onboarding.template.destroy');
+        Route::post('/onboarding/terapkan', [CompanyController::class, 'assignOnboarding'])->name('onboarding.assign');
+        Route::patch('/onboarding/item/{item}/toggle', [CompanyController::class, 'toggleOnboardingItem'])->name('onboarding.item.toggle');
+
+        Route::post('/aset', [CompanyController::class, 'storeAsset'])->name('assets.store');
+        Route::post('/aset/{asset}/serah-terima', [CompanyController::class, 'handoverAsset'])->name('assets.handover');
+
+        Route::post('/sp', [CompanyController::class, 'storeReprimand'])->name('reprimands.store');
+        Route::post('/sp/{reprimand}/konfirmasi', [CompanyController::class, 'acknowledgeReprimand'])->name('reprimands.acknowledge');
+        Route::post('/sp/{reprimand}/cabut', [CompanyController::class, 'revokeReprimand'])->name('reprimands.revoke');
+    });
+
+    // Pusat Notifikasi Persisten
+    Route::prefix('notifikasi')->name('notifikasi.')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::post('/baca-semua', [NotificationController::class, 'markAllRead'])->name('read-all');
+        Route::post('/{notification}/baca', [NotificationController::class, 'markRead'])->name('read');
     });
 
     // Modul Tahap 2A: Kehadiran, Fingerprint, Cuti & Lembur

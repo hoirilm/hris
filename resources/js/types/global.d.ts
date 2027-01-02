@@ -7,6 +7,23 @@ declare module 'react' {
     }
 }
 
+export type SharedNotification = {
+    public_id: string;
+    type:
+        | 'announcement'
+        | 'task'
+        | 'reprimand'
+        | 'onboarding'
+        | 'poll'
+        | 'approval'
+        | 'system';
+    title: string;
+    body: string | null;
+    link_url: string | null;
+    read_at: string | null;
+    created_at: string | null;
+};
+
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
@@ -15,6 +32,10 @@ declare module '@inertiajs/core' {
             auth: Auth;
             flash: FlashMessages;
             navBadges?: NavBadges;
+            notifications?: {
+                unread_count: number;
+                items: SharedNotification[];
+            };
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

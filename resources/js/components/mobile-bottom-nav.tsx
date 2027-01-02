@@ -1,5 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    Bell,
+    Building2,
     ChevronRight,
     Clock,
     LayoutGrid,
@@ -68,7 +70,10 @@ export function MobileBottomNav() {
         title: string;
         href: string;
         icon: typeof MapPin;
-    }> = [];
+    }> = [
+        { title: 'Hub Perusahaan', href: '/perusahaan', icon: Building2 },
+        { title: 'Pusat Notifikasi', href: '/notifikasi', icon: Bell },
+    ];
     if (perms?.manage_settings) {
         settingsLinks.push(
             { title: 'Cabang & GPS', href: '/pengaturan/cabang', icon: MapPin },

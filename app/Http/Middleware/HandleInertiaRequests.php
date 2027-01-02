@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Company;
+use App\Models\UserNotification;
 use App\Services\ActionCounterService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -67,6 +68,25 @@ class HandleInertiaRequests extends Middleware
                 'reimbursement' => 0,
                 'payroll' => 0,
             ],
+            'notifications' => fn () => $user ? [
+                'unread_count' => UserNotification::query()->where('user_id', $user->id)->whereNull('read_at')->count(),
+                'items' => UserNotification::query()
+                    ->where('user_id', $user->id)
+                    ->orderByDesc('id')
+                    ->limit(6)
+                    ->get(['public_id', 'type', 'title', 'body', 'link_url', 'read_at', 'created_at'])
+                    ->map(fn (UserNotification $n) => [
+                        'public_id' => $n->public_id,
+                        'type' => $n->type,
+                        'title' => $n->title,
+                        'body' => $n->body,
+                        'link_url' => $n->link_url,
+                        'read_at' => $n->read_at?->toISOString(),
+                        'created_at' => $n->created_at?->toISOString(),
+                    ])
+                    ->values()
+                    ->all(),
+            ] : ['unread_count' => 0, 'items' => []],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

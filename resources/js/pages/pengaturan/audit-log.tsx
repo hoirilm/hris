@@ -1,5 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import {
+    Download,
     ExternalLink,
     Eye,
     MapPin,
@@ -53,7 +54,14 @@ type Props = {
         last_page: number;
         links: Array<{ url: string | null; label: string; active: boolean }>;
     };
-    filters: { action: string; source: string };
+    filters: {
+        action: string;
+        source: string;
+        actor?: string;
+        entity_type?: string;
+        date_from?: string;
+        date_to?: string;
+    };
 };
 
 function SourceBadge({ source }: { source: string }) {
@@ -84,18 +92,37 @@ function SourceBadge({ source }: { source: string }) {
 export default function AuditLogPage({ logs, filters }: Props) {
     const [action, setAction] = useState(filters.action);
     const [source, setSource] = useState(filters.source || 'all');
+    const [actor, setActor] = useState(filters.actor || '');
+    const [entityType, setEntityType] = useState(filters.entity_type || '');
+    const [dateFrom, setDateFrom] = useState(filters.date_from || '');
+    const [dateTo, setDateTo] = useState(filters.date_to || '');
     const [selectedLog, setSelectedLog] = useState<LogRow | null>(null);
+
+    const buildParams = (
+        nextAction = action,
+        nextSource = source,
+        nextActor = actor,
+        nextEntity = entityType,
+        nextFrom = dateFrom,
+        nextTo = dateTo,
+    ) => ({
+        ...(nextAction.trim() ? { action: nextAction.trim() } : {}),
+        ...(nextSource !== 'all' ? { source: nextSource } : {}),
+        ...(nextActor.trim() ? { actor: nextActor.trim() } : {}),
+        ...(nextEntity.trim() ? { entity_type: nextEntity.trim() } : {}),
+        ...(nextFrom ? { date_from: nextFrom } : {}),
+        ...(nextTo ? { date_to: nextTo } : {}),
+    });
 
     const applyFilters = (nextAction: string, nextSource: string) => {
         router.get(
             '/pengaturan/audit-log',
-            {
-                ...(nextAction.trim() ? { action: nextAction.trim() } : {}),
-                ...(nextSource !== 'all' ? { source: nextSource } : {}),
-            },
+            buildParams(nextAction, nextSource),
             { preserveState: true },
         );
     };
+
+    const exportHref = `/pengaturan/audit-log/export?${new URLSearchParams(buildParams()).toString()}`;
 
     const previewJson = (val: Record<string, unknown> | null) => {
         if (!val || Object.keys(val).length === 0) return '-';
@@ -154,11 +181,43 @@ export default function AuditLogPage({ logs, filters }: Props) {
                         <Input
                             value={action}
                             onChange={(e) => setAction(e.target.value)}
-                            placeholder="Filter aksi (mis. employee.)"
-                            className="h-9 w-52 text-xs"
+                            placeholder="Aksi (mis. employee.)"
+                            className="h-9 w-40 text-xs"
+                        />
+                        <Input
+                            value={actor}
+                            onChange={(e) => setActor(e.target.value)}
+                            placeholder="Nama/email pelaku"
+                            className="h-9 w-40 text-xs"
+                        />
+                        <Input
+                            value={entityType}
+                            onChange={(e) => setEntityType(e.target.value)}
+                            placeholder="Entitas"
+                            className="h-9 w-28 text-xs"
+                        />
+                        <Input
+                            type="date"
+                            value={dateFrom}
+                            onChange={(e) => setDateFrom(e.target.value)}
+                            aria-label="Dari tanggal"
+                            className="h-9 w-36 text-xs"
+                        />
+                        <Input
+                            type="date"
+                            value={dateTo}
+                            onChange={(e) => setDateTo(e.target.value)}
+                            aria-label="Sampai tanggal"
+                            className="h-9 w-36 text-xs"
                         />
                         <Button type="submit" variant="outline" size="sm">
                             Filter
+                        </Button>
+                        <Button variant="outline" size="sm" asChild>
+                            <a href={exportHref}>
+                                <Download className="size-3.5" />
+                                CSV
+                            </a>
                         </Button>
                     </form>
                 </div>

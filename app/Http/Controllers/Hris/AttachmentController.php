@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
+use App\Models\Announcement;
 use App\Models\Attachment;
 use App\Models\AttendanceImport;
 use App\Models\AttendanceRecord;
+use App\Models\CompanyFile;
 use App\Models\EmployeeDocument;
+use App\Models\EmployeeReprimand;
 use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
 use App\Models\Reimbursement;
@@ -66,6 +69,23 @@ class AttachmentController extends Controller
             $isManager = $emp !== null && $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
             $sameBranchOrScope = $emp !== null && ($branchIds === null || in_array((int) $emp->branch_id, $branchIds, true));
             $allowed = $isSelf || $isManager || $sameBranchOrScope || $user->hasRole(['super_admin', 'hr_admin', 'branch_admin', 'payroll_finance']);
+        } elseif ($companyFile = CompanyFile::query()->where('attachment_id', $attachment->id)->first()) {
+            $emp = $user->employee;
+            $inScope = $companyFile->target_scope === 'all'
+                || ($emp !== null && $companyFile->target_scope === 'branch' && (int) $emp->branch_id === (int) $companyFile->target_branch_id)
+                || ($emp !== null && $companyFile->target_scope === 'department' && (int) $emp->department_id === (int) $companyFile->target_department_id);
+            $allowed = $user->canManageSettings() || ($companyFile->is_active && $inScope);
+        } elseif ($announcement = Announcement::query()->where('attachment_id', $attachment->id)->first()) {
+            $emp = $user->employee;
+            $inScope = $announcement->target_scope === 'all'
+                || ($emp !== null && $announcement->target_scope === 'branch' && (int) $emp->branch_id === (int) $announcement->target_branch_id)
+                || ($emp !== null && $announcement->target_scope === 'department' && (int) $emp->department_id === (int) $announcement->target_department_id);
+            $allowed = $user->canManageSettings() || $inScope;
+        } elseif (($reprimand = EmployeeReprimand::query()->with('employee:id,branch_id,user_id,manager_id')->where('attachment_id', $attachment->id)->first()) && $reprimand->employee) {
+            $emp = $reprimand->employee;
+            $isSelf = $user->employee?->id === $emp->id;
+            $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
+            $allowed = $isSelf || $isManager || $user->canManageSettings();
         } elseif ($import = AttendanceImport::query()->where('attachment_id', $attachment->id)->first()) {
             $allowed = $user->canManageAttendance() && ($branchIds === null || in_array((int) $import->branch_id, $branchIds, true));
         } elseif ($user->hasRole(['super_admin', 'hr_admin', 'payroll_finance'])) {

@@ -5,9 +5,10 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'employee_id', 'asset_name', 'category', 'asset_code',
+    'employee_id', 'branch_id', 'asset_name', 'category', 'asset_code',
     'assigned_date', 'returned_date', 'condition', 'status',
     'notes', 'created_by',
 ])]
@@ -27,6 +28,18 @@ class EmployeeAsset extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(Employee::class);
+    }
+
+    /** @return BelongsTo<Branch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /** @return HasMany<AssetHandoverLog, $this> */
+    public function handovers(): HasMany
+    {
+        return $this->hasMany(AssetHandoverLog::class, 'asset_id')->orderByDesc('id');
     }
 
     /** @return BelongsTo<User, $this> */

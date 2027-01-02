@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     Bell,
+    Building2,
     Clock,
     HelpCircle,
     LayoutGrid,
@@ -54,6 +55,7 @@ const primaryNavItems: Array<{
         icon: Receipt,
         badgeKey: 'reimbursement',
     },
+    { title: 'Perusahaan', href: '/perusahaan', icon: Building2 },
 ];
 
 const formatCount = (n: number) => (n > 99 ? '99+' : String(n));
@@ -62,7 +64,7 @@ export default function AppTopNavLayout({
     children,
     breadcrumbs = [],
 }: AppLayoutProps) {
-    const { auth, flash, navBadges } = usePage().props;
+    const { auth, flash, navBadges, notifications } = usePage().props;
     const { isCurrentUrl } = useCurrentUrl();
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
@@ -115,6 +117,8 @@ export default function AppTopNavLayout({
         },
     ];
     const totalInbox = inboxItems.reduce((sum, item) => sum + item.count, 0);
+    const unreadNotifs = notifications?.unread_count ?? 0;
+    const totalBellBadge = totalInbox + unreadNotifs;
 
     const branchScopeLabel =
         auth?.user?.branch_scopes && auth.user.branch_scopes.length > 0
@@ -221,17 +225,17 @@ export default function AppTopNavLayout({
                                     className="relative size-9 text-muted-foreground hover:text-foreground"
                                 >
                                     <Bell className="size-4" />
-                                    {totalInbox > 0 && (
+                                    {totalBellBadge > 0 && (
                                         <span
-                                            aria-label={`${totalInbox} perlu tindakan`}
+                                            aria-label={`${totalBellBadge} perlu tindakan atau belum dibaca`}
                                             className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-slate-950 ring-2 ring-card tabular-nums dark:bg-amber-400"
                                         >
-                                            {formatCount(totalInbox)}
+                                            {formatCount(totalBellBadge)}
                                         </span>
                                     )}
                                 </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-64">
+                            <DropdownMenuContent align="end" className="w-80">
                                 <DropdownMenuLabel className="flex items-center justify-between text-xs">
                                     <span>Antrean Persetujuan</span>
                                     <Badge
@@ -275,6 +279,65 @@ export default function AppTopNavLayout({
                                         </DropdownMenuItem>
                                     );
                                 })}
+                                <DropdownMenuSeparator />
+                                <DropdownMenuLabel className="flex items-center justify-between text-xs">
+                                    <span>Notifikasi Terbaru</span>
+                                    <Badge
+                                        variant={
+                                            unreadNotifs > 0
+                                                ? 'warning'
+                                                : 'secondary'
+                                        }
+                                        className="tabular-nums"
+                                    >
+                                        {unreadNotifs} baru
+                                    </Badge>
+                                </DropdownMenuLabel>
+                                {(notifications?.items ?? []).length === 0 ? (
+                                    <div className="px-2 py-3 text-center text-xs text-muted-foreground">
+                                        Belum ada notifikasi.
+                                    </div>
+                                ) : (
+                                    (notifications?.items ?? [])
+                                        .slice(0, 4)
+                                        .map((n) => (
+                                            <DropdownMenuItem
+                                                key={n.public_id}
+                                                asChild
+                                            >
+                                                <Link
+                                                    href={
+                                                        n.link_url ||
+                                                        '/notifikasi'
+                                                    }
+                                                    className="flex cursor-pointer flex-col items-start gap-0.5 py-2"
+                                                >
+                                                    <span className="flex w-full items-center gap-1.5 text-xs font-medium text-foreground">
+                                                        {!n.read_at && (
+                                                            <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                                                        )}
+                                                        <span className="truncate">
+                                                            {n.title}
+                                                        </span>
+                                                    </span>
+                                                    {n.body && (
+                                                        <span className="line-clamp-1 text-[11px] text-muted-foreground">
+                                                            {n.body}
+                                                        </span>
+                                                    )}
+                                                </Link>
+                                            </DropdownMenuItem>
+                                        ))
+                                )}
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem asChild>
+                                    <Link
+                                        href="/notifikasi"
+                                        className="flex cursor-pointer justify-center text-xs font-medium text-primary"
+                                    >
+                                        Lihat semua notifikasi
+                                    </Link>
+                                </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
 
