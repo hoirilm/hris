@@ -435,4 +435,68 @@ class ReimbursementVerificationTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_reimbursement_audit_hardening_lazy_tabs_notifications_and_wildcard_escape(): void
+    {
+        Carbon::setTestNow('2026-12-28');
+        [$finUser] = $this->makeEmpUser(Role::PAYROLL_FINANCE, 'FIN-RA', null);
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-RA', null);
+
+        // Submit claim -> notifies Finance since employee has no manager
+        $this->actingAs($empUser)->post('/reimbursement', [
+            'category_id' => $this->internet->id,
+            'transaction_date' => '2026-12-20',
+            'merchant' => 'Biznet Home',
+            'amount' => 150000,
+            'description' => 'Tagihan internet',
+            'receipt' => UploadedFile::fake()->image('struk.jpg'),
+        ])->assertRedirect();
+
+        $claim = Reimbursement::query()->where('employee_id', $emp->id)->firstOrFail();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $finUser->id,
+            'entity_type' => 'Reimbursement',
+            'entity_id' => $claim->id,
+        ]);
+
+        // Lazy tab loading on klaim keeps management queues empty while keeping accurate badge count
+        $this->actingAs($finUser)->get('/reimbursement?tab=klaim')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('pendingQueue', [])
+                ->where('pendingApprovalCount', 1)
+                ->where('financeRecords.data', [])
+                ->where('availableMonths', [])
+            );
+
+        // Wildcard % in search is escaped & invalid month 2026-13 does not crash
+        $this->actingAs($finUser)->get('/reimbursement?tab=pencairan&search=%25&month=2026-13')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('financeRecords.total', 0)
+            );
+
+        // Decide & Pay attach entity_type / entity_id to employee notifications
+        $this->actingAs($finUser)->post("/reimbursement/{$claim->public_id}/keputusan", [
+            'decision' => 'approve',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $empUser->id,
+            'title' => 'Status Reimbursement Diperbarui',
+            'entity_type' => 'Reimbursement',
+            'entity_id' => $claim->id,
+        ]);
+
+        $this->actingAs($finUser)->post("/reimbursement/{$claim->public_id}/bayar", [
+            'paid_date' => '2026-12-28',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $empUser->id,
+            'title' => 'Reimbursement Telah Dicairkan',
+            'entity_type' => 'Reimbursement',
+            'entity_id' => $claim->id,
+        ]);
+
+        Carbon::setTestNow();
+    }
 }

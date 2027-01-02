@@ -9,6 +9,7 @@ use App\Models\ReimbursementCategory;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -48,6 +49,54 @@ class ReimbursementService
     }
 
     /**
+     * Batch-compute monthly & annual usage for all given categories in a single SQL query.
+     *
+     * @param  Collection<int, ReimbursementCategory>  $categories
+     * @return array<int, array{monthly_used: int, monthly_limit: int|null, annual_used: int, annual_limit: int|null}>
+     */
+    public function usageSummariesForCategories(Employee $employee, Collection $categories, string $dateStr): array
+    {
+        if ($categories->isEmpty()) {
+            return [];
+        }
+
+        $dt = Carbon::parse($dateStr);
+        $yearStart = $dt->copy()->startOfYear()->toDateString();
+        $yearEnd = $dt->copy()->endOfYear()->toDateString();
+        $monthStart = $dt->copy()->startOfMonth()->toDateString();
+        $monthEnd = $dt->copy()->endOfMonth()->toDateString();
+        $activeStatuses = ['pending_manager', 'pending_finance', 'approved', 'paid'];
+
+        $rows = Reimbursement::query()
+            ->where('employee_id', $employee->id)
+            ->whereIn('category_id', $categories->pluck('id')->all())
+            ->whereIn('status', $activeStatuses)
+            ->whereBetween('transaction_date', [$yearStart, $yearEnd])
+            ->selectRaw(
+                'category_id, '
+                .'SUM(COALESCE(approved_amount, amount)) as annual_used, '
+                .'SUM(CASE WHEN transaction_date BETWEEN ? AND ? THEN COALESCE(approved_amount, amount) ELSE 0 END) as monthly_used',
+                [$monthStart, $monthEnd],
+            )
+            ->groupBy('category_id')
+            ->get()
+            ->keyBy('category_id');
+
+        $result = [];
+        foreach ($categories as $cat) {
+            $row = $rows->get($cat->id);
+            $result[(int) $cat->id] = [
+                'monthly_used' => (int) ($row->monthly_used ?? 0),
+                'monthly_limit' => $cat->monthly_limit,
+                'annual_used' => (int) ($row->annual_used ?? 0),
+                'annual_limit' => $cat->annual_limit,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
      * @param  array{category_id: int, transaction_date: string, merchant: string, amount: int, description: string, payout_method?: string}  $data
      */
     public function submit(Employee $employee, array $data, ?UploadedFile $receipt, User $actor): Reimbursement
@@ -70,6 +119,9 @@ class ReimbursementService
         $initialStatus = $hasManagerUser ? 'pending_manager' : 'pending_finance';
 
         return DB::transaction(function () use ($employee, $category, $data, $amount, $receipt, $initialStatus, $actor): Reimbursement {
+            // Serialize concurrent submissions per employee so monthly/annual caps cannot be bypassed
+            Employee::query()->lockForUpdate()->findOrFail($employee->id);
+
             $usage = $this->usageSummary($employee, $category, $data['transaction_date']);
 
             if ($usage['monthly_limit'] !== null && ($usage['monthly_used'] + $amount) > $usage['monthly_limit']) {
@@ -128,38 +180,39 @@ class ReimbursementService
         ?string $payoutMethod = null,
         ?int $approvedAmount = null,
     ): Reimbursement {
-        if (! in_array($claim->status, ['pending_manager', 'pending_finance'], true)) {
-            throw ValidationException::withMessages([
-                'decision' => 'Klaim ini sudah tidak menunggu persetujuan.',
-            ]);
-        }
-
-        /** @var Employee $employee */
-        $employee = $claim->employee()->with('manager:id,user_id')->firstOrFail();
-        $isDirectManager = $employee->manager !== null && (int) $employee->manager->user_id === (int) $actor->id;
-        $isFinance = $actor->canManageReimbursements();
-
-        if ($claim->status === 'pending_manager') {
-            abort_unless($isDirectManager || $isFinance, 403, 'Anda tidak berwenang memproses klaim ini.');
-        } else {
-            abort_unless($isFinance, 403, 'Verifikasi & persetujuan akhir klaim hanya dapat dilakukan Finance/Super Admin.');
-        }
-
-        if ($employee->user_id !== null && (int) $employee->user_id === (int) $actor->id && ! $actor->hasRole('super_admin')) {
-            abort(403, 'Anda tidak dapat menyetujui klaim reimbursement Anda sendiri.');
-        }
-
-        if ($decision === 'approve' && $approvedAmount !== null) {
-            if ($approvedAmount < 1000 || $approvedAmount > $claim->amount) {
-                throw ValidationException::withMessages([
-                    'approved_amount' => 'Nominal yang disetujui harus antara Rp 1.000 hingga nominal pengajuan (Rp '.number_format($claim->amount, 0, ',', '.').').',
-                ]);
-            }
-        }
-
-        return DB::transaction(function () use ($claim, $actor, $decision, $note, $payoutMethod, $approvedAmount, $isDirectManager, $isFinance): Reimbursement {
+        return DB::transaction(function () use ($claim, $actor, $decision, $note, $payoutMethod, $approvedAmount): Reimbursement {
             /** @var Reimbursement $locked */
             $locked = Reimbursement::query()->lockForUpdate()->findOrFail($claim->id);
+
+            if (! in_array($locked->status, ['pending_manager', 'pending_finance'], true)) {
+                throw ValidationException::withMessages([
+                    'decision' => 'Klaim ini sudah tidak menunggu persetujuan.',
+                ]);
+            }
+
+            /** @var Employee $employee */
+            $employee = $locked->employee()->with('manager:id,user_id')->firstOrFail();
+            $isDirectManager = $employee->manager !== null && (int) $employee->manager->user_id === (int) $actor->id;
+            $isFinance = $actor->canManageReimbursements();
+
+            if ($locked->status === 'pending_manager') {
+                abort_unless($isDirectManager || $isFinance, 403, 'Anda tidak berwenang memproses klaim ini.');
+            } else {
+                abort_unless($isFinance, 403, 'Verifikasi & persetujuan akhir klaim hanya dapat dilakukan Finance/Super Admin.');
+            }
+
+            if ($employee->user_id !== null && (int) $employee->user_id === (int) $actor->id && ! $actor->hasRole('super_admin')) {
+                abort(403, 'Anda tidak dapat menyetujui klaim reimbursement Anda sendiri.');
+            }
+
+            if ($decision === 'approve' && $approvedAmount !== null) {
+                if ($approvedAmount < 1000 || $approvedAmount > $locked->amount) {
+                    throw ValidationException::withMessages([
+                        'approved_amount' => 'Nominal yang disetujui harus antara Rp 1.000 hingga nominal pengajuan (Rp '.number_format($locked->amount, 0, ',', '.').').',
+                    ]);
+                }
+            }
+
             $oldStatus = $locked->status;
 
             if ($decision === 'reject') {
@@ -346,16 +399,21 @@ class ReimbursementService
         $ownerUserId = $claim->employee()->value('user_id');
         abort_unless((int) $ownerUserId === (int) $actor->id || $actor->hasRole('super_admin'), 403);
 
-        if (! in_array($claim->status, ['pending_manager', 'pending_finance'], true)) {
-            throw ValidationException::withMessages([
-                'cancel' => 'Hanya klaim yang masih menunggu persetujuan yang dapat dibatalkan.',
-            ]);
-        }
+        return DB::transaction(function () use ($claim, $actor): Reimbursement {
+            /** @var Reimbursement $locked */
+            $locked = Reimbursement::query()->lockForUpdate()->findOrFail($claim->id);
 
-        $oldStatus = $claim->status;
-        $claim->update(['status' => 'cancelled']);
-        AuditLogger::record('reimbursement.cancelled', $claim, ['status' => $oldStatus], ['status' => 'cancelled'], null, $actor);
+            if (! in_array($locked->status, ['pending_manager', 'pending_finance'], true)) {
+                throw ValidationException::withMessages([
+                    'cancel' => 'Hanya klaim yang masih menunggu persetujuan yang dapat dibatalkan.',
+                ]);
+            }
 
-        return $claim->refresh();
+            $oldStatus = $locked->status;
+            $locked->update(['status' => 'cancelled']);
+            AuditLogger::record('reimbursement.cancelled', $locked, ['status' => $oldStatus], ['status' => 'cancelled'], null, $actor);
+
+            return $locked->refresh();
+        });
     }
 }

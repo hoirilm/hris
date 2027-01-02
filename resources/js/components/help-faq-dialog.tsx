@@ -150,8 +150,17 @@ const faqItems: FaqItem[] = [
         id: 'reimb-alur',
         category: 'reimbursement',
         question: 'Berapa tahap persetujuan klaim reimbursement hingga cair?',
-        answer: 'Klaim berjalan dalam 4 tahap: Menunggu Atasan → Menunggu Finance → Disetujui → Dibayar (Cair). Setelah Finance memproses transfer, bukti bayar dan tanggal pencairan akan muncul pada detail klaim Anda.',
+        answer: 'Klaim berjalan dalam 4 tahap: Menunggu Atasan → Menunggu Finance → Disetujui → Dibayar (Cair). Jika karyawan tidak memiliki atasan langsung dengan akun aktif, klaim langsung masuk ke antrean Finance. Klaim baru otomatis mengirim notifikasi ke approver terkait, dan setelah cair bukti bayar tampil pada detail klaim.',
         keywords: ['status', 'pencairan', 'transfer', 'finance', 'approve'],
+    },
+    {
+        id: 'reimb-metode-bulk',
+        category: 'reimbursement',
+        question: 'Apa beda Transfer Terpisah dan Via Payroll, serta fitur pemeriksaan Finance?',
+        answer: 'Klaim dapat dicairkan melalui Transfer Terpisah (ekspor CSV bank & tandai dibayar manual) atau Digabung ke Slip Gaji (Via Payroll — kategori kena pajak otomatis masuk perhitungan PPh 21 dan tidak dapat dibayar manual ganda). Di tab Persetujuan & Pencairan, sistem juga menandai potensi klaim duplikat dan menyediakan aksi massal (setujui/tolak/bayar sekaligus).',
+        adminOnly: true,
+        link: { label: 'Pencairan & Laporan', href: '/reimbursement?tab=pencairan' },
+        keywords: ['payroll', 'pph21', 'duplikat', 'bulk', 'massal', 'bank', 'csv'],
     },
     {
         id: 'reimb-tolak',

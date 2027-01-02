@@ -1255,5 +1255,14 @@ class PayrollModuleTest extends TestCase
             'entity_id' => $loan2->id,
             'reason' => 'Melebihi batas bulanan',
         ]);
+
+        // BuPot for a year strictly before employee join_date reports 0 worked months and 0 max biaya jabatan
+        $emp->update(['join_date' => '2027-06-01']);
+        $this->actingAs($empUser)->get('/payroll/bupot-1721a1/2026')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('bupot.worked_months', 0)
+                ->where('bupot.max_biaya_jabatan', 0)
+            );
     }
 }

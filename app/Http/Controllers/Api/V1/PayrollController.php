@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\EmployeeLoan;
 use App\Models\PayrollItem;
 use App\Models\User;
+use App\Services\AppNotifier;
 use App\Services\LoanService;
 use App\Services\PayrollCalculatorService;
 use Illuminate\Http\JsonResponse;
@@ -144,11 +145,30 @@ class PayrollController extends Controller
             'loan_type' => ['required', Rule::in(['kasbon', 'loan'])],
             'principal_amount' => ['required', 'integer', 'min:50000', 'max:200000000'],
             'tenor_months' => ['required', 'integer', 'min:1', 'max:36'],
-            'start_period' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'start_period' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'reason' => ['required', 'string', 'max:400'],
         ]);
 
         $loan = $this->loanService->request($employee, $data, $user);
+
+        $financeIds = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', (int) $user->id)
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['payroll_finance', 'super_admin']))
+            ->pluck('id')
+            ->all();
+
+        foreach ($financeIds as $uid) {
+            AppNotifier::notifyUser(
+                (int) $uid,
+                'approval',
+                'Pengajuan Kasbon Baru',
+                "{$employee->full_name} mengajukan {$data['loan_type']} sebesar Rp".number_format((int) $data['principal_amount'], 0, ',', '.').'.',
+                '/payroll?tab=kelola_kasbon',
+                'EmployeeLoan',
+                (int) $loan->id,
+            );
+        }
 
         return response()->json([
             'message' => 'Pengajuan kasbon berhasil dikirim.',

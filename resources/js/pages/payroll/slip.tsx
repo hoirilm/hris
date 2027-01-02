@@ -81,7 +81,10 @@ export default function PayrollSlip({ company, run, item }: Props) {
                     <Button asChild variant="outline" size="sm">
                         <Link
                             href={
-                                auth.user.permissions?.view_compensation
+                                auth.user.permissions?.view_compensation ||
+                                auth.user.roles?.some(
+                                    (r) => r.slug === 'hr_admin',
+                                )
                                     ? `/payroll?tab=proses&run=${run.public_id}`
                                     : '/payroll?tab=slip'
                             }
@@ -97,7 +100,7 @@ export default function PayrollSlip({ company, run, item }: Props) {
                 </div>
 
                 {/* Printable Formal Payslip Sheet */}
-                <article className="rounded-2xl border bg-card p-6 shadow-sm md:p-8 print:rounded-none print:border print:border-slate-300 print:bg-white print:p-8 print:text-slate-900 print:shadow-none">
+                <article className="rounded-2xl border bg-card p-6 md:p-8 print:rounded-none print:border print:border-slate-300 print:bg-white print:p-8 print:text-slate-900">
                     {/* Formal Letterhead */}
                     <div className="flex flex-col justify-between gap-4 border-b-2 border-border pb-5 sm:flex-row sm:items-start print:flex-row print:items-start print:border-slate-900 print:pb-4">
                         <div className="space-y-1">

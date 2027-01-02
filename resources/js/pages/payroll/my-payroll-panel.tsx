@@ -72,7 +72,10 @@ export function MyPayslipsPanel({
                 </div>
                 <div className="flex items-center gap-2">
                     <Select value={bupotYear} onValueChange={setBupotYear}>
-                        <SelectTrigger className="h-9 w-28 text-xs">
+                        <SelectTrigger
+                            aria-label="Pilih tahun Bukti Potong 1721-A1"
+                            className="h-9 w-28 text-xs"
+                        >
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

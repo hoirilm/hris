@@ -132,6 +132,7 @@ export type ReimbursementPageProps = {
     myClaims: Paginated<ClaimRow>;
     myFilters: MyFilters;
     pendingQueue: ClaimRow[];
+    pendingApprovalCount?: number;
     financeRecords: Paginated<ClaimRow>;
     financeStats: FinanceStats;
     financeFilters: FinanceFilters;

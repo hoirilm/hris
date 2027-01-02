@@ -48,6 +48,36 @@ export default function ReimbursementIndex(props: ReimbursementPageProps) {
     const [catDialogOpen, setCatDialogOpen] = useState(false);
     const [editingCat, setEditingCat] = useState<Category | null>(null);
 
+    const managementItems = [
+        ...(props.canApprove
+            ? [
+                  {
+                      id: 'persetujuan',
+                      label: 'Persetujuan',
+                      icon: CheckSquare,
+                      badge:
+                          props.pendingApprovalCount ??
+                          props.pendingQueue.length,
+                  },
+              ]
+            : []),
+        ...(props.isFinance
+            ? [
+                  {
+                      id: 'pencairan',
+                      label: 'Pencairan & Laporan',
+                      icon: Banknote,
+                      badge: props.financeStats.awaiting_payout,
+                  },
+                  {
+                      id: 'kategori',
+                      label: 'Kategori & Plafon',
+                      icon: Tag,
+                  },
+              ]
+            : []),
+    ];
+
     const tabGroups: TabGroup[] = [
         {
             id: 'personal',
@@ -55,38 +85,16 @@ export default function ReimbursementIndex(props: ReimbursementPageProps) {
             tone: 'personal',
             items: [{ id: 'klaim', label: 'Klaim Saya', icon: Receipt }],
         },
-        {
-            id: 'management',
-            label: props.isFinance ? 'Tim & Finance' : 'Tim',
-            tone: 'management',
-            items: [
-                ...(props.canApprove
-                    ? [
-                          {
-                              id: 'persetujuan',
-                              label: 'Persetujuan',
-                              icon: CheckSquare,
-                              badge: props.pendingQueue.length,
-                          },
-                      ]
-                    : []),
-                ...(props.isFinance
-                    ? [
-                          {
-                              id: 'pencairan',
-                              label: 'Pencairan & Laporan',
-                              icon: Banknote,
-                              badge: props.financeStats.awaiting_payout,
-                          },
-                          {
-                              id: 'kategori',
-                              label: 'Kategori & Plafon',
-                              icon: Tag,
-                          },
-                      ]
-                    : []),
-            ],
-        },
+        ...(managementItems.length > 0
+            ? [
+                  {
+                      id: 'management',
+                      label: props.isFinance ? 'Tim & Finance' : 'Tim',
+                      tone: 'management' as const,
+                      items: managementItems,
+                  },
+              ]
+            : []),
     ];
 
     const switchTab = (tabId: string) => {

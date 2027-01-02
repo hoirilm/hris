@@ -96,6 +96,15 @@ class PayrollCalculatorService
             $bpjsKesRate, $bpjsJhtRate, $bpjsJpRate, $bpjsJkmRate,
             $ptkpTable, $art17Table, $terTables
         ): PayrollRun {
+            /** @var PayrollRun $run */
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+
+            if (! in_array($run->status, ['draft', 'review'], true)) {
+                throw ValidationException::withMessages([
+                    'status' => 'Payroll yang sudah difinalisasi atau dibayar tidak dapat dihitung ulang. Buka kembali terlebih dahulu (khusus Super Admin).',
+                ]);
+            }
+
             // Release previously deducted (not yet finalized/paid) loan installments for this run
             $prevInstIds = PayrollItemLine::query()
                 ->whereIn('payroll_item_id', $run->items()->pluck('id'))
@@ -925,13 +934,16 @@ class PayrollCalculatorService
     {
         abort_unless($actor->canViewCompensation(), 403, 'Hanya Finance/Super Admin yang dapat menghapus draft payroll.');
 
-        if ($run->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus Draft yang dapat dihapus.']);
-        }
-
         DB::transaction(function () use ($run, $actor): void {
+            /** @var PayrollRun $locked */
+            $locked = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+
+            if ($locked->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => 'Hanya payroll berstatus Draft yang dapat dihapus.']);
+            }
+
             $instIds = PayrollItemLine::query()
-                ->whereIn('payroll_item_id', $run->items()->pluck('id'))
+                ->whereIn('payroll_item_id', $locked->items()->pluck('id'))
                 ->whereNotNull('loan_installment_id')
                 ->pluck('loan_installment_id');
 
@@ -942,13 +954,13 @@ class PayrollCalculatorService
                     ->update(['status' => 'scheduled']);
             }
 
-            AuditLogger::record('payroll.draft_deleted', $run, [
-                'period_key' => $run->period_key,
-                'label' => $run->label,
-                'run_type' => $run->run_type,
+            AuditLogger::record('payroll.draft_deleted', $locked, [
+                'period_key' => $locked->period_key,
+                'label' => $locked->label,
+                'run_type' => $locked->run_type,
             ], null, null, $actor);
 
-            $run->delete();
+            $locked->delete();
         });
     }
 
@@ -960,14 +972,15 @@ class PayrollCalculatorService
     public function addManualLine(PayrollItem $item, array $data, User $actor): PayrollItem
     {
         abort_unless($actor->canViewCompensation(), 403);
-        /** @var PayrollRun $run */
-        $run = $item->payrollRun()->firstOrFail();
 
-        if ($run->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => 'Penyesuaian manual hanya dapat dilakukan saat payroll berstatus Draft.']);
-        }
+        return DB::transaction(function () use ($item, $data, $actor): PayrollItem {
+            /** @var PayrollRun $run */
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($item->payroll_run_id);
 
-        return DB::transaction(function () use ($item, $run, $data, $actor): PayrollItem {
+            if ($run->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => 'Penyesuaian manual hanya dapat dilakukan saat payroll berstatus Draft.']);
+            }
+
             if (in_array($run->run_type, ['bonus', 'correction'], true)) {
                 // Remove placeholder Rp 0 row once Finance adds a real adjustment
                 $item->lines()->whereIn('component_code', ['bonus', 'correction'])->where('amount', 0)->delete();
@@ -1008,18 +1021,21 @@ class PayrollCalculatorService
     {
         abort_unless($actor->canViewCompensation(), 403);
 
-        if ($run->run_type !== 'bonus') {
-            throw ValidationException::withMessages(['run_type' => 'Isi bonus massal hanya tersedia untuk payroll tipe Bonus.']);
-        }
-
-        if ($run->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => 'Isi bonus massal hanya dapat dilakukan saat payroll berstatus Draft.']);
-        }
-
         $cutoffEnd = $run->cutoff_end_date?->toDateString()
             ?? Carbon::createFromFormat('Y-m-d', $run->period_key.'-01')->endOfMonth()->toDateString();
 
         return DB::transaction(function () use ($run, $data, $actor, $cutoffEnd): int {
+            /** @var PayrollRun $run */
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($run->id);
+
+            if ($run->run_type !== 'bonus') {
+                throw ValidationException::withMessages(['run_type' => 'Isi bonus massal hanya tersedia untuk payroll tipe Bonus.']);
+            }
+
+            if ($run->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => 'Isi bonus massal hanya dapat dilakukan saat payroll berstatus Draft.']);
+            }
+
             $items = $run->items()->with('lines')->get();
             $updated = 0;
 
@@ -1086,20 +1102,21 @@ class PayrollCalculatorService
     public function removeManualLine(PayrollItem $item, PayrollItemLine $line, User $actor): PayrollItem
     {
         abort_unless($actor->canViewCompensation(), 403);
-        /** @var PayrollRun $run */
-        $run = $item->payrollRun()->firstOrFail();
 
-        if ($run->status !== 'draft') {
-            throw ValidationException::withMessages(['status' => 'Penyesuaian manual hanya dapat dihapus saat payroll berstatus Draft.']);
-        }
+        return DB::transaction(function () use ($item, $line, $actor): PayrollItem {
+            /** @var PayrollRun $run */
+            $run = PayrollRun::query()->lockForUpdate()->findOrFail($item->payroll_run_id);
 
-        abort_unless(
-            (int) $line->payroll_item_id === (int) $item->id && (($line->meta['manual'] ?? false) === true),
-            403,
-            'Hanya komponen penyesuaian manual yang dapat dihapus.'
-        );
+            if ($run->status !== 'draft') {
+                throw ValidationException::withMessages(['status' => 'Penyesuaian manual hanya dapat dihapus saat payroll berstatus Draft.']);
+            }
 
-        return DB::transaction(function () use ($item, $run, $line, $actor): PayrollItem {
+            abort_unless(
+                (int) $line->payroll_item_id === (int) $item->id && (($line->meta['manual'] ?? false) === true),
+                403,
+                'Hanya komponen penyesuaian manual yang dapat dihapus.'
+            );
+
             $old = ['label' => $line->label, 'amount' => $line->amount, 'line_type' => $line->line_type];
             $line->delete();
             $this->recalculateSingleItem($item, $run);
@@ -1639,7 +1656,7 @@ class PayrollCalculatorService
             : $effEnd;
 
         if ($start->greaterThan($end)) {
-            return 1;
+            return 0;
         }
 
         return max(1, min(12, ($end->month - $start->month) + 1));

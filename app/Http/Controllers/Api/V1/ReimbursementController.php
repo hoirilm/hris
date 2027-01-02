@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\Reimbursement;
 use App\Models\ReimbursementCategory;
 use App\Models\User;
+use App\Services\AppNotifier;
 use App\Services\ReimbursementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,19 +33,23 @@ class ReimbursementController extends Controller
         $today = Carbon::now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
         $ttl = (int) config('hris.signed_url_ttl_minutes', 15);
 
-        $categories = ReimbursementCategory::query()
+        $categoryModels = ReimbursementCategory::query()
             ->where('company_id', $companyId)
             ->where('is_active', true)
             ->orderBy('name')
-            ->get()
-            ->map(function (ReimbursementCategory $cat) use ($employee, $today): array {
+            ->get();
+
+        $usageMap = $this->service->usageSummariesForCategories($employee, $categoryModels, $today);
+
+        $categories = $categoryModels
+            ->map(function (ReimbursementCategory $cat) use ($usageMap): array {
                 return [
                     'id' => $cat->id,
                     'code' => $cat->code,
                     'name' => $cat->name,
                     'requires_receipt' => $cat->requires_receipt,
                     'is_taxable' => $cat->is_taxable,
-                    ...$this->service->usageSummary($employee, $cat, $today),
+                    ...$usageMap[(int) $cat->id],
                 ];
             })
             ->values();
@@ -110,6 +115,25 @@ class ReimbursementController extends Controller
         ]);
 
         $claim = $this->service->submit($employee, $data, $request->file('receipt'), $user);
+
+        $title = 'Klaim Reimbursement Baru';
+        $body = "{$employee->full_name} mengajukan klaim {$claim->merchant} sebesar Rp".number_format((int) $claim->amount, 0, ',', '.').'.';
+        if ($claim->status === 'pending_manager' && $employee->manager_id !== null) {
+            $managerUserId = $employee->manager()->value('user_id');
+            if ($managerUserId !== null && (int) $managerUserId !== (int) $user->id) {
+                AppNotifier::notifyUser((int) $managerUserId, 'approval', $title, $body, '/reimbursement?tab=persetujuan', 'Reimbursement', (int) $claim->id);
+            }
+        } else {
+            $financeIds = User::query()
+                ->where('is_active', true)
+                ->where('id', '!=', (int) $user->id)
+                ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['payroll_finance', 'super_admin']))
+                ->pluck('id')
+                ->all();
+            foreach ($financeIds as $uid) {
+                AppNotifier::notifyUser((int) $uid, 'approval', $title, $body, '/reimbursement?tab=persetujuan', 'Reimbursement', (int) $claim->id);
+            }
+        }
 
         return response()->json([
             'message' => 'Klaim reimbursement berhasil diajukan.',

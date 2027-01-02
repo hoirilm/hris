@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Hris;
 
 use App\Http\Controllers\Controller;
 use App\Models\Company;
+use App\Models\Employee;
 use App\Models\Reimbursement;
 use App\Models\ReimbursementCategory;
 use App\Models\User;
@@ -16,13 +17,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class ReimbursementController extends Controller
 {
@@ -74,16 +75,33 @@ class ReimbursementController extends Controller
         $myUsage = [];
         $myClaims = $this->emptyPaginator();
 
-        if ($employee !== null) {
-            foreach ($categories->where('is_active', true) as $cat) {
-                $usage = $this->service->usageSummary($employee, $cat, $today);
+        // Lightweight badge counts kept accurate across lazy tabs
+        $pendingApprovalCount = 0;
+        if ($canApprove) {
+            $countQ = Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance']);
+            if (! $isFinance) {
+                $countQ->where('status', 'pending_manager')->whereIn('employee_id', $user->subordinateEmployeeIds());
+            }
+            if (! $user->hasRole('super_admin') && $employee !== null) {
+                $countQ->where('employee_id', '!=', $employee->id);
+            }
+            $pendingApprovalCount = (int) $countQ->count();
+        }
+        $awaitingPayoutCount = $isFinance
+            ? (int) Reimbursement::query()->where('status', 'approved')->count()
+            : 0;
+
+        if ($employee !== null && $activeTab === 'klaim') {
+            $activeCats = $categories->where('is_active', true)->values();
+            $usageMap = $this->service->usageSummariesForCategories($employee, $activeCats, $today);
+            foreach ($activeCats as $cat) {
                 $myUsage[] = [
                     'category_id' => $cat->id,
                     'code' => $cat->code,
                     'name' => $cat->name,
                     'requires_receipt' => $cat->requires_receipt,
                     'is_taxable' => $cat->is_taxable,
-                    ...$usage,
+                    ...$usageMap[(int) $cat->id],
                 ];
             }
 
@@ -100,11 +118,11 @@ class ReimbursementController extends Controller
                 ->where('employee_id', $employee->id)
                 ->when($myStatus !== '' && array_key_exists($myStatus, self::STATUS_LABELS), fn ($q) => $q->where('status', $myStatus))
                 ->when($mySearch !== '', function (Builder $q) use ($mySearch) {
-                    $like = '%'.mb_strtolower($mySearch).'%';
+                    $like = '%'.$this->escapeLike(mb_strtolower($mySearch)).'%';
                     $q->where(function (Builder $sub) use ($like) {
-                        $sub->whereRaw('LOWER(merchant) LIKE ?', [$like])
-                            ->orWhereRaw('LOWER(description) LIKE ?', [$like])
-                            ->orWhereHas('category', fn (Builder $cq) => $cq->whereRaw('LOWER(name) LIKE ?', [$like]));
+                        $sub->whereRaw("LOWER(merchant) LIKE ? ESCAPE '\\'", [$like])
+                            ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '\\'", [$like])
+                            ->orWhereHas('category', fn (Builder $cq) => $cq->whereRaw("LOWER(name) LIKE ? ESCAPE '\\'", [$like]));
                     });
                 })
                 ->orderByDesc('id')
@@ -119,7 +137,7 @@ class ReimbursementController extends Controller
         }
 
         $pendingQueue = [];
-        if ($canApprove) {
+        if ($canApprove && $activeTab === 'persetujuan') {
             $q = Reimbursement::query()
                 ->with([
                     'employee:id,public_id,nip,full_name,branch_id,manager_id',
@@ -165,11 +183,11 @@ class ReimbursementController extends Controller
 
         $financeRecords = $this->emptyPaginator();
         $financeStats = [
-            'awaiting_payout' => 0,
+            'awaiting_payout' => $awaitingPayoutCount,
             'awaiting_amount' => 0,
             'awaiting_separate_count' => 0,
             'awaiting_payroll_count' => 0,
-            'pending_approval_count' => 0,
+            'pending_approval_count' => $pendingApprovalCount,
             'pending_approval_amount' => 0,
             'paid_month_count' => 0,
             'paid_month_amount' => 0,
@@ -185,7 +203,7 @@ class ReimbursementController extends Controller
             'month' => (string) $request->query('month', ''),
         ];
 
-        if ($isFinance) {
+        if ($isFinance && $activeTab === 'pencairan') {
             $now = Carbon::now($tz);
             $finQuery = Reimbursement::query()
                 ->with([
@@ -213,27 +231,43 @@ class ReimbursementController extends Controller
                 fn (Reimbursement $c) => $this->serialize($c, true, $finDupMap[$c->id] ?? null, null, $today, $finLinked[$c->id] ?? null, true),
             );
 
-            $awaiting = Reimbursement::query()->where('status', 'approved');
-            $pendingApproval = Reimbursement::query()->whereIn('status', ['pending_manager', 'pending_finance']);
-            $paidMonth = Reimbursement::query()->where('status', 'paid')->whereYear('paid_at', $now->year)->whereMonth('paid_at', $now->month);
-            $paidYear = Reimbursement::query()->where('status', 'paid')->whereYear('paid_at', $now->year);
+            $monthStart = $now->copy()->startOfMonth();
+            $monthEnd = $now->copy()->endOfMonth();
+            $yearStart = $now->copy()->startOfYear();
+            $yearEnd = $now->copy()->endOfYear();
+
+            $agg = Reimbursement::query()
+                ->selectRaw(
+                    "SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) as awaiting_payout, "
+                    ."SUM(CASE WHEN status = 'approved' THEN COALESCE(approved_amount, amount) ELSE 0 END) as awaiting_amount, "
+                    ."SUM(CASE WHEN status = 'approved' AND payout_method = 'separate' THEN 1 ELSE 0 END) as awaiting_separate_count, "
+                    ."SUM(CASE WHEN status = 'approved' AND payout_method = 'payroll' THEN 1 ELSE 0 END) as awaiting_payroll_count, "
+                    ."SUM(CASE WHEN status IN ('pending_manager', 'pending_finance') THEN 1 ELSE 0 END) as pending_approval_count, "
+                    ."SUM(CASE WHEN status IN ('pending_manager', 'pending_finance') THEN COALESCE(approved_amount, amount) ELSE 0 END) as pending_approval_amount, "
+                    ."SUM(CASE WHEN status = 'paid' AND paid_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as paid_month_count, "
+                    ."SUM(CASE WHEN status = 'paid' AND paid_at BETWEEN ? AND ? THEN COALESCE(approved_amount, amount) ELSE 0 END) as paid_month_amount, "
+                    ."SUM(CASE WHEN status = 'paid' AND paid_at BETWEEN ? AND ? THEN 1 ELSE 0 END) as paid_year_count, "
+                    ."SUM(CASE WHEN status = 'paid' AND paid_at BETWEEN ? AND ? THEN COALESCE(approved_amount, amount) ELSE 0 END) as paid_year_amount",
+                    [$monthStart, $monthEnd, $monthStart, $monthEnd, $yearStart, $yearEnd, $yearStart, $yearEnd],
+                )
+                ->first();
 
             $financeStats = [
-                'awaiting_payout' => (clone $awaiting)->count(),
-                'awaiting_amount' => (int) (clone $awaiting)->sum(DB::raw('COALESCE(approved_amount, amount)')),
-                'awaiting_separate_count' => (clone $awaiting)->where('payout_method', 'separate')->count(),
-                'awaiting_payroll_count' => (clone $awaiting)->where('payout_method', 'payroll')->count(),
-                'pending_approval_count' => (clone $pendingApproval)->count(),
-                'pending_approval_amount' => (int) (clone $pendingApproval)->sum(DB::raw('COALESCE(approved_amount, amount)')),
-                'paid_month_count' => (clone $paidMonth)->count(),
-                'paid_month_amount' => (int) (clone $paidMonth)->sum(DB::raw('COALESCE(approved_amount, amount)')),
-                'paid_year_count' => (clone $paidYear)->count(),
-                'paid_year_amount' => (int) (clone $paidYear)->sum(DB::raw('COALESCE(approved_amount, amount)')),
+                'awaiting_payout' => (int) ($agg->awaiting_payout ?? 0),
+                'awaiting_amount' => (int) ($agg->awaiting_amount ?? 0),
+                'awaiting_separate_count' => (int) ($agg->awaiting_separate_count ?? 0),
+                'awaiting_payroll_count' => (int) ($agg->awaiting_payroll_count ?? 0),
+                'pending_approval_count' => (int) ($agg->pending_approval_count ?? 0),
+                'pending_approval_amount' => (int) ($agg->pending_approval_amount ?? 0),
+                'paid_month_count' => (int) ($agg->paid_month_count ?? 0),
+                'paid_month_amount' => (int) ($agg->paid_month_amount ?? 0),
+                'paid_year_count' => (int) ($agg->paid_year_count ?? 0),
+                'paid_year_amount' => (int) ($agg->paid_year_amount ?? 0),
             ];
         }
 
         $availableMonths = [];
-        if ($isFinance) {
+        if ($isFinance && $activeTab === 'pencairan') {
             $now = Carbon::now($tz);
             $monthKeys = collect();
             for ($i = 0; $i < 12; $i++) {
@@ -281,6 +315,7 @@ class ReimbursementController extends Controller
                 'status' => $myStatus,
             ],
             'pendingQueue' => $pendingQueue,
+            'pendingApprovalCount' => $pendingApprovalCount,
             'financeRecords' => $financeRecords,
             'financeStats' => $financeStats,
             'financeFilters' => $financeFilters,
@@ -312,7 +347,8 @@ class ReimbursementController extends Controller
         // Employee web submissions default to separate; Finance determines payroll merge during approval.
         $data['payout_method'] = $data['payout_method'] ?? 'separate';
 
-        $this->service->submit($employee, $data, $request->file('receipt'), $user);
+        $claim = $this->service->submit($employee, $data, $request->file('receipt'), $user);
+        $this->notifyNewClaim($claim, $employee, $user);
 
         return back()->with('success', 'Klaim reimbursement berhasil diajukan.');
     }
@@ -346,7 +382,7 @@ class ReimbursementController extends Controller
 
         $claimEmp = $updated->employee()->first(['id', 'user_id']);
         if ($claimEmp !== null) {
-            AppNotifier::notifyEmployee($claimEmp, 'approval', 'Status Reimbursement Diperbarui', $msg, '/reimbursement');
+            AppNotifier::notifyEmployee($claimEmp, 'approval', 'Status Reimbursement Diperbarui', $msg, '/reimbursement', 'Reimbursement', (int) $updated->id);
         }
 
         return back()->with('success', $msg);
@@ -388,7 +424,7 @@ class ReimbursementController extends Controller
                     AppNotifier::notifyEmployee($emp, 'approval', 'Status Reimbursement Diperbarui', "Klaim {$updated->merchant} {$label}.", '/reimbursement', 'Reimbursement', (int) $updated->id);
                 }
                 $succeeded++;
-            } catch (\Throwable) {
+            } catch (ValidationException|HttpExceptionInterface) {
                 $skipped++;
             }
         }
@@ -432,7 +468,7 @@ class ReimbursementController extends Controller
 
         $paidEmp = $reimbursement->employee()->first(['id', 'user_id']);
         if ($paidEmp !== null) {
-            AppNotifier::notifyEmployee($paidEmp, 'approval', 'Reimbursement Telah Dicairkan', $reimbursement->merchant.' telah ditandai dibayar.', '/reimbursement');
+            AppNotifier::notifyEmployee($paidEmp, 'approval', 'Reimbursement Telah Dicairkan', $reimbursement->merchant.' telah ditandai dibayar.', '/reimbursement', 'Reimbursement', (int) $reimbursement->id);
         }
 
         return back()->with('success', 'Klaim ditandai sudah dibayar.');
@@ -526,20 +562,19 @@ class ReimbursementController extends Controller
             $query->where('status', 'approved')->where('payout_method', 'separate');
         }
 
-        $rows = $query->get();
-
-        // NEVER log plaintext bank account numbers in audit log!
-        AuditLogger::record('reimbursement.exported', null, null, [
-            'format' => $format === 'bank' ? 'bank' : 'report',
-            'count' => $rows->count(),
-            'filters' => array_filter($filters, fn ($v) => $v !== ''),
-        ], null, $user);
-
         $filename = $format === 'bank'
             ? 'transfer-reimbursement-'.now()->format('Ymd-His').'.csv'
             : 'reimbursement-'.now()->format('Ymd-His').'.csv';
 
-        return response()->streamDownload(function () use ($rows, $format): void {
+        $written = 0;
+
+        AuditLogger::record('reimbursement.exported', null, null, [
+            'format' => $format === 'bank' ? 'bank' : 'report',
+            'max_rows' => 5000,
+            'filters' => array_filter($filters, fn ($v) => $v !== ''),
+        ], null, $user);
+
+        return response()->streamDownload(function () use ($query, $format, &$written): void {
             $out = fopen('php://output', 'w');
             if ($out === false) {
                 return;
@@ -551,46 +586,58 @@ class ReimbursementController extends Controller
                     'NIP', 'Nama Karyawan', 'Bank', 'Cabang Bank', 'Atas Nama',
                     'No. Rekening', 'Nominal Transfer (Rp)', 'Merchant', 'Berita / Keterangan', 'Email',
                 ]);
-                foreach ($rows as $c) {
-                    $emp = $c->employee;
-                    fputcsv($out, [
-                        $this->safeCsvCell($emp?->nip ?? ''),
-                        $this->safeCsvCell($emp?->full_name ?? ''),
-                        $this->safeCsvCell($emp?->bank_name ?? ''),
-                        $this->safeCsvCell($emp?->bank_branch ?? ''),
-                        $this->safeCsvCell($emp?->bank_account_holder ?? $emp?->full_name ?? ''),
-                        $this->safeCsvCell($emp?->bank_account_encrypted ?? ''),
-                        $c->effectiveAmount(),
-                        $this->safeCsvCell($c->merchant),
-                        $this->safeCsvCell("Reimb {$c->transaction_date->toDateString()} - {$c->category?->name}"),
-                        $this->safeCsvCell($emp?->work_email ?? ''),
-                    ]);
-                }
             } else {
                 fputcsv($out, [
                     'Tanggal', 'NIP', 'Karyawan', 'Cabang', 'Kategori', 'Kena PPh 21',
                     'Merchant', 'Nominal Diajukan (Rp)', 'Nominal Disetujui (Rp)',
                     'Metode Pencairan', 'Status', 'Tanggal Bayar', 'Ref. Transfer', 'Keterangan',
                 ]);
-                foreach ($rows as $c) {
-                    fputcsv($out, [
-                        $c->transaction_date->toDateString(),
-                        $this->safeCsvCell($c->employee?->nip ?? ''),
-                        $this->safeCsvCell($c->employee?->full_name ?? ''),
-                        $this->safeCsvCell($c->employee?->branch?->name ?? ''),
-                        $this->safeCsvCell($c->category?->name ?? ''),
-                        $c->category?->is_taxable ? 'Ya' : 'Tidak',
-                        $this->safeCsvCell($c->merchant),
-                        $c->amount,
-                        $c->effectiveAmount(),
-                        $c->payout_method === 'payroll' ? 'Via Payroll' : 'Transfer Terpisah',
-                        self::STATUS_LABELS[$c->status] ?? $c->status,
-                        $c->paid_at?->toDateString() ?? '',
-                        $this->safeCsvCell($c->payment_reference ?? ''),
-                        $this->safeCsvCell($c->description),
-                    ]);
-                }
             }
+
+            $query->chunkByIdDesc(250, function (Collection $rows) use ($out, $format, &$written): bool {
+                foreach ($rows as $c) {
+                    if ($written >= 5000) {
+                        return false;
+                    }
+
+                    if ($format === 'bank') {
+                        $emp = $c->employee;
+                        fputcsv($out, [
+                            $this->safeCsvCell($emp?->nip ?? ''),
+                            $this->safeCsvCell($emp?->full_name ?? ''),
+                            $this->safeCsvCell($emp?->bank_name ?? ''),
+                            $this->safeCsvCell($emp?->bank_branch ?? ''),
+                            $this->safeCsvCell($emp?->bank_account_holder ?? $emp?->full_name ?? ''),
+                            $this->safeCsvCell($emp?->bank_account_encrypted ?? ''),
+                            $c->effectiveAmount(),
+                            $this->safeCsvCell($c->merchant),
+                            $this->safeCsvCell("Reimb {$c->transaction_date->toDateString()} - {$c->category?->name}"),
+                            $this->safeCsvCell($emp?->work_email ?? ''),
+                        ]);
+                    } else {
+                        fputcsv($out, [
+                            $c->transaction_date->toDateString(),
+                            $this->safeCsvCell($c->employee?->nip ?? ''),
+                            $this->safeCsvCell($c->employee?->full_name ?? ''),
+                            $this->safeCsvCell($c->employee?->branch?->name ?? ''),
+                            $this->safeCsvCell($c->category?->name ?? ''),
+                            $c->category?->is_taxable ? 'Ya' : 'Tidak',
+                            $this->safeCsvCell($c->merchant),
+                            $c->amount,
+                            $c->effectiveAmount(),
+                            $c->payout_method === 'payroll' ? 'Via Payroll' : 'Transfer Terpisah',
+                            self::STATUS_LABELS[$c->status] ?? $c->status,
+                            $c->paid_at?->toDateString() ?? '',
+                            $this->safeCsvCell($c->payment_reference ?? ''),
+                            $this->safeCsvCell($c->description),
+                        ]);
+                    }
+                    $written++;
+                }
+
+                return $written < 5000;
+            });
+
             fclose($out);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
@@ -632,6 +679,8 @@ class ReimbursementController extends Controller
     {
         $user = $request->user();
         abort_unless($user->canManageReimbursements(), 403);
+        $companyId = (int) Company::query()->value('id');
+        abort_unless((int) $category->company_id === $companyId, 404);
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -675,22 +724,53 @@ class ReimbursementController extends Controller
             $query->where('payout_method', $filters['payout_method']);
         }
 
-        if (preg_match('/^\d{4}-\d{2}$/', $filters['month']) === 1) {
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $filters['month']) === 1) {
             [$year, $month] = explode('-', $filters['month']);
             $query->whereYear('transaction_date', (int) $year)->whereMonth('transaction_date', (int) $month);
         }
 
         if ($filters['search'] !== '') {
-            $like = '%'.mb_strtolower($filters['search']).'%';
+            $like = '%'.$this->escapeLike(mb_strtolower($filters['search'])).'%';
             $query->where(function (Builder $sub) use ($like) {
-                $sub->whereRaw('LOWER(merchant) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(description) LIKE ?', [$like])
-                    ->orWhereRaw('LOWER(COALESCE(payment_reference, \'\')) LIKE ?', [$like])
+                $sub->whereRaw("LOWER(merchant) LIKE ? ESCAPE '\\'", [$like])
+                    ->orWhereRaw("LOWER(description) LIKE ? ESCAPE '\\'", [$like])
+                    ->orWhereRaw("LOWER(COALESCE(payment_reference, '')) LIKE ? ESCAPE '\\'", [$like])
                     ->orWhereHas('employee', fn (Builder $eq) => $eq
-                        ->whereRaw('LOWER(full_name) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(nip) LIKE ?', [$like]));
+                        ->whereRaw("LOWER(full_name) LIKE ? ESCAPE '\\'", [$like])
+                        ->orWhereRaw("LOWER(nip) LIKE ? ESCAPE '\\'", [$like]));
             });
         }
+    }
+
+    private function notifyNewClaim(Reimbursement $claim, Employee $employee, User $actor): void
+    {
+        $title = 'Klaim Reimbursement Baru';
+        $body = "{$employee->full_name} mengajukan klaim {$claim->merchant} sebesar Rp".number_format((int) $claim->amount, 0, ',', '.').'.';
+
+        if ($claim->status === 'pending_manager' && $employee->manager_id !== null) {
+            $managerUserId = $employee->manager()->value('user_id');
+            if ($managerUserId !== null && (int) $managerUserId !== (int) $actor->id) {
+                AppNotifier::notifyUser((int) $managerUserId, 'approval', $title, $body, '/reimbursement?tab=persetujuan', 'Reimbursement', (int) $claim->id);
+            }
+
+            return;
+        }
+
+        $financeIds = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', (int) $actor->id)
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['payroll_finance', 'super_admin']))
+            ->pluck('id')
+            ->all();
+
+        foreach ($financeIds as $uid) {
+            AppNotifier::notifyUser((int) $uid, 'approval', $title, $body, '/reimbursement?tab=persetujuan', 'Reimbursement', (int) $claim->id);
+        }
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
     }
 
     /**
