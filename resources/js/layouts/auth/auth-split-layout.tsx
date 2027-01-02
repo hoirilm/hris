@@ -76,13 +76,16 @@ export default function AuthSplitLayout({
 
                 {/* Borderless Transparent Vector Illustration + 2 Flat Status Chips */}
                 <div className="relative z-1 mx-auto my-6 w-full max-w-[540px]">
-                    <div className="dark:rounded-2xl dark:border dark:border-slate-600/60 dark:bg-slate-200/95 dark:p-4">
-                        <img
-                            src="/images/auth-hr-illustration.png"
-                            alt="Ilustrasi kolaborasi tim HR, kehadiran, dan payroll"
-                            className="w-full object-contain dark:brightness-95"
-                        />
-                    </div>
+                    <img
+                        src="/images/auth-hr-illustration.png"
+                        alt="Ilustrasi kolaborasi tim HR, kehadiran, dan payroll"
+                        className="w-full object-contain dark:hidden"
+                    />
+                    <img
+                        src="/images/auth-hr-illustration-dark.png"
+                        alt="Ilustrasi kolaborasi tim HR, kehadiran, dan payroll"
+                        className="hidden w-full object-contain dark:block"
+                    />
 
                     {/* Top-left crisp status chip */}
                     <div className="absolute -top-3 left-0 hidden items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2 xl:flex">
