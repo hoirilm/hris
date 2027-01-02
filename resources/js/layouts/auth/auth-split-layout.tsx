@@ -40,11 +40,11 @@ export default function AuthSplitLayout({
     return (
         <div className="grid min-h-svh w-full bg-background text-foreground lg:grid-cols-12">
             {/* Left Panel: Light Slate editorial showcase with transparent vector illustration */}
-            <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-slate-100 p-10 lg:col-span-6 lg:flex xl:p-12 dark:bg-slate-900">
+            <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-border bg-slate-100 p-10 lg:col-span-6 lg:flex xl:p-12 dark:bg-[#171e2b]">
                 {/* Subtle architectural dot grid texture */}
                 <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:22px_22px] opacity-70 dark:bg-[radial-gradient(#1e293b_1px,transparent_1px)] dark:opacity-100"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:22px_22px] opacity-70 dark:bg-[radial-gradient(#334155_1px,transparent_1px)] dark:opacity-55"
                 />
 
                 {/* Top Brand + Editorial Heading */}
@@ -76,11 +76,11 @@ export default function AuthSplitLayout({
 
                 {/* Borderless Transparent Vector Illustration + 2 Flat Status Chips */}
                 <div className="relative z-1 mx-auto my-6 w-full max-w-[540px]">
-                    <div className="dark:rounded-2xl dark:border dark:border-slate-700 dark:bg-slate-100 dark:p-4">
+                    <div className="dark:rounded-2xl dark:border dark:border-slate-600/60 dark:bg-slate-200/95 dark:p-4">
                         <img
                             src="/images/auth-hr-illustration.png"
                             alt="Ilustrasi kolaborasi tim HR, kehadiran, dan payroll"
-                            className="w-full object-contain"
+                            className="w-full object-contain dark:brightness-95"
                         />
                     </div>
 
@@ -122,7 +122,7 @@ export default function AuthSplitLayout({
                 </div>
 
                 {/* Bottom Capability Strip */}
-                <div className="relative z-1 grid grid-cols-3 gap-4 border-t border-slate-200 pt-5 dark:border-slate-800">
+                <div className="relative z-1 grid grid-cols-3 gap-4 border-t border-border pt-5">
                     {capabilities.map((cap) => {
                         const Icon = cap.icon;
                         return (
