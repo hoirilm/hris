@@ -24,6 +24,7 @@ import {
     UserPlus,
     Users,
     Wallet,
+    X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { GroupedTabBar } from '@/components/grouped-tab-bar';
@@ -364,6 +365,31 @@ export default function Dashboard({
     const [celebrationTab, setCelebrationTab] = useState<
         'birthday' | 'anniversary'
     >('birthday');
+    const [twoFaDismissed, setTwoFaDismissed] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        try {
+            return (
+                window.sessionStorage.getItem('karyahr_dismiss_2fa_banner') ===
+                '1'
+            );
+        } catch {
+            return false;
+        }
+    });
+
+    const dismissTwoFaBanner = () => {
+        setTwoFaDismissed(true);
+        if (typeof window !== 'undefined') {
+            try {
+                window.sessionStorage.setItem(
+                    'karyahr_dismiss_2fa_banner',
+                    '1',
+                );
+            } catch {
+                // ignore storage errors
+            }
+        }
+    };
 
     const hasRoleSection = Boolean(
         hrAnalytics || financeAnalytics || statutoryCaps || recentLogs,
@@ -582,30 +608,6 @@ export default function Dashboard({
         <>
             <Head title="Beranda" />
             <div className="flex flex-1 flex-col gap-6">
-                {/* 2FA Recommendation Banner (contextual compliance alert) */}
-                {auth.user.needs_2fa_warning && (
-                    <div className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                        <div className="flex items-start gap-2.5">
-                            <ShieldCheck className="mt-0.5 size-4 shrink-0" />
-                            <div>
-                                <span className="font-semibold">
-                                    Keamanan akun:
-                                </span>{' '}
-                                Autentikasi 2 Faktor (2FA) belum aktif pada akun
-                                istimewa Anda.
-                            </div>
-                        </div>
-                        <Button
-                            asChild
-                            size="sm"
-                            variant="outline"
-                            className="shrink-0 border-amber-300 bg-card text-amber-800 hover:bg-amber-100/60 dark:border-amber-500/40 dark:text-amber-200"
-                        >
-                            <Link href="/settings/security">Aktifkan 2FA</Link>
-                        </Button>
-                    </div>
-                )}
-
                 {/* Clean Deel-style Page Header (no gradient, no blurred decoration, max 1 Primary CTA) */}
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
                     <div className="flex items-center gap-3.5">
@@ -672,6 +674,38 @@ export default function Dashboard({
                         ) : null}
                     </div>
                 </div>
+
+                {/* Neutral 2FA Security Strip (dismissable per session) */}
+                {auth.user.needs_2fa_warning && !twoFaDismissed && (
+                    <div className="flex flex-col gap-3 rounded-lg border border-border border-l-4 border-l-amber-500 bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-2.5">
+                            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                            <div className="text-muted-foreground">
+                                <span className="font-medium text-foreground">
+                                    Amankan akses data karyawan & payroll.
+                                </span>{' '}
+                                Autentikasi dua faktor (2FA) belum aktif pada
+                                akun ini.
+                            </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                            <Button asChild size="sm" variant="outline">
+                                <Link href="/settings/security">Atur 2FA</Link>
+                            </Button>
+                            <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                onClick={dismissTwoFaBanner}
+                                aria-label="Tutup pengingat 2FA untuk sesi ini"
+                                title="Ingatkan nanti"
+                                className="size-8 text-muted-foreground hover:text-foreground"
+                            >
+                                <X className="size-4" />
+                            </Button>
+                        </div>
+                    </div>
+                )}
 
                 {/* Underline Context Tabs (shown only for combined roles) */}
                 {showTabBar && (
