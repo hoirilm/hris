@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Employee;
+use App\Models\EmployeeAsset;
 use App\Models\EmployeeEducation;
 use App\Models\EmployeeLoan;
 use App\Models\Holiday;
@@ -452,5 +453,148 @@ class EmployeePrivilegeAndDashboardTest extends TestCase
                 ->where('hrAnalytics.expiring_list.0.employment_status', 'pkwt')
                 ->where('hrAnalytics.expiring_list.1.employment_status', 'probation')
         );
+    }
+
+    public function test_contract_actions_and_deactivation_sync_user_account_and_revoke_tokens(): void
+    {
+        [$hrUser] = $this->makeEmpUser(Role::HR_ADMIN, 'HR-CA1', '5001');
+        [$empUser, $emp] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-CA1', '5002');
+        [$otherEmpUser] = $this->makeEmpUser(Role::EMPLOYEE, 'EMP-CA2', '5003');
+
+        // Issue a real Sanctum token for target employee
+        $empUser->createToken('Mobile App');
+        $this->assertSame(1, $empUser->tokens()->count());
+
+        // Add borrowed asset & active loan so offboarding checklist detects them
+        EmployeeAsset::query()->create([
+            'employee_id' => $emp->id,
+            'category' => 'laptop',
+            'asset_name' => 'MacBook Air M3',
+            'assigned_date' => now()->subMonths(6)->toDateString(),
+            'condition' => 'good',
+            'status' => 'borrowed',
+        ]);
+        EmployeeLoan::query()->create([
+            'employee_id' => $emp->id,
+            'loan_type' => 'kasbon',
+            'principal_amount' => 2000000,
+            'tenor_months' => 2,
+            'installment_amount' => 1000000,
+            'remaining_amount' => 1000000,
+            'start_period' => '2027-01',
+            'reason' => 'Uji offboarding',
+            'status' => 'active',
+        ]);
+
+        // Regular employee cannot trigger contract action
+        $this->actingAs($otherEmpUser)
+            ->post("/karyawan/{$emp->public_id}/aksi-kontrak", [
+                'action' => 'convert_pkwtt',
+            ])
+            ->assertForbidden();
+
+        // HR sees offboardingChecklist on show page
+        $this->actingAs($hrUser)->get(route('karyawan.show', $emp))->assertOk()->assertInertia(
+            fn (Assert $page) => $page
+                ->where('offboardingChecklist.unreturned_assets', 1)
+                ->where('offboardingChecklist.active_loans', 1)
+                ->where('offboardingChecklist.active_loans_remaining', 1000000)
+        );
+
+        // Regular employee does NOT receive offboardingChecklist
+        $this->actingAs($otherEmpUser)->get(route('karyawan.show', $emp))->assertOk()->assertInertia(
+            fn (Assert $page) => $page->where('offboardingChecklist', null)
+        );
+
+        // 1. Extend contract
+        $newEnd = now()->addMonths(6)->toDateString();
+        $this->actingAs($hrUser)
+            ->post("/karyawan/{$emp->public_id}/aksi-kontrak", [
+                'action' => 'extend',
+                'new_contract_end_date' => $newEnd,
+                'note' => 'Perpanjangan tahap 2',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $this->assertSame($newEnd, $emp->refresh()->contract_end_date?->toDateString());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'employee.contract_extended']);
+
+        // 2. Promote to PKWTT
+        $this->actingAs($hrUser)
+            ->post("/karyawan/{$emp->public_id}/aksi-kontrak", [
+                'action' => 'convert_pkwtt',
+                'note' => 'SK Pengangkatan',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+        $emp->refresh();
+        $this->assertSame('pkwtt', $emp->employment_status);
+        $this->assertNull($emp->contract_end_date);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'employee.promoted_pkwtt']);
+
+        // 3. Cannot offboard self
+        $this->actingAs($hrUser)
+            ->post("/karyawan/{$hrUser->employee->public_id}/aksi-kontrak", [
+                'action' => 'end_contract',
+                'resign_date' => now()->toDateString(),
+            ])
+            ->assertSessionHasErrors('action');
+
+        // 4. End contract / offboard -> deactivates employee, linked user, revokes Sanctum token, flashes warning!
+        $resignDate = now()->toDateString();
+        $this->actingAs($hrUser)
+            ->post("/karyawan/{$emp->public_id}/aksi-kontrak", [
+                'action' => 'end_contract',
+                'resign_date' => $resignDate,
+                'note' => 'Resign sukarela',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success')
+            ->assertSessionHas('warning');
+
+        $this->assertFalse($emp->refresh()->is_active);
+        $this->assertSame($resignDate, $emp->resign_date?->toDateString());
+        $this->assertFalse($empUser->refresh()->is_active);
+        $this->assertSame(0, $empUser->tokens()->count());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'employee.contract_ended']);
+
+        // 5. Reactivating via EmployeeController::update re-enables linked user
+        $this->actingAs($hrUser)
+            ->put("/karyawan/{$emp->public_id}", [
+                'branch_id' => $emp->branch_id,
+                'nip' => $emp->nip,
+                'full_name' => $emp->full_name,
+                'work_email' => $emp->work_email,
+                'employment_status' => 'pkwtt',
+                'work_mode' => $emp->work_mode,
+                'join_date' => $emp->join_date->toDateString(),
+                'ptkp_status' => $emp->ptkp_status,
+                'is_active' => true,
+            ])
+            ->assertRedirect(route('karyawan.show', $emp));
+
+        $this->assertTrue($emp->refresh()->is_active);
+        $this->assertTrue($empUser->refresh()->is_active);
+
+        // 6. Deactivating via EmployeeController::update disables linked user + revokes tokens + warns
+        $empUser->createToken('Mobile App 2');
+        $this->actingAs($hrUser)
+            ->put("/karyawan/{$emp->public_id}", [
+                'branch_id' => $emp->branch_id,
+                'nip' => $emp->nip,
+                'full_name' => $emp->full_name,
+                'work_email' => $emp->work_email,
+                'employment_status' => 'pkwtt',
+                'work_mode' => $emp->work_mode,
+                'join_date' => $emp->join_date->toDateString(),
+                'ptkp_status' => $emp->ptkp_status,
+                'is_active' => false,
+            ])
+            ->assertRedirect(route('karyawan.show', $emp))
+            ->assertSessionHas('warning');
+
+        $this->assertFalse($emp->refresh()->is_active);
+        $this->assertFalse($empUser->refresh()->is_active);
+        $this->assertSame(0, $empUser->tokens()->count());
     }
 }

@@ -33,6 +33,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/{employee}', [EmployeeController::class, 'show'])->name('show');
         Route::get('/{employee}/ubah', [EmployeeController::class, 'edit'])->name('edit');
         Route::put('/{employee}', [EmployeeController::class, 'update'])->name('update');
+        Route::post('/{employee}/aksi-kontrak', [EmployeeController::class, 'contractAction'])->name('contract-action');
         Route::delete('/{employee}', [EmployeeController::class, 'destroy'])->name('destroy');
         Route::post('/{employee}/ungkap-pii', [EmployeeController::class, 'revealPii'])->middleware('throttle:10,1')->name('pii.reveal');
         Route::put('/{employee}/payroll-info', [EmployeeController::class, 'updatePayrollInfo'])->name('payroll-info.update');

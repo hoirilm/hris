@@ -42,6 +42,7 @@ export type Auth = {
 
 export type FlashMessages = {
     success?: string | null;
+    warning?: string | null;
     error?: string | null;
 };
 

@@ -34,6 +34,10 @@ import {
     getXsrfToken,
     workModeLabel,
 } from '@/lib/format';
+import {
+    ContractActionDialog,
+    type OffboardingChecklist,
+} from './contract-action-dialog';
 import { DocumentsAssetsPanel } from './profile-tabs/documents-assets-panel';
 import { FinancePanel } from './profile-tabs/finance-panel';
 import { GeneralInfoPanel } from './profile-tabs/general-info-panel';
@@ -61,6 +65,7 @@ type Props = {
     compensations: CompensationRow[];
     documents: DocumentRow[];
     abilities: EmployeeAbilities;
+    offboardingChecklist: OffboardingChecklist | null;
 };
 
 type TabKey = 'umum' | 'payroll' | 'time' | 'finance' | 'dokumen';
@@ -75,6 +80,7 @@ export default function KaryawanShow({
     compensations,
     documents,
     abilities,
+    offboardingChecklist,
 }: Props) {
     const getInitials = useInitials();
     const [activeTab, setActiveTab] = useState<TabKey>('umum');
@@ -273,6 +279,9 @@ export default function KaryawanShow({
                                     {workModeLabel[employee.work_mode] ??
                                         employee.work_mode}
                                 </Badge>
+                                {!employee.is_active && (
+                                    <Badge variant="destructive">Nonaktif</Badge>
+                                )}
                             </div>
                             <p className="mt-1 text-sm text-muted-foreground">
                                 {employee.nip} ·{' '}
@@ -283,7 +292,13 @@ export default function KaryawanShow({
                         </div>
                     </div>
                     {abilities.edit && (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {employee.is_active && offboardingChecklist && (
+                                <ContractActionDialog
+                                    employee={employee}
+                                    checklist={offboardingChecklist}
+                                />
+                            )}
                             <Button asChild variant="outline" size="sm">
                                 <Link
                                     href={`/karyawan/${employee.public_id}/ubah`}

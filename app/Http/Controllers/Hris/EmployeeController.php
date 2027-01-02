@@ -18,6 +18,7 @@ use App\Models\EmployeeFamilyMember;
 use App\Models\EmployeeLoan;
 use App\Models\JobPosition;
 use App\Models\Reimbursement;
+use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\SensitiveData;
 use Illuminate\Database\Eloquent\Builder;
@@ -679,6 +680,7 @@ class EmployeeController extends Controller
                 'upload_document' => $canManage,
                 'manage_assets' => $canManage,
             ],
+            'offboardingChecklist' => $canManage ? $this->buildOffboardingChecklist($employee) : null,
         ]);
     }
 
@@ -738,7 +740,15 @@ class EmployeeController extends Controller
     public function update(UpdateEmployeeRequest $request, Employee $employee): RedirectResponse
     {
         $data = $request->validated();
-        $old = $employee->only(['full_name', 'branch_id', 'department_id', 'employment_status', 'work_mode', 'ptkp_status', 'is_active']);
+        $actor = $request->user();
+        $old = $employee->only(['full_name', 'branch_id', 'department_id', 'employment_status', 'work_mode', 'ptkp_status', 'contract_end_date', 'resign_date', 'is_active']);
+        $nextActive = (bool) ($data['is_active'] ?? true);
+
+        if (! $nextActive && $employee->user_id !== null && (int) $employee->user_id === (int) $actor->id) {
+            return back()->withErrors([
+                'is_active' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.',
+            ]);
+        }
 
         $payload = [
             'branch_id' => $data['branch_id'],
@@ -789,13 +799,176 @@ class EmployeeController extends Controller
             $payload['bank_account_encrypted'] = $data['bank_account_number'];
         }
 
-        $employee->update($payload);
+        $wasActive = (bool) $employee->is_active;
+        $revokedTokens = 0;
 
-        AuditLogger::record('employee.updated', $employee, $old, $employee->only(array_keys($old)));
+        DB::transaction(function () use ($employee, $payload, $wasActive, $nextActive, $actor, &$revokedTokens): void {
+            $employee->update($payload);
 
-        return redirect()
+            if ($wasActive !== $nextActive) {
+                $revokedTokens = $this->syncLinkedUserActiveState($employee, $nextActive, $actor);
+            }
+        });
+
+        $after = $employee->only(array_keys($old));
+        if ($wasActive && ! $nextActive) {
+            $after['user_account_deactivated'] = $employee->user_id !== null;
+            $after['revoked_tokens_count'] = $revokedTokens;
+        }
+
+        AuditLogger::record('employee.updated', $employee, $old, $after, actor: $actor, request: $request);
+
+        $redirect = redirect()
             ->route('karyawan.show', $employee)
             ->with('success', "Data {$employee->full_name} berhasil diperbarui.");
+
+        if ($wasActive && ! $nextActive) {
+            $warning = $this->formatOffboardingWarning($this->buildOffboardingChecklist($employee));
+            if ($warning !== null) {
+                $redirect->with('warning', $warning);
+            }
+        }
+
+        return $redirect;
+    }
+
+    public function contractAction(Request $request, Employee $employee): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canManageEmployees(), 403);
+        $allowed = $user->accessibleBranchIds();
+        abort_unless($allowed === null || in_array((int) $employee->branch_id, $allowed, true), 403);
+
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['extend', 'convert_pkwtt', 'end_contract'])],
+            'new_contract_end_date' => ['nullable', 'required_if:action,extend', 'date'],
+            'resign_date' => ['nullable', 'required_if:action,end_contract', 'date'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ], [
+            'new_contract_end_date.required_if' => 'Tanggal akhir kontrak baru wajib diisi.',
+            'resign_date.required_if' => 'Tanggal efektif berakhir / resign wajib diisi.',
+        ]);
+
+        if (! $employee->is_active) {
+            return back()->withErrors([
+                'action' => 'Aksi kontrak hanya dapat dilakukan untuk karyawan aktif.',
+            ]);
+        }
+
+        $action = $data['action'];
+        $note = trim((string) ($data['note'] ?? ''));
+
+        if ($action === 'extend') {
+            if ($employee->employment_status === 'pkwtt') {
+                return back()->withErrors([
+                    'action' => 'Karyawan tetap (PKWTT) tidak memiliki batas akhir kontrak.',
+                ]);
+            }
+
+            if ($employee->join_date !== null && Carbon::parse($data['new_contract_end_date'])->lessThan($employee->join_date)) {
+                return back()->withErrors([
+                    'new_contract_end_date' => 'Tanggal akhir kontrak baru tidak boleh sebelum tanggal bergabung.',
+                ]);
+            }
+
+            $old = $employee->only(['employment_status', 'contract_end_date']);
+            $employee->update([
+                'contract_end_date' => $data['new_contract_end_date'],
+            ]);
+
+            AuditLogger::record(
+                'employee.contract_extended',
+                $employee,
+                $old,
+                $employee->only(['employment_status', 'contract_end_date']),
+                $note !== '' ? $note : 'Perpanjangan masa kontrak / evaluasi',
+                $user,
+                $request,
+            );
+
+            return back()->with(
+                'success',
+                "Kontrak {$employee->full_name} diperpanjang hingga ".Carbon::parse($data['new_contract_end_date'])->locale('id')->translatedFormat('j F Y').'.',
+            );
+        }
+
+        if ($action === 'convert_pkwtt') {
+            if ($employee->employment_status === 'pkwtt') {
+                return back()->withErrors([
+                    'action' => 'Karyawan sudah berstatus tetap (PKWTT).',
+                ]);
+            }
+
+            $old = $employee->only(['employment_status', 'contract_end_date']);
+            $employee->update([
+                'employment_status' => 'pkwtt',
+                'contract_end_date' => null,
+            ]);
+
+            AuditLogger::record(
+                'employee.promoted_pkwtt',
+                $employee,
+                $old,
+                $employee->only(['employment_status', 'contract_end_date']),
+                $note !== '' ? $note : 'Pengangkatan karyawan tetap (PKWTT)',
+                $user,
+                $request,
+            );
+
+            return back()->with('success', "{$employee->full_name} berhasil diangkat menjadi karyawan tetap (PKWTT).");
+        }
+
+        // end_contract / offboarding
+        if ($employee->user_id !== null && (int) $employee->user_id === (int) $user->id) {
+            return back()->withErrors([
+                'action' => 'Anda tidak dapat mengakhiri kontrak akun Anda sendiri.',
+            ]);
+        }
+
+        if ($employee->join_date !== null && Carbon::parse($data['resign_date'])->lessThan($employee->join_date)) {
+            return back()->withErrors([
+                'resign_date' => 'Tanggal berakhir tidak boleh sebelum tanggal bergabung.',
+            ]);
+        }
+
+        $old = $employee->only(['employment_status', 'contract_end_date', 'resign_date', 'is_active']);
+        $revokedTokens = 0;
+
+        DB::transaction(function () use ($employee, $data, $user, &$revokedTokens): void {
+            $employee->update([
+                'is_active' => false,
+                'resign_date' => $data['resign_date'],
+            ]);
+            $revokedTokens = $this->syncLinkedUserActiveState($employee, false, $user);
+        });
+
+        AuditLogger::record(
+            'employee.contract_ended',
+            $employee,
+            $old,
+            array_merge(
+                $employee->only(['employment_status', 'contract_end_date', 'resign_date', 'is_active']),
+                [
+                    'user_account_deactivated' => $employee->user_id !== null,
+                    'revoked_tokens_count' => $revokedTokens,
+                ],
+            ),
+            $note !== '' ? $note : 'Pengakhiran kontrak / offboarding',
+            $user,
+            $request,
+        );
+
+        $redirect = back()->with(
+            'success',
+            "Kontrak {$employee->full_name} diakhiri & akun login dinonaktifkan".($revokedTokens > 0 ? " ({$revokedTokens} token API dicabut)." : '.'),
+        );
+
+        $warning = $this->formatOffboardingWarning($this->buildOffboardingChecklist($employee));
+        if ($warning !== null) {
+            $redirect->with('warning', $warning);
+        }
+
+        return $redirect;
     }
 
     public function storeCompensation(Request $request, Employee $employee): RedirectResponse
@@ -944,12 +1117,115 @@ class EmployeeController extends Controller
         $allowed = $user->accessibleBranchIds();
         abort_unless($allowed === null || in_array((int) $employee->branch_id, $allowed, true), 403);
 
-        $employee->update(['is_active' => false]);
-        $employee->delete();
+        if ($employee->user_id !== null && (int) $employee->user_id === (int) $user->id) {
+            return back()->with('error', 'Anda tidak dapat mengarsipkan akun Anda sendiri.');
+        }
 
-        AuditLogger::record('employee.archived', $employee, ['is_active' => true], ['is_active' => false], actor: $user);
+        $revokedTokens = 0;
+        DB::transaction(function () use ($employee, $user, &$revokedTokens): void {
+            $employee->update(['is_active' => false]);
+            $revokedTokens = $this->syncLinkedUserActiveState($employee, false, $user);
+            $employee->delete();
+        });
 
-        return redirect()->route('karyawan.index')->with('success', "Data {$employee->full_name} telah diarsipkan.");
+        AuditLogger::record(
+            'employee.archived',
+            $employee,
+            ['is_active' => true],
+            [
+                'is_active' => false,
+                'user_account_deactivated' => $employee->user_id !== null,
+                'revoked_tokens_count' => $revokedTokens,
+            ],
+            actor: $user,
+            request: $request,
+        );
+
+        $redirect = redirect()->route('karyawan.index')->with('success', "Data {$employee->full_name} telah diarsipkan.");
+        $warning = $this->formatOffboardingWarning($this->buildOffboardingChecklist($employee));
+        if ($warning !== null) {
+            $redirect->with('warning', $warning);
+        }
+
+        return $redirect;
+    }
+
+    private function syncLinkedUserActiveState(Employee $employee, bool $isActive, User $actor): int
+    {
+        if ($employee->user_id === null) {
+            return 0;
+        }
+
+        /** @var User|null $linkedUser */
+        $linkedUser = User::query()->find($employee->user_id);
+        if ($linkedUser === null || (int) $linkedUser->id === (int) $actor->id) {
+            return 0;
+        }
+
+        if (! $isActive) {
+            $revokedCount = $linkedUser->tokens()->count();
+            $linkedUser->tokens()->delete();
+            $linkedUser->forceFill(['is_active' => false])->saveQuietly();
+
+            return $revokedCount;
+        }
+
+        $linkedUser->forceFill(['is_active' => true])->saveQuietly();
+
+        return 0;
+    }
+
+    /**
+     * @return array{
+     *     unreturned_assets: int,
+     *     active_loans: int,
+     *     active_loans_remaining: int,
+     *     pending_leaves: int,
+     *     pending_overtimes: int,
+     *     pending_reimbursements: int,
+     * }
+     */
+    private function buildOffboardingChecklist(Employee $employee): array
+    {
+        return [
+            'unreturned_assets' => $employee->assets()->where('status', 'borrowed')->count(),
+            'active_loans' => $employee->loans()->whereIn('status', ['active', 'pending'])->count(),
+            'active_loans_remaining' => (int) $employee->loans()->where('status', 'active')->sum('remaining_amount'),
+            'pending_leaves' => $employee->leaveRequests()->whereIn('status', ['pending_manager', 'pending_hr'])->count(),
+            'pending_overtimes' => $employee->overtimeRequests()->whereIn('status', ['pending_manager', 'pending_hr'])->count(),
+            'pending_reimbursements' => $employee->reimbursements()->whereIn('status', ['pending_manager', 'pending_finance'])->count(),
+        ];
+    }
+
+    /**
+     * @param  array{
+     *     unreturned_assets: int,
+     *     active_loans: int,
+     *     active_loans_remaining: int,
+     *     pending_leaves: int,
+     *     pending_overtimes: int,
+     *     pending_reimbursements: int,
+     * }  $checklist
+     */
+    private function formatOffboardingWarning(array $checklist): ?string
+    {
+        $items = [];
+        if ($checklist['unreturned_assets'] > 0) {
+            $items[] = "{$checklist['unreturned_assets']} aset belum dikembalikan";
+        }
+        if ($checklist['active_loans'] > 0) {
+            $items[] = "{$checklist['active_loans']} kasbon aktif/pending";
+        }
+        $pendingReq = $checklist['pending_leaves'] + $checklist['pending_overtimes'] + $checklist['pending_reimbursements'];
+        if ($pendingReq > 0) {
+            $items[] = "{$pendingReq} pengajuan masih pending";
+        }
+
+        if ($items === []) {
+            return null;
+        }
+
+        return 'Perhatian offboarding: masih terdapat '.implode(', ', $items).'. Segera tindak lanjuti di tab terkait.';
     }
 
     public function updatePayrollInfo(Request $request, Employee $employee): RedirectResponse

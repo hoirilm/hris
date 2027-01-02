@@ -20,10 +20,13 @@ export default function AppSidebarLayout({
         if (flash?.success) {
             toast.success(flash.success);
         }
+        if (flash?.warning) {
+            toast.warning(flash.warning);
+        }
         if (flash?.error) {
             toast.error(flash.error);
         }
-    }, [flash?.success, flash?.error]);
+    }, [flash?.success, flash?.warning, flash?.error]);
 
     return (
         <AppShell variant="sidebar">
