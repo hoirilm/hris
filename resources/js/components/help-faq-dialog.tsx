@@ -264,9 +264,9 @@ const faqItems: FaqItem[] = [
         id: 'akun-notifikasi',
         category: 'akun',
         question: 'Di mana melihat riwayat notifikasi pengumuman, tugas, dan pengajuan?',
-        answer: 'Klik ikon lonceng di navbar untuk melihat antrean persetujuan sekaligus ringkasan notifikasi terbaru (otomatis ditandai dibaca saat diklik, tersedia juga tombol "Tandai semua"). Anda akan menerima notifikasi untuk pengumuman, tugas, polling, SP, serta keputusan cuti/lembur/reimbursement.',
+        answer: 'Klik ikon lonceng di navbar: angka kuning menandakan antrean persetujuan (approval), sedangkan titik biru menandakan notifikasi personal baru. Klik notifikasi untuk langsung membuka halaman terkait dan otomatis menandainya dibaca (status baca pengumuman & notifikasi tersinkron dua arah). Di halaman Pusat Notifikasi Anda dapat memfilter tipe/belum dibaca, menandai dibaca/belum dibaca tanpa berpindah halaman, serta membersihkan notifikasi yang sudah dibaca.',
         link: { label: 'Buka Pusat Notifikasi', href: '/notifikasi' },
-        keywords: ['lonceng', 'bell', 'inbox', 'pemberitahuan', 'pengingat', 'belum dibaca'],
+        keywords: ['lonceng', 'bell', 'inbox', 'pemberitahuan', 'pengingat', 'belum dibaca', 'bersihkan'],
     },
 ];
 

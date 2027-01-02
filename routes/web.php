@@ -111,7 +111,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('notifikasi')->name('notifikasi.')->group(function () {
         Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::post('/baca-semua', [NotificationController::class, 'markAllRead'])->name('read-all');
+        Route::delete('/bersihkan', [NotificationController::class, 'clearRead'])->name('clear-read');
         Route::post('/{notification}/baca', [NotificationController::class, 'markRead'])->name('read');
+        Route::post('/{notification}/belum-baca', [NotificationController::class, 'markUnread'])->name('unread');
     });
 
     // Modul Tahap 2A: Kehadiran, Fingerprint, Cuti & Lembur

@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['public_id', 'user_id', 'type', 'title', 'body', 'link_url', 'read_at'])]
+#[Fillable(['public_id', 'user_id', 'type', 'entity_type', 'entity_id', 'title', 'body', 'link_url', 'read_at'])]
 class UserNotification extends Model
 {
     public const UPDATED_AT = null;

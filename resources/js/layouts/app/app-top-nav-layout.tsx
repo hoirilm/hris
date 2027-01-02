@@ -118,7 +118,6 @@ export default function AppTopNavLayout({
     ];
     const totalInbox = inboxItems.reduce((sum, item) => sum + item.count, 0);
     const unreadNotifs = notifications?.unread_count ?? 0;
-    const totalBellBadge = totalInbox + unreadNotifs;
 
     const branchScopeLabel =
         auth?.user?.branch_scopes && auth.user.branch_scopes.length > 0
@@ -225,13 +224,20 @@ export default function AppTopNavLayout({
                                     className="relative size-9 text-muted-foreground hover:text-foreground"
                                 >
                                     <Bell className="size-4" />
-                                    {totalBellBadge > 0 && (
+                                    {totalInbox > 0 ? (
                                         <span
-                                            aria-label={`${totalBellBadge} perlu tindakan atau belum dibaca`}
+                                            aria-label={`${totalInbox} antrean persetujuan`}
                                             className="absolute -top-0.5 -right-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-slate-950 ring-2 ring-card tabular-nums dark:bg-amber-400"
                                         >
-                                            {formatCount(totalBellBadge)}
+                                            {formatCount(totalInbox)}
                                         </span>
+                                    ) : (
+                                        unreadNotifs > 0 && (
+                                            <span
+                                                aria-label={`${unreadNotifs} notifikasi belum dibaca`}
+                                                className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary ring-2 ring-card"
+                                            />
+                                        )
                                     )}
                                 </Button>
                             </DropdownMenuTrigger>
@@ -282,33 +288,16 @@ export default function AppTopNavLayout({
                                 <DropdownMenuSeparator />
                                 <DropdownMenuLabel className="flex items-center justify-between gap-2 text-xs">
                                     <span>Notifikasi Terbaru</span>
-                                    <span className="flex items-center gap-1.5">
-                                        {unreadNotifs > 0 && (
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    router.post(
-                                                        '/notifikasi/baca-semua',
-                                                        {},
-                                                        { preserveScroll: true },
-                                                    )
-                                                }
-                                                className="text-[11px] font-medium text-primary hover:underline"
-                                            >
-                                                Tandai semua
-                                            </button>
-                                        )}
-                                        <Badge
-                                            variant={
-                                                unreadNotifs > 0
-                                                    ? 'warning'
-                                                    : 'secondary'
-                                            }
-                                            className="tabular-nums"
-                                        >
-                                            {unreadNotifs} baru
-                                        </Badge>
-                                    </span>
+                                    <Badge
+                                        variant={
+                                            unreadNotifs > 0
+                                                ? 'info'
+                                                : 'secondary'
+                                        }
+                                        className="tabular-nums"
+                                    >
+                                        {unreadNotifs} baru
+                                    </Badge>
                                 </DropdownMenuLabel>
                                 {(notifications?.items ?? []).length === 0 ? (
                                     <div className="px-2 py-3 text-center text-xs text-muted-foreground">
@@ -316,7 +305,7 @@ export default function AppTopNavLayout({
                                     </div>
                                 ) : (
                                     (notifications?.items ?? [])
-                                        .slice(0, 4)
+                                        .slice(0, 5)
                                         .map((n) => (
                                             <DropdownMenuItem
                                                 key={n.public_id}
@@ -351,14 +340,35 @@ export default function AppTopNavLayout({
                                         ))
                                 )}
                                 <DropdownMenuSeparator />
-                                <DropdownMenuItem asChild>
+                                <div className="flex items-center justify-between px-2 py-1">
+                                    {unreadNotifs > 0 ? (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                router.post(
+                                                    '/notifikasi/baca-semua',
+                                                    {},
+                                                    {
+                                                        preserveState: true,
+                                                        preserveScroll: true,
+                                                    },
+                                                );
+                                            }}
+                                            className="rounded px-1.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                        >
+                                            Tandai semua dibaca
+                                        </button>
+                                    ) : (
+                                        <span />
+                                    )}
                                     <Link
                                         href="/notifikasi"
-                                        className="flex cursor-pointer justify-center text-xs font-medium text-primary"
+                                        className="rounded px-1.5 py-1 text-xs font-medium text-primary hover:bg-muted"
                                     >
-                                        Lihat semua notifikasi
+                                        Lihat semua
                                     </Link>
-                                </DropdownMenuItem>
+                                </div>
                             </DropdownMenuContent>
                         </DropdownMenu>
 

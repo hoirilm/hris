@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\ApprovalController;
 use App\Http\Controllers\Api\V1\AttendanceController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\LeaveController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OvertimeController;
 use App\Http\Controllers\Api\V1\PayrollController;
 use App\Http\Controllers\Api\V1\ReimbursementController;
@@ -73,5 +74,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('/loans', [PayrollController::class, 'loans'])->name('loans.index');
         Route::post('/loans', [PayrollController::class, 'storeLoan'])->name('loans.store');
         Route::post('/loans/{loan}/cancel', [PayrollController::class, 'cancelLoan'])->name('loans.cancel');
+
+        // Notifikasi Persisten (sinkron dengan web)
+        Route::prefix('notifications')->name('notifications.')->group(function () {
+            Route::get('/', [NotificationController::class, 'index'])->name('index');
+            Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
+            Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+        });
     });
 });

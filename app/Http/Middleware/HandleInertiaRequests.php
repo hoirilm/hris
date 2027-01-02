@@ -73,7 +73,7 @@ class HandleInertiaRequests extends Middleware
                 'items' => UserNotification::query()
                     ->where('user_id', $user->id)
                     ->orderByDesc('id')
-                    ->limit(6)
+                    ->limit(5)
                     ->get(['public_id', 'type', 'title', 'body', 'link_url', 'read_at', 'created_at'])
                     ->map(fn (UserNotification $n) => [
                         'public_id' => $n->public_id,

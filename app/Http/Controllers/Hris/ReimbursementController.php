@@ -370,13 +370,23 @@ class ReimbursementController extends Controller
 
         foreach ($claims as $claim) {
             try {
-                $this->service->decide(
+                $updated = $this->service->decide(
                     $claim,
                     $request->user(),
                     $data['decision'],
                     $data['decision_note'] ?? null,
                     $data['payout_method'] ?? null,
                 );
+                $emp = $updated->employee()->first(['id', 'user_id']);
+                if ($emp !== null) {
+                    $label = match ($updated->status) {
+                        'pending_finance' => 'disetujui tahap 1 & diteruskan ke Finance',
+                        'approved' => 'disetujui & siap dicairkan',
+                        'rejected' => 'ditolak',
+                        default => 'diperbarui',
+                    };
+                    AppNotifier::notifyEmployee($emp, 'approval', 'Status Reimbursement Diperbarui', "Klaim {$updated->title} {$label}.", '/reimbursement', 'Reimbursement', (int) $updated->id);
+                }
                 $succeeded++;
             } catch (\Throwable) {
                 $skipped++;
@@ -459,6 +469,10 @@ class ReimbursementController extends Controller
                     $data['payment_reference'] ?? null,
                     $data['payment_note'] ?? null,
                 );
+                $emp = $claim->employee()->first(['id', 'user_id']);
+                if ($emp !== null) {
+                    AppNotifier::notifyEmployee($emp, 'approval', 'Reimbursement Telah Dicairkan', $claim->title.' telah ditandai dibayar.', '/reimbursement', 'Reimbursement', (int) $claim->id);
+                }
                 $paid++;
             } catch (ValidationException) {
                 $skipped++;

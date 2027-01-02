@@ -505,6 +505,8 @@ class CompanyController extends Controller
             Str::limit(strip_tags($announcement->body), 120),
             '/perusahaan?tab=pengumuman',
             $user->id,
+            'Announcement',
+            (int) $announcement->id,
         );
 
         AuditLogger::record('announcement.created', $announcement, null, ['title' => $announcement->title, 'scope' => $announcement->target_scope], null, $user, $request);
@@ -514,11 +516,29 @@ class CompanyController extends Controller
 
     public function markAnnouncementRead(Request $request, Announcement $announcement): RedirectResponse
     {
+        $user = $request->user();
+        if (! $user->canManageSettings() && $announcement->target_scope !== 'all') {
+            $emp = $user->employee;
+            $inScope = $emp !== null && (
+                ($announcement->target_scope === 'branch' && (int) $emp->branch_id === (int) $announcement->target_branch_id)
+                || ($announcement->target_scope === 'department' && (int) $emp->department_id === (int) $announcement->target_department_id)
+            );
+            abort_unless($inScope, 403, 'Anda tidak termasuk target pengumuman ini.');
+        }
+
         DB::table('announcement_reads')->upsert(
-            [['announcement_id' => $announcement->id, 'user_id' => $request->user()->id, 'read_at' => now()]],
+            [['announcement_id' => $announcement->id, 'user_id' => $user->id, 'read_at' => now()]],
             ['announcement_id', 'user_id'],
             ['read_at'],
         );
+
+        // Two-way sync: mark matching announcement notifications read for this user
+        DB::table('user_notifications')
+            ->where('user_id', $user->id)
+            ->where('entity_type', 'Announcement')
+            ->where('entity_id', $announcement->id)
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
 
         return back();
     }
@@ -642,6 +662,8 @@ class CompanyController extends Controller
             'Berikan suara Anda sebelum polling ditutup.',
             '/perusahaan?tab=polling',
             $user->id,
+            'Poll',
+            (int) $poll->id,
         );
 
         AuditLogger::record('poll.created', $poll, null, ['question' => $poll->question, 'options' => count($data['options'])], null, $user, $request);
@@ -725,6 +747,8 @@ class CompanyController extends Controller
             'Tugas Baru: '.$task->title,
             $task->due_date ? 'Tenggat: '.$task->due_date->format('d M Y') : 'Ditugaskan oleh '.$user->name,
             '/perusahaan?tab=tugas',
+            'CompanyTask',
+            (int) $task->id,
         );
 
         AuditLogger::record('task.created', $task, null, ['title' => $task->title, 'assignee' => $assignee->nip], null, $user, $request);
@@ -1028,6 +1052,8 @@ class CompanyController extends Controller
             'Pencatatan Kedisiplinan: '.strtoupper($reprimand->type),
             $reprimand->category,
             '/perusahaan?tab=sp',
+            'EmployeeReprimand',
+            (int) $reprimand->id,
         );
 
         AuditLogger::record('reprimand.issued', $reprimand, null, ['employee' => $employee->nip, 'type' => $reprimand->type, 'category' => $reprimand->category], null, $user, $request);

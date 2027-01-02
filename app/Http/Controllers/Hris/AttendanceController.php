@@ -648,7 +648,17 @@ class AttendanceController extends Controller
 
         foreach ($items as $item) {
             try {
-                $this->leaveService->decide($item, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+                $updated = $this->leaveService->decide($item, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+                $emp = $updated->employee()->first(['id', 'user_id']);
+                if ($emp !== null) {
+                    $label = match ($updated->status) {
+                        'approved' => 'disetujui',
+                        'pending_hr' => 'disetujui tahap 1 & diteruskan ke HR',
+                        'rejected' => 'ditolak',
+                        default => 'diperbarui',
+                    };
+                    AppNotifier::notifyEmployee($emp, 'approval', 'Status Cuti/Izin Diperbarui', "Pengajuan cuti/izin Anda {$label}.", '/kehadiran?tab=cuti', 'LeaveRequest', (int) $updated->id);
+                }
                 $succeeded++;
             } catch (\Throwable) {
                 $skipped++;
@@ -674,6 +684,11 @@ class AttendanceController extends Controller
         ]);
 
         $this->leaveService->revoke($leaveRequest, $request->user(), $data['reason']);
+
+        $revokedEmp = $leaveRequest->employee()->first(['id', 'user_id']);
+        if ($revokedEmp !== null) {
+            AppNotifier::notifyEmployee($revokedEmp, 'approval', 'Cuti yang Disetujui Dibatalkan', 'Alasan: '.$data['reason'], '/kehadiran?tab=cuti', 'LeaveRequest', (int) $leaveRequest->id);
+        }
 
         return back()->with('success', 'Cuti yang disetujui berhasil dibatalkan & saldo dikembalikan.');
     }
@@ -757,7 +772,17 @@ class AttendanceController extends Controller
 
         foreach ($items as $item) {
             try {
-                $this->overtimeService->decide($item, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+                $updated = $this->overtimeService->decide($item, $request->user(), $data['decision'], $data['decision_note'] ?? null);
+                $emp = $updated->employee()->first(['id', 'user_id']);
+                if ($emp !== null) {
+                    $label = match ($updated->status) {
+                        'approved' => 'disetujui penuh',
+                        'pending_hr' => 'disetujui tahap 1 & diteruskan ke HR',
+                        'rejected' => 'ditolak',
+                        default => 'diperbarui',
+                    };
+                    AppNotifier::notifyEmployee($emp, 'approval', 'Status Lembur Diperbarui', "Pengajuan lembur Anda {$label}.", '/kehadiran?tab=lembur', 'OvertimeRequest', (int) $updated->id);
+                }
                 $succeeded++;
             } catch (\Throwable) {
                 $skipped++;

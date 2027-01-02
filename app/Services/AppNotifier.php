@@ -15,14 +15,18 @@ class AppNotifier
         string $title,
         ?string $body = null,
         ?string $linkUrl = null,
+        ?string $entityType = null,
+        ?int $entityId = null,
     ): void {
         UserNotification::query()->create([
             'public_id' => (string) Str::uuid(),
             'user_id' => $userId,
             'type' => $type,
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
             'title' => mb_substr($title, 0, 180),
             'body' => $body !== null ? mb_substr($body, 0, 500) : null,
-            'link_url' => $linkUrl,
+            'link_url' => self::safeInternalUrl($linkUrl),
         ]);
     }
 
@@ -38,6 +42,8 @@ class AppNotifier
         ?string $body = null,
         ?string $linkUrl = null,
         ?int $excludeUserId = null,
+        ?string $entityType = null,
+        ?int $entityId = null,
     ): void {
         $userIds = User::query()
             ->where('is_active', true)
@@ -52,15 +58,18 @@ class AppNotifier
             ->all();
 
         $now = now();
+        $safeUrl = self::safeInternalUrl($linkUrl);
         $rows = [];
         foreach ($userIds as $uid) {
             $rows[] = [
                 'public_id' => (string) Str::uuid(),
                 'user_id' => (int) $uid,
                 'type' => $type,
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
                 'title' => mb_substr($title, 0, 180),
                 'body' => $body !== null ? mb_substr($body, 0, 500) : null,
-                'link_url' => $linkUrl,
+                'link_url' => $safeUrl,
                 'created_at' => $now,
             ];
         }
@@ -76,9 +85,23 @@ class AppNotifier
         string $title,
         ?string $body = null,
         ?string $linkUrl = null,
+        ?string $entityType = null,
+        ?int $entityId = null,
     ): void {
         if ($employee->user_id !== null) {
-            self::notifyUser((int) $employee->user_id, $type, $title, $body, $linkUrl);
+            self::notifyUser((int) $employee->user_id, $type, $title, $body, $linkUrl, $entityType, $entityId);
         }
+    }
+
+    public static function safeInternalUrl(?string $url): ?string
+    {
+        if ($url === null || $url === '') {
+            return null;
+        }
+        if (! str_starts_with($url, '/') || str_starts_with($url, '//') || str_contains($url, '\\')) {
+            return null;
+        }
+
+        return $url;
     }
 }
