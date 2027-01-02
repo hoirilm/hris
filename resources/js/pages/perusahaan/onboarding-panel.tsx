@@ -512,6 +512,19 @@ export function OnboardingPanel({
                             </Button>
                         )}
 
+                        {it.can_replace_proof && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-[11px]"
+                                onClick={() => openSubmitDialog(it)}
+                            >
+                                <FileUp className="size-3" />
+                                Ganti File
+                            </Button>
+                        )}
+
                         {it.can_submit && (
                             <Button
                                 type="button"
@@ -1268,7 +1281,9 @@ export function OnboardingPanel({
                     <DialogHeader>
                         <DialogTitle>
                             {submitTarget?.verification_mode === 'require_proof'
-                                ? 'Kirim Bukti Penyelesaian'
+                                ? submitTarget.proof
+                                    ? 'Ganti File Bukti'
+                                    : 'Kirim Bukti Penyelesaian'
                                 : 'Konfirmasi Langkah Selesai'}
                         </DialogTitle>
                         <DialogDescription>
@@ -1308,14 +1323,30 @@ export function OnboardingPanel({
                         {submitTarget?.verification_mode ===
                             'require_proof' && (
                             <div className="space-y-1.5">
+                                {submitTarget.proof && (
+                                    <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                                        File saat ini:{' '}
+                                        <span className="font-medium text-foreground">
+                                            {submitTarget.proof.name}
+                                        </span>
+                                    </div>
+                                )}
                                 <Label htmlFor="ob-submit-proof">
-                                    Lampiran Bukti (PDF/JPG/PNG/WEBP, maks. 5
-                                    MB)
+                                    {submitTarget.proof
+                                        ? 'File Bukti Baru (PDF/JPG/PNG/WEBP, maks. 5 MB)'
+                                        : 'Lampiran Bukti (PDF/JPG/PNG/WEBP, maks. 5 MB)'}
+                                    {submitTarget.proof &&
+                                        !submitTarget.can_submit &&
+                                        ' *'}
                                 </Label>
                                 <Input
                                     id="ob-submit-proof"
                                     type="file"
                                     accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                    required={Boolean(
+                                        submitTarget.proof &&
+                                            !submitTarget.can_submit,
+                                    )}
                                     onChange={(e) =>
                                         submitForm.setData(
                                             'proof',
@@ -1324,8 +1355,9 @@ export function OnboardingPanel({
                                     }
                                 />
                                 <p className="text-[11px] text-muted-foreground">
-                                    File disimpan di penyimpanan privat dan
-                                    hanya dapat dibuka oleh Anda serta HR/Admin.
+                                    {submitTarget.proof
+                                        ? 'File lama akan otomatis dihapus setelah file baru berhasil disimpan. File disimpan di penyimpanan privat dan hanya dapat dibuka oleh Anda serta HR/Admin.'
+                                        : 'File disimpan di penyimpanan privat dan hanya dapat dibuka oleh Anda serta HR/Admin.'}
                                 </p>
                                 <InputError message={submitForm.errors.proof} />
                             </div>
@@ -1346,7 +1378,9 @@ export function OnboardingPanel({
                                 {submitForm.processing && <Spinner />}
                                 {submitTarget?.verification_mode ===
                                 'require_proof'
-                                    ? 'Kirim untuk Verifikasi'
+                                    ? submitTarget.proof
+                                        ? 'Simpan & Ganti File'
+                                        : 'Kirim untuk Verifikasi'
                                     : 'Simpan & Tandai Selesai'}
                             </Button>
                         </DialogFooter>

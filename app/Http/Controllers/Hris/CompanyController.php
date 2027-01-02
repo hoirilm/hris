@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Hris;
 use App\Http\Controllers\Controller;
 use App\Models\Announcement;
 use App\Models\AssetHandoverLog;
+use App\Models\Attachment;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\CompanyFile;
@@ -314,6 +315,11 @@ class CompanyController extends Controller
                     $canSubmit = ! $eval['is_auto']
                         && ($mode !== 'hr_only' ? ($canManageCompany || $isOwner) : $canManageCompany)
                         && in_array($eval['effective_status'], ['pending', 'rejected'], true);
+                    $canReplaceProof = ! $eval['is_auto']
+                        && $mode === 'require_proof'
+                        && ($canManageCompany || $isOwner)
+                        && $it->proof_attachment_id !== null
+                        && in_array($eval['effective_status'], ['submitted', 'completed'], true);
                     $canReview = $canManageCompany && ! $eval['is_auto'] && $eval['effective_status'] === 'submitted';
 
                     return [
@@ -340,6 +346,7 @@ class CompanyController extends Controller
                         'completed_by' => $it->completer?->name,
                         'due_date' => $it->due_date?->toDateString(),
                         'can_submit' => $canSubmit,
+                        'can_replace_proof' => $canReplaceProof,
                         'can_review' => $canReview,
                         'can_remind' => $canRemind,
                         'can_reopen' => $canManageCompany && ! $eval['is_auto'] && $eval['effective_completed'],
@@ -1100,37 +1107,71 @@ class CompanyController extends Controller
             'proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
+        if (! $request->hasFile('proof') && in_array($item->status, ['submitted', 'completed'], true)) {
+            return back()->withErrors([
+                'proof' => 'Pilih file bukti baru untuk mengganti lampiran.',
+            ]);
+        }
+
         if (! $request->hasFile('proof') && $item->proof_attachment_id === null && trim((string) ($data['notes'] ?? '')) === '') {
             return back()->withErrors([
                 'proof' => 'Unggah file bukti atau isi catatan penyelesaian terlebih dahulu.',
             ]);
         }
 
-        $proofId = $item->proof_attachment_id;
-        if ($request->hasFile('proof')) {
-            $empPublicId = $item->employee?->public_id ?? 'unknown';
-            $att = $attendanceService->storePrivateAttachment($request->file('proof'), "company/onboarding/{$empPublicId}", 'onboarding_proof', $user);
-            $proofId = $att->id;
+        $newAttachment = null;
+        $oldAttachment = null;
+        $replacedProof = false;
+
+        try {
+            DB::transaction(function () use ($request, $attendanceService, $item, $data, $isHr, $user, &$newAttachment, &$oldAttachment, &$replacedProof): void {
+                $lockedItem = EmployeeOnboardingItem::query()->lockForUpdate()->findOrFail($item->id);
+                $proofId = $lockedItem->proof_attachment_id;
+
+                if ($request->hasFile('proof')) {
+                    $oldAttachment = $lockedItem->proof_attachment_id !== null
+                        ? Attachment::query()->find($lockedItem->proof_attachment_id)
+                        : null;
+                    $empPublicId = $lockedItem->employee?->public_id ?? 'unknown';
+                    $newAttachment = $attendanceService->storePrivateAttachment($request->file('proof'), "company/onboarding/{$empPublicId}", 'onboarding_proof', $user);
+                    $proofId = $newAttachment->id;
+                    $replacedProof = $oldAttachment !== null && (int) $oldAttachment->id !== (int) $newAttachment->id;
+                }
+
+                $lockedItem->update([
+                    'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : $lockedItem->notes,
+                    'proof_attachment_id' => $proofId,
+                    'status' => $isHr ? 'completed' : 'submitted',
+                    'is_completed' => $isHr,
+                    'submitted_at' => now(),
+                    'submitted_by' => $user->id,
+                    'completed_at' => $isHr ? now() : null,
+                    'completed_by' => $isHr ? $user->id : null,
+                    'reviewed_at' => $isHr ? now() : null,
+                    'reviewed_by' => $isHr ? $user->id : null,
+                    'review_note' => null,
+                ]);
+
+                if ($replacedProof && $oldAttachment !== null) {
+                    $oldAttachment->delete();
+                }
+
+                AuditLogger::record($isHr ? 'onboarding.completed' : 'onboarding.submitted', $lockedItem, null, [
+                    'title' => $lockedItem->title,
+                    'has_proof' => $proofId !== null,
+                    'replaced_proof' => $replacedProof,
+                ], $data['notes'] ?? null, $user, $request);
+            });
+        } catch (\Throwable $e) {
+            if ($newAttachment !== null) {
+                Storage::disk($newAttachment->disk)->delete($newAttachment->storage_path);
+            }
+            throw $e;
         }
 
-        $item->update([
-            'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : $item->notes,
-            'proof_attachment_id' => $proofId,
-            'status' => $isHr ? 'completed' : 'submitted',
-            'is_completed' => $isHr,
-            'submitted_at' => now(),
-            'submitted_by' => $user->id,
-            'completed_at' => $isHr ? now() : null,
-            'completed_by' => $isHr ? $user->id : null,
-            'reviewed_at' => $isHr ? now() : null,
-            'reviewed_by' => $isHr ? $user->id : null,
-            'review_note' => null,
-        ]);
-
-        AuditLogger::record($isHr ? 'onboarding.completed' : 'onboarding.submitted', $item, null, [
-            'title' => $item->title,
-            'has_proof' => $proofId !== null,
-        ], $data['notes'] ?? null, $user, $request);
+        if ($replacedProof && $oldAttachment !== null) {
+            Storage::disk($oldAttachment->disk)->delete($oldAttachment->storage_path);
+        }
 
         if (! $isHr) {
             $hrIds = User::query()
@@ -1139,22 +1180,29 @@ class CompanyController extends Controller
                 ->pluck('id')
                 ->all();
             $empName = $item->employee?->full_name ?? $user->name;
+            $notifBody = $replacedProof
+                ? "File bukti untuk \"{$item->title}\" diperbarui dan menunggu tinjauan HR."
+                : "Bukti untuk \"{$item->title}\" menunggu tinjauan HR.";
             foreach ($hrIds as $uid) {
                 AppNotifier::notifyUser(
                     (int) $uid,
                     'onboarding',
                     "Verifikasi Onboarding: {$empName}",
-                    "Bukti untuk \"{$item->title}\" menunggu tinjauan HR.",
+                    $notifBody,
                     '/perusahaan?tab=onboarding',
                     'EmployeeOnboardingItem',
                     (int) $item->id,
                 );
             }
 
-            return back()->with('success', 'Bukti berhasil dikirim dan menunggu verifikasi HR.');
+            return back()->with('success', $replacedProof
+                ? 'File bukti berhasil diperbarui, file lama dihapus, dan menunggu verifikasi HR.'
+                : 'Bukti berhasil dikirim dan menunggu verifikasi HR.');
         }
 
-        return back()->with('success', 'Bukti disimpan & langkah ditandai selesai.');
+        return back()->with('success', $replacedProof
+            ? 'File bukti berhasil diperbarui & file lama dihapus.'
+            : 'Bukti disimpan & langkah ditandai selesai.');
     }
 
     public function reviewOnboardingItem(Request $request, EmployeeOnboardingItem $item): RedirectResponse

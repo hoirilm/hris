@@ -364,4 +364,81 @@ class CompanyRelationalTest extends TestCase
             'link_url' => '/settings/security',
         ]);
     }
+
+    public function test_replacing_onboarding_proof_updates_attachment_and_deletes_old_file(): void
+    {
+        $env = $this->setupCompanyEnv();
+
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/template', [
+            'title' => 'Tanda tangan PKWT & NDA',
+            'category' => 'admin',
+            'verification_mode' => 'require_proof',
+            'sort_order' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/terapkan', [
+            'employee_id' => $env['staffEmp']->id,
+        ])->assertRedirect();
+
+        $proofItem = EmployeeOnboardingItem::query()->where('verification_mode', 'require_proof')->firstOrFail();
+
+        // Upload v1 proof as HR (immediately completed)
+        $proofV1 = UploadedFile::fake()->create('pkwt-v1.pdf', 80, 'application/pdf');
+        $this->actingAs($env['admin'])->post("/perusahaan/onboarding/item/{$proofItem->id}/kirim", [
+            'notes' => 'Versi awal.',
+            'proof' => $proofV1,
+        ])->assertRedirect();
+
+        $proofItem->refresh();
+        $this->assertSame('completed', $proofItem->status);
+        $oldAtt = Attachment::query()->findOrFail($proofItem->proof_attachment_id);
+        Storage::disk($oldAtt->disk)->assertExists($oldAtt->storage_path);
+
+        // can_replace_proof flag should be exposed to HR and owner
+        $this->actingAs($env['admin'])->get('/perusahaan?tab=onboarding')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('onboardingGroups.0.items.0.can_replace_proof', true)
+            );
+
+        // Submitting without a new file while completed returns validation error (prevents accidental reset)
+        $this->actingAs($env['staff'])->post("/perusahaan/onboarding/item/{$proofItem->id}/kirim", [
+            'notes' => 'Hanya ubah catatan.',
+        ])->assertSessionHasErrors('proof');
+        $this->assertSame('completed', $proofItem->fresh()->status);
+
+        // Replace proof as HR -> stays completed, old attachment DB & file deleted, new exists
+        $proofV2 = UploadedFile::fake()->create('pkwt-v2.pdf', 90, 'application/pdf');
+        $this->actingAs($env['admin'])->post("/perusahaan/onboarding/item/{$proofItem->id}/kirim", [
+            'notes' => 'Versi revisi HR.',
+            'proof' => $proofV2,
+        ])->assertRedirect();
+
+        $proofItem->refresh();
+        $this->assertSame('completed', $proofItem->status);
+        $this->assertTrue($proofItem->is_completed);
+        $this->assertNotSame($oldAtt->id, $proofItem->proof_attachment_id);
+        $this->assertDatabaseMissing('attachments', ['id' => $oldAtt->id]);
+        Storage::disk($oldAtt->disk)->assertMissing($oldAtt->storage_path);
+
+        $midAtt = Attachment::query()->findOrFail($proofItem->proof_attachment_id);
+        Storage::disk($midAtt->disk)->assertExists($midAtt->storage_path);
+
+        // Replace proof as owner staff -> resets status to submitted for HR review, deletes v2
+        $proofV3 = UploadedFile::fake()->create('pkwt-v3.pdf', 95, 'application/pdf');
+        $this->actingAs($env['staff'])->post("/perusahaan/onboarding/item/{$proofItem->id}/kirim", [
+            'notes' => 'Versi revisi karyawan.',
+            'proof' => $proofV3,
+        ])->assertRedirect();
+
+        $proofItem->refresh();
+        $this->assertSame('submitted', $proofItem->status);
+        $this->assertFalse($proofItem->is_completed);
+        $this->assertDatabaseMissing('attachments', ['id' => $midAtt->id]);
+        Storage::disk($midAtt->disk)->assertMissing($midAtt->storage_path);
+
+        $newAtt = Attachment::query()->findOrFail($proofItem->proof_attachment_id);
+        Storage::disk($newAtt->disk)->assertExists($newAtt->storage_path);
+        $this->assertSame('pkwt-v3.pdf', $newAtt->original_name);
+    }
 }

@@ -241,7 +241,7 @@ const faqItems: FaqItem[] = [
         id: 'org-onboarding',
         category: 'organisasi',
         question: 'Bagaimana cara menyelesaikan dan memverifikasi checklist onboarding?',
-        answer: 'Setiap langkah onboarding di Perusahaan → Onboarding memakai mode verifikasi: (1) Otomatis Sistem (Profil & Pajak, 2FA, Aset Kerja, atau Dokumen Kontrak — otomatis hijau bila syarat di sistem terpenuhi), (2) Wajib Catatan/Tanggal untuk langkah free-text seperti pengenalan tim, (3) Wajib Bukti + Verifikasi HR (unggah PDF/gambar atau catatan untuk ditinjau HR), serta (4) Khusus HR. HR dapat mengatur mode verifikasi dan tautan aksi saat membuat atau mengubah template.',
+        answer: 'Setiap langkah onboarding di Perusahaan → Onboarding memakai mode verifikasi: (1) Otomatis Sistem (Profil & Pajak, 2FA, Aset Kerja, atau Dokumen Kontrak — otomatis hijau bila syarat di sistem terpenuhi), (2) Wajib Catatan/Tanggal untuk langkah free-text seperti pengenalan tim, (3) Wajib Bukti + Verifikasi HR (unggah PDF/gambar atau catatan untuk ditinjau HR; file bukti juga bisa diperbarui melalui tombol "Ganti File" dan file lama akan otomatis terhapus), serta (4) Khusus HR. HR dapat mengatur mode verifikasi dan tautan aksi saat membuat atau mengubah template.',
         link: { label: 'Buka Onboarding', href: '/perusahaan?tab=onboarding' },
         keywords: ['onboarding', 'checklist', 'bukti', 'verifikasi', '2fa', 'npwp', 'template'],
     },
