@@ -297,7 +297,7 @@ export default function OrgChartPage({ nodes, filters, options }: Props) {
     return (
         <>
             <Head title="Bagan Organisasi" />
-            <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
+            <div className="flex flex-1 flex-col gap-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">

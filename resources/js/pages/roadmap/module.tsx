@@ -14,7 +14,7 @@ export default function RoadmapModule({ title, phase, summary, tablesReady }: Pr
     return (
         <>
             <Head title={title} />
-            <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
+            <div className="flex flex-1 flex-col gap-5">
                 <div>
                     <div className="flex items-center gap-2">
                         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

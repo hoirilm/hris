@@ -5,10 +5,12 @@ import {
     LayoutGrid,
     LogOut,
     MapPin,
+    Moon,
     Network,
     Receipt,
     Settings,
     ShieldCheck,
+    Sun,
     UserCog,
     Users,
     Wallet,
@@ -22,6 +24,7 @@ import {
     SheetTitle,
 } from '@/components/ui/sheet';
 import { UserInfo } from '@/components/user-info';
+import { useAppearance } from '@/hooks/use-appearance';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
 import { logout } from '@/routes';
@@ -56,6 +59,8 @@ export function MobileBottomNav() {
     const { auth, navBadges } = usePage().props;
     const [sheetOpen, setSheetOpen] = useState(false);
     const cleanup = useMobileNavigation();
+    const { resolvedAppearance, updateAppearance } = useAppearance();
+    const isDark = resolvedAppearance === 'dark';
 
     const perms = auth?.user?.permissions;
 
@@ -263,6 +268,25 @@ export function MobileBottomNav() {
                                 </span>
                                 <ChevronRight className="size-4 text-muted-foreground" />
                             </Link>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    updateAppearance(isDark ? 'light' : 'dark')
+                                }
+                                className="flex min-h-12 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/70"
+                            >
+                                <span className="flex items-center gap-3">
+                                    {isDark ? (
+                                        <Sun className="size-4.5 text-muted-foreground" />
+                                    ) : (
+                                        <Moon className="size-4.5 text-muted-foreground" />
+                                    )}
+                                    Tema Tampilan
+                                </span>
+                                <span className="text-xs font-medium text-muted-foreground">
+                                    {isDark ? 'Gelap' : 'Terang'}
+                                </span>
+                            </button>
                             <Link
                                 href={logout()}
                                 as="button"

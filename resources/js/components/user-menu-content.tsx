@@ -1,5 +1,6 @@
 import { Link, router } from '@inertiajs/react';
-import { LayoutDashboard, LogOut, Settings, User } from 'lucide-react';
+import { LayoutDashboard, LogOut, Moon, Settings, Sun, User } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import {
     DropdownMenuGroup,
     DropdownMenuItem,
@@ -7,6 +8,7 @@ import {
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { UserInfo } from '@/components/user-info';
+import { useAppearance } from '@/hooks/use-appearance';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
 import { logout } from '@/routes';
 import { edit } from '@/routes/profile';
@@ -18,6 +20,8 @@ type Props = {
 
 export function UserMenuContent({ user }: Props) {
     const cleanup = useMobileNavigation();
+    const { resolvedAppearance, updateAppearance } = useAppearance();
+    const isDark = resolvedAppearance === 'dark';
     const perms = user.permissions;
     const canSwitchMode = Boolean(
         user.employee_public_id &&
@@ -83,6 +87,25 @@ export function UserMenuContent({ user }: Props) {
                         <Settings className="mr-2 size-4 text-muted-foreground" />
                         Pengaturan Akun
                     </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                    onSelect={(e) => {
+                        e.preventDefault();
+                        updateAppearance(isDark ? 'light' : 'dark');
+                    }}
+                    className="cursor-pointer justify-between"
+                >
+                    <span className="flex items-center">
+                        {isDark ? (
+                            <Sun className="mr-2 size-4 text-muted-foreground" />
+                        ) : (
+                            <Moon className="mr-2 size-4 text-muted-foreground" />
+                        )}
+                        Tema Tampilan
+                    </span>
+                    <Badge variant="secondary">
+                        {isDark ? 'Gelap' : 'Terang'}
+                    </Badge>
                 </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />

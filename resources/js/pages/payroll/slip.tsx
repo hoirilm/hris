@@ -76,7 +76,7 @@ export default function PayrollSlip({ company, run, item }: Props) {
             <Head
                 title={`Slip Gaji — ${item.employee.full_name} (${run.period_key})`}
             />
-            <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 p-4 md:p-6 print:max-w-none print:gap-0 print:p-0">
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 print:max-w-none print:gap-0">
                 <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
                     <Button asChild variant="outline" size="sm">
                         <Link

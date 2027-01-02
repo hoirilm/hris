@@ -146,7 +146,7 @@ export default function PengaturanCabang({ branches }: { branches: Branch[] }) {
     return (
         <>
             <Head title="Cabang & GPS" />
-            <div className="flex flex-1 flex-col gap-5 p-4 md:p-6">
+            <div className="flex flex-1 flex-col gap-5">
                 {/* Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>

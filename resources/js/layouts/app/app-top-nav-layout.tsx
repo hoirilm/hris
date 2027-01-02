@@ -157,6 +157,8 @@ export default function AppTopNavLayout({
             ? auth.user.branch_scopes.map((b) => b.code).join(', ')
             : null;
 
+    const toggleTheme = () => updateAppearance(isDark ? 'light' : 'dark');
+
     return (
         <div className="flex min-h-screen flex-col bg-background text-foreground">
             <a
@@ -168,10 +170,10 @@ export default function AppTopNavLayout({
 
             {/* Deel-style Sticky Top Navigation Bar (64px) */}
             <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-border bg-card print:hidden">
-                <div className="mx-auto flex h-full w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+                <div className="mx-auto flex h-full w-full max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                     {/* Left: Brand & Horizontal Primary Links */}
-                    <div className="flex h-full min-w-0 items-center gap-6">
-                        <div className="flex shrink-0 items-center gap-2.5">
+                    <div className="flex h-full shrink-0 items-center gap-4 lg:gap-6">
+                        <div className="flex shrink-0 items-center gap-2">
                             <Link
                                 href="/beranda"
                                 prefetch
@@ -182,7 +184,7 @@ export default function AppTopNavLayout({
                             {branchScopeLabel && (
                                 <Badge
                                     variant="secondary"
-                                    className="hidden text-[10px] lg:inline-flex"
+                                    className="hidden text-[10px] xl:inline-flex"
                                     title="Cakupan cabang"
                                 >
                                     {branchScopeLabel}
@@ -192,7 +194,7 @@ export default function AppTopNavLayout({
 
                         <nav
                             aria-label="Navigasi utama"
-                            className="hidden h-full items-center gap-1 md:flex"
+                            className="hidden h-full items-center gap-0.5 md:flex lg:gap-1"
                         >
                             {primaryNavItems.map((item) => {
                                 const Icon = item.icon;
@@ -207,13 +209,13 @@ export default function AppTopNavLayout({
                                         href={item.href}
                                         prefetch
                                         className={cn(
-                                            'relative inline-flex h-full items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition-colors',
+                                            'relative inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-2 text-[13px] font-medium whitespace-nowrap transition-colors lg:gap-2 lg:px-3 lg:text-sm',
                                             active
                                                 ? 'border-primary text-foreground'
                                                 : 'border-transparent text-muted-foreground hover:text-foreground',
                                         )}
                                     >
-                                        <Icon className="size-4 shrink-0" />
+                                        <Icon className="hidden size-4 shrink-0 lg:block" />
                                         <span>{item.title}</span>
                                         {count > 0 && (
                                             <span
@@ -233,20 +235,20 @@ export default function AppTopNavLayout({
                                         <button
                                             type="button"
                                             className={cn(
-                                                'inline-flex h-full items-center gap-1.5 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none',
+                                                'inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-2 text-[13px] font-medium whitespace-nowrap transition-colors outline-none lg:px-3 lg:text-sm',
                                                 settingsActive
                                                     ? 'border-primary text-foreground'
                                                     : 'border-transparent text-muted-foreground hover:text-foreground',
                                             )}
                                         >
-                                            <Settings className="size-4 shrink-0" />
+                                            <Settings className="hidden size-4 shrink-0 lg:block" />
                                             <span>Pengaturan</span>
                                             <ChevronDown className="size-3.5 opacity-60" />
                                         </button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent
                                         align="start"
-                                        className="w-52"
+                                        className="w-56"
                                     >
                                         <DropdownMenuLabel className="text-xs text-muted-foreground">
                                             Pengaturan Sistem
@@ -276,13 +278,33 @@ export default function AppTopNavLayout({
                                                 </DropdownMenuItem>
                                             );
                                         })}
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            onSelect={(e) => {
+                                                e.preventDefault();
+                                                toggleTheme();
+                                            }}
+                                            className="cursor-pointer justify-between"
+                                        >
+                                            <span className="flex items-center">
+                                                {isDark ? (
+                                                    <Sun className="mr-2 size-4 text-muted-foreground" />
+                                                ) : (
+                                                    <Moon className="mr-2 size-4 text-muted-foreground" />
+                                                )}
+                                                Tema Tampilan
+                                            </span>
+                                            <Badge variant="secondary">
+                                                {isDark ? 'Gelap' : 'Terang'}
+                                            </Badge>
+                                        </DropdownMenuItem>
                                     </DropdownMenuContent>
                                 </DropdownMenu>
                             )}
                         </nav>
                     </div>
 
-                    {/* Right: Global Search, Theme, Approval Inbox, Profile */}
+                    {/* Right: Global Search, Approval Inbox, Profile */}
                     <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                         <Button
                             type="button"
@@ -290,10 +312,10 @@ export default function AppTopNavLayout({
                             size="sm"
                             onClick={() => setPaletteOpen(true)}
                             aria-label="Buka pencarian cepat"
-                            className="h-9 gap-2 border-border bg-background px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground lg:px-3"
+                            className="h-9 gap-2 border-border bg-background px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground"
                         >
                             <Search className="size-4" />
-                            <span className="hidden lg:inline">Cari...</span>
+                            <span className="hidden xl:inline">Cari...</span>
                             <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline-block">
                                 ⌘K
                             </kbd>
@@ -364,39 +386,13 @@ export default function AppTopNavLayout({
                             </DropdownMenuContent>
                         </DropdownMenu>
 
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                                updateAppearance(isDark ? 'light' : 'dark')
-                            }
-                            aria-label={
-                                isDark
-                                    ? 'Ganti ke mode terang'
-                                    : 'Ganti ke mode gelap'
-                            }
-                            title={
-                                isDark
-                                    ? 'Ganti ke mode terang'
-                                    : 'Ganti ke mode gelap'
-                            }
-                            className="size-9 text-muted-foreground hover:text-foreground"
-                        >
-                            {isDark ? (
-                                <Sun className="size-4" />
-                            ) : (
-                                <Moon className="size-4" />
-                            )}
-                        </Button>
-
                         {auth?.user && (
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                     <button
                                         type="button"
                                         aria-label="Menu akun"
-                                        className="inline-flex h-9 items-center gap-2 rounded-lg border border-transparent px-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                     >
                                         <Avatar className="size-7 overflow-hidden rounded-full border border-border">
                                             <AvatarImage
@@ -411,7 +407,7 @@ export default function AppTopNavLayout({
                                                 {getInitials(auth.user.name)}
                                             </AvatarFallback>
                                         </Avatar>
-                                        <span className="hidden max-w-[120px] truncate text-xs font-medium text-foreground xl:inline">
+                                        <span className="hidden max-w-[120px] truncate text-xs font-medium text-foreground 2xl:inline">
                                             {auth.user.name}
                                         </span>
                                         <ChevronDown className="hidden size-3.5 text-muted-foreground sm:inline" />
@@ -432,7 +428,7 @@ export default function AppTopNavLayout({
             {/* Thin Breadcrumb Strip (shown only on sub-pages with > 1 crumb) */}
             {breadcrumbs.length > 1 && (
                 <div className="border-b border-border bg-card/60 print:hidden">
-                    <div className="mx-auto flex w-full max-w-7xl items-center px-4 py-2 sm:px-6 lg:px-8">
+                    <div className="mx-auto flex w-full max-w-[1440px] items-center px-4 py-2 sm:px-6 lg:px-8">
                         <Breadcrumbs breadcrumbs={breadcrumbs} />
                     </div>
                 </div>
@@ -441,7 +437,7 @@ export default function AppTopNavLayout({
             {/* Main Workspace */}
             <main
                 id="main-content"
-                className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6 pb-24 sm:px-6 md:pb-8 lg:px-8 print:m-0 print:max-w-none print:p-0"
+                className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 py-6 pb-24 sm:px-6 md:pb-8 lg:px-8 print:m-0 print:max-w-none print:p-0"
             >
                 {children}
             </main>

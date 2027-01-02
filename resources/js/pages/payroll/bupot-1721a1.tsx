@@ -115,7 +115,7 @@ export default function Bupot1721A1({
             <Head
                 title={`Formulir 1721-A1 (${bupot.year}) — ${employee.full_name}`}
             />
-            <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 p-4 md:p-6 print:max-w-none print:gap-0 print:p-0">
+            <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 print:max-w-none print:gap-0">
                 {/* Action Bar (hidden when printing) */}
                 <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
                     <Button asChild variant="outline" size="sm">
