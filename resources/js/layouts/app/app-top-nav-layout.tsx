@@ -1,7 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     Bell,
-    ChevronDown,
     Clock,
     LayoutGrid,
     Receipt,
@@ -270,9 +269,10 @@ export default function AppTopNavLayout({
                                     <button
                                         type="button"
                                         aria-label="Menu akun"
-                                        className="hidden h-9 shrink-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:inline-flex"
+                                        title={auth.user.name}
+                                        className="hidden size-8 shrink-0 items-center justify-center rounded-full border border-border transition-all hover:ring-2 hover:ring-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none md:inline-flex"
                                     >
-                                        <Avatar className="size-7 overflow-hidden rounded-full border border-border">
+                                        <Avatar className="size-8 overflow-hidden rounded-full">
                                             <AvatarImage
                                                 src={
                                                     auth.user.avatar ??
@@ -281,14 +281,10 @@ export default function AppTopNavLayout({
                                                 alt={auth.user.name}
                                                 className="object-cover"
                                             />
-                                            <AvatarFallback className="bg-muted text-[11px] font-semibold text-foreground">
+                                            <AvatarFallback className="bg-muted text-xs font-semibold text-foreground">
                                                 {getInitials(auth.user.name)}
                                             </AvatarFallback>
                                         </Avatar>
-                                        <span className="hidden max-w-[120px] truncate text-xs font-medium text-foreground 2xl:inline">
-                                            {auth.user.name}
-                                        </span>
-                                        <ChevronDown className="hidden size-3.5 text-muted-foreground sm:inline" />
                                     </button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent
