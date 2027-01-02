@@ -170,7 +170,7 @@ export default function AppTopNavLayout({
                                             active ? 'page' : undefined
                                         }
                                         className={cn(
-                                            'relative inline-flex h-full shrink-0 items-center gap-1 border-b-2 px-1.5 text-xs font-medium whitespace-nowrap transition-colors lg:gap-1.5 lg:px-2.5 lg:text-[13px]',
+                                            'relative inline-flex h-full shrink-0 items-center gap-1 border-b-2 px-1.5 text-xs font-medium whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset lg:gap-1.5 lg:px-2.5 lg:text-[13px]',
                                             active
                                                 ? 'border-primary text-foreground'
                                                 : 'border-transparent text-slate-600 hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground',
@@ -383,8 +383,8 @@ export default function AppTopNavLayout({
                 </div>
             </header>
 
-            {/* Thin Breadcrumb Strip (shown only on sub-pages with > 1 crumb) */}
-            {breadcrumbs.length > 1 && (
+            {/* Thin Breadcrumb Strip (shown only on deep sub-pages with > 2 crumbs) */}
+            {breadcrumbs.length > 2 && (
                 <div className="border-b border-border bg-card/60 print:hidden">
                     <div className="mx-auto flex w-full max-w-7xl items-center px-4 py-2 sm:px-6 lg:px-8">
                         <Breadcrumbs breadcrumbs={breadcrumbs} />
