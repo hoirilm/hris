@@ -17,7 +17,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -381,9 +380,12 @@ class ReimbursementController extends Controller
             default => 'Keputusan disimpan.',
         };
 
-        $claimEmp = $updated->employee()->first(['id', 'user_id']);
+        $claimEmp = $updated->employee()->first(['id', 'user_id', 'full_name']);
         if ($claimEmp !== null) {
             AppNotifier::notifyEmployee($claimEmp, 'approval', 'Status Reimbursement Diperbarui', $msg, '/reimbursement', 'Reimbursement', (int) $updated->id);
+        }
+        if ($updated->status === 'pending_finance') {
+            $this->notifyFinanceStage($updated, $claimEmp, $request->user());
         }
 
         return back()->with('success', $msg);
@@ -414,7 +416,7 @@ class ReimbursementController extends Controller
                     $data['decision_note'] ?? null,
                     $data['payout_method'] ?? null,
                 );
-                $emp = $updated->employee()->first(['id', 'user_id']);
+                $emp = $updated->employee()->first(['id', 'user_id', 'full_name']);
                 if ($emp !== null) {
                     $label = match ($updated->status) {
                         'pending_finance' => 'disetujui tahap 1 & diteruskan ke Finance',
@@ -423,6 +425,9 @@ class ReimbursementController extends Controller
                         default => 'diperbarui',
                     };
                     AppNotifier::notifyEmployee($emp, 'approval', 'Status Reimbursement Diperbarui', "Klaim {$updated->merchant} {$label}.", '/reimbursement', 'Reimbursement', (int) $updated->id);
+                }
+                if ($updated->status === 'pending_finance') {
+                    $this->notifyFinanceStage($updated, $emp, $request->user());
                 }
                 $succeeded++;
             } catch (ValidationException|HttpExceptionInterface) {
@@ -756,6 +761,24 @@ class ReimbursementController extends Controller
 
             return;
         }
+
+        $financeIds = User::query()
+            ->where('is_active', true)
+            ->where('id', '!=', (int) $actor->id)
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['payroll_finance', 'super_admin']))
+            ->pluck('id')
+            ->all();
+
+        foreach ($financeIds as $uid) {
+            AppNotifier::notifyUser((int) $uid, 'approval', $title, $body, '/reimbursement?tab=persetujuan', 'Reimbursement', (int) $claim->id);
+        }
+    }
+
+    private function notifyFinanceStage(Reimbursement $claim, ?Employee $employee, User $actor): void
+    {
+        $empName = $employee?->full_name ?? 'Karyawan';
+        $title = 'Klaim Menunggu Verifikasi Finance';
+        $body = "Klaim {$claim->merchant} dari {$empName} (Rp".number_format((int) $claim->amount, 0, ',', '.').') telah disetujui manajer dan menunggu verifikasi Finance.';
 
         $financeIds = User::query()
             ->where('is_active', true)

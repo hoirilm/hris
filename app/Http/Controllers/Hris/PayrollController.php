@@ -464,9 +464,12 @@ class PayrollController extends Controller
         $this->calculator->submitForReview($payrollRun, $request->user());
 
         $approverIds = User::query()
+            ->with('roles:id,slug')
             ->where('is_active', true)
             ->where('id', '!=', (int) $request->user()->id)
             ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['super_admin', 'hr_admin']))
+            ->get()
+            ->filter(fn (User $candidate) => $this->calculator->canUserApprovePayroll($candidate, (int) $payrollRun->company_id))
             ->pluck('id')
             ->all();
 

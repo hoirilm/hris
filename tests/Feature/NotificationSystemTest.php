@@ -14,6 +14,7 @@ use App\Models\LeaveType;
 use App\Models\OvertimeRequest;
 use App\Models\PayrollItem;
 use App\Models\PayrollRun;
+use App\Models\PayrollSetting;
 use App\Models\Reimbursement;
 use App\Models\ReimbursementCategory;
 use App\Models\Role;
@@ -501,5 +502,122 @@ class NotificationSystemTest extends TestCase
         $this->assertDatabaseMissing('user_notifications', ['id' => $oldRead->id]);
         $this->assertDatabaseHas('user_notifications', ['id' => $recentRead->id]);
         $this->assertDatabaseHas('user_notifications', ['id' => $oldUnread->id]);
+    }
+
+    public function test_payroll_review_notification_respects_director_only_policy(): void
+    {
+        $env = $this->makeEnv();
+
+        $hrRole = Role::query()->firstOrCreate(['slug' => 'hr_admin'], ['name' => 'HR Admin']);
+        $finRole = Role::query()->firstOrCreate(['slug' => 'payroll_finance'], ['name' => 'Payroll Finance']);
+
+        $hrUser = User::factory()->create(['email' => 'hr@notif.test', 'email_verified_at' => now(), 'is_active' => true]);
+        $hrUser->roles()->sync([$hrRole->id]);
+
+        $finUser = User::factory()->create(['email' => 'fin@notif.test', 'email_verified_at' => now(), 'is_active' => true]);
+        $finUser->roles()->sync([$finRole->id]);
+
+        PayrollSetting::query()->updateOrCreate(
+            ['company_id' => $env['company']->id],
+            ['late_penalty_config' => ['payroll_approver_mode' => 'director_only']],
+        );
+
+        $run = PayrollRun::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'company_id' => $env['company']->id,
+            'period_key' => '2027-01',
+            'run_type' => 'regular',
+            'label' => 'Payroll Januari 2027',
+            'period_start' => '2027-01-01',
+            'period_end' => '2027-01-31',
+            'pay_date' => '2027-01-25',
+            'status' => 'draft',
+            'employee_count' => 1,
+            'total_gross' => 10000000,
+            'total_deductions' => 500000,
+            'total_net' => 9500000,
+            'created_by' => $finUser->id,
+        ]);
+
+        PayrollItem::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'payroll_run_id' => $run->id,
+            'employee_id' => $env['jktEmp']->id,
+            'branch_id' => $env['jkt']->id,
+            'ptkp_snapshot' => 'TK/0',
+            'ter_category' => 'A',
+            'ter_rate' => 0,
+            'total_earnings' => 10000000,
+            'gross_taxable' => 10000000,
+            'total_deductions' => 500000,
+            'take_home_pay' => 9500000,
+            'total_company_cost' => 10000000,
+        ]);
+
+        $this->actingAs($finUser)->post("/payroll/run/{$run->public_id}/ajukan-review")
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['admin']->id,
+            'entity_type' => 'PayrollRun',
+            'entity_id' => $run->id,
+        ]);
+        $this->assertDatabaseMissing('user_notifications', [
+            'user_id' => $hrUser->id,
+            'entity_type' => 'PayrollRun',
+            'entity_id' => $run->id,
+        ]);
+    }
+
+    public function test_reimbursement_manager_approval_notifies_finance_stage(): void
+    {
+        $env = $this->makeEnv();
+
+        $mgrRole = Role::query()->firstOrCreate(['slug' => 'manager'], ['name' => 'Manager']);
+        $finRole = Role::query()->firstOrCreate(['slug' => 'payroll_finance'], ['name' => 'Payroll Finance']);
+
+        $mgrUser = User::factory()->create(['email' => 'mgr@notif.test', 'email_verified_at' => now(), 'is_active' => true]);
+        $mgrUser->roles()->sync([$mgrRole->id]);
+        $mgrEmp = Employee::query()->create([
+            'company_id' => $env['company']->id, 'user_id' => $mgrUser->id, 'branch_id' => $env['jkt']->id,
+            'nip' => 'N-MGR', 'full_name' => 'Manajer JKT', 'work_email' => 'mgr@notif.test',
+            'employment_status' => 'pkwtt', 'work_mode' => 'wfo', 'join_date' => '2024-01-01', 'is_active' => true,
+        ]);
+        $env['jktEmp']->update(['manager_id' => $mgrEmp->id]);
+
+        $finUser = User::factory()->create(['email' => 'fin2@notif.test', 'email_verified_at' => now(), 'is_active' => true]);
+        $finUser->roles()->sync([$finRole->id]);
+
+        $cat = ReimbursementCategory::query()->firstOrCreate(
+            ['code' => 'TRV'],
+            ['company_id' => $env['company']->id, 'name' => 'Perjalanan', 'is_taxable' => false, 'is_active' => true, 'requires_receipt' => false],
+        );
+
+        $claim = Reimbursement::query()->create([
+            'public_id' => (string) Str::uuid(),
+            'employee_id' => $env['jktEmp']->id,
+            'category_id' => $cat->id,
+            'branch_id' => $env['jkt']->id,
+            'transaction_date' => now()->toDateString(),
+            'merchant' => 'Hotel Santika',
+            'description' => 'Dinas luar kota',
+            'amount' => 750000,
+            'status' => 'pending_manager',
+        ]);
+
+        $this->actingAs($mgrUser)->post("/reimbursement/{$claim->public_id}/keputusan", [
+            'decision' => 'approve',
+            'decision_note' => 'Sesuai surat tugas.',
+        ])->assertRedirect();
+
+        $this->assertSame('pending_finance', $claim->fresh()->status);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $finUser->id,
+            'type' => 'approval',
+            'title' => 'Klaim Menunggu Verifikasi Finance',
+            'entity_type' => 'Reimbursement',
+            'entity_id' => $claim->id,
+        ]);
     }
 }

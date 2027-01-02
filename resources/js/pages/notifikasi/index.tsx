@@ -3,17 +3,17 @@ import {
     AlertTriangle,
     BarChart3,
     Bell,
-    Check,
     CheckCheck,
     CheckSquare,
     ChevronLeft,
     ChevronRight,
     ListChecks,
+    Mail,
     MailOpen,
     Megaphone,
     Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { Badge } from '@/components/ui/badge';
@@ -57,6 +57,15 @@ type Props = {
     readCount: number;
 };
 
+let lastPopstateAt = 0;
+let markedReadBeforeLeave = false;
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('popstate', () => {
+        lastPopstateAt = Date.now();
+    });
+}
+
 export default function NotifikasiIndex({
     notifications,
     filter,
@@ -67,6 +76,37 @@ export default function NotifikasiIndex({
     const [markingAll, setMarkingAll] = useState(false);
     const [clearOpen, setClearOpen] = useState(false);
     const [clearing, setClearing] = useState(false);
+
+    useEffect(() => {
+        const reloadFresh = () => {
+            router.reload({
+                only: [
+                    'notifications',
+                    'unreadCount',
+                    'readCount',
+                    'bellNotifications',
+                ],
+            });
+        };
+
+        if (markedReadBeforeLeave || Date.now() - lastPopstateAt < 1000) {
+            markedReadBeforeLeave = false;
+            lastPopstateAt = 0;
+            reloadFresh();
+        }
+
+        const handlePageShow = (event: PageTransitionEvent) => {
+            if (event.persisted) {
+                reloadFresh();
+            }
+        };
+
+        window.addEventListener('pageshow', handlePageShow);
+
+        return () => {
+            window.removeEventListener('pageshow', handlePageShow);
+        };
+    }, []);
 
     const navigate = (nextFilter: string, nextType: string) => {
         router.get(
@@ -81,6 +121,7 @@ export default function NotifikasiIndex({
 
     const handleOpen = (n: SharedNotification) => {
         if (!n.read_at) {
+            markedReadBeforeLeave = true;
             router.post(`/notifikasi/${n.public_id}/baca`);
         } else {
             router.visit(n.link_url || '/perusahaan');
@@ -257,8 +298,8 @@ export default function NotifikasiIndex({
                                                     type="button"
                                                     variant="ghost"
                                                     size="icon"
-                                                    title="Tandai dibaca tanpa membuka"
-                                                    aria-label="Tandai dibaca"
+                                                    title="Tandai sudah dibaca"
+                                                    aria-label="Tandai sudah dibaca"
                                                     onClick={() =>
                                                         router.post(
                                                             `/notifikasi/${n.public_id}/baca`,
@@ -269,7 +310,7 @@ export default function NotifikasiIndex({
                                                         )
                                                     }
                                                 >
-                                                    <Check className="size-4 text-muted-foreground hover:text-primary" />
+                                                    <MailOpen className="size-4 text-muted-foreground hover:text-primary" />
                                                 </Button>
                                             ) : (
                                                 <Button
@@ -288,7 +329,7 @@ export default function NotifikasiIndex({
                                                         )
                                                     }
                                                 >
-                                                    <MailOpen className="size-4 text-muted-foreground hover:text-foreground" />
+                                                    <Mail className="size-4 text-muted-foreground hover:text-foreground" />
                                                 </Button>
                                             )}
                                         </div>

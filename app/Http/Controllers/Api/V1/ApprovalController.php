@@ -326,7 +326,7 @@ class ApprovalController extends Controller
             isset($data['approved_amount']) ? (int) $data['approved_amount'] : null,
         );
 
-        $emp = $updated->employee()->first(['id', 'user_id']);
+        $emp = $updated->employee()->first(['id', 'user_id', 'full_name']);
         if ($emp !== null) {
             $label = match ($updated->status) {
                 'pending_finance' => 'disetujui tahap 1 & diteruskan ke Finance',
@@ -343,6 +343,26 @@ class ApprovalController extends Controller
                 'Reimbursement',
                 (int) $updated->id,
             );
+        }
+        if ($updated->status === 'pending_finance') {
+            $empName = $emp?->full_name ?? 'Karyawan';
+            $financeIds = User::query()
+                ->where('is_active', true)
+                ->where('id', '!=', (int) $request->user()->id)
+                ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['payroll_finance', 'super_admin']))
+                ->pluck('id')
+                ->all();
+            foreach ($financeIds as $uid) {
+                AppNotifier::notifyUser(
+                    (int) $uid,
+                    'approval',
+                    'Klaim Menunggu Verifikasi Finance',
+                    "Klaim {$updated->merchant} dari {$empName} (Rp".number_format((int) $updated->amount, 0, ',', '.').') telah disetujui manajer dan menunggu verifikasi Finance.',
+                    '/reimbursement?tab=persetujuan',
+                    'Reimbursement',
+                    (int) $updated->id,
+                );
+            }
         }
 
         return response()->json([
