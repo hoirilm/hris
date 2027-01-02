@@ -206,4 +206,81 @@ class SecurityHardeningTest extends TestCase
                 ->where('logs.data.0.longitude', 106.845599)
             );
     }
+
+    public function test_audit_log_handles_invalid_dates_case_insensitive_filter_and_wildcard_escape(): void
+    {
+        $admin = $this->userWithRole(Role::SUPER_ADMIN);
+
+        AuditLogger::record('employee.updated', actor: $admin, newValues: ['note' => 'ok']);
+        AuditLogger::record('auth.login', actor: $admin, newValues: ['note' => 'login']);
+
+        // Invalid dates must not cause HTTP 500
+        $this->actingAs($admin)
+            ->get('/pengaturan/audit-log?date_from=not-a-date&date_to=2027-02-31')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('filters.date_from', '')
+                ->where('filters.date_to', '')
+            );
+
+        // Case-insensitive prefix filter matches
+        $this->actingAs($admin)
+            ->get('/pengaturan/audit-log?action=EMPLOYEE.')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('logs.data.0.action', 'employee.updated')
+                ->where('logs.total', 1)
+            );
+
+        // Wildcard % must be treated literally (returns 0 rows, not all rows)
+        $this->actingAs($admin)
+            ->get('/pengaturan/audit-log?action=%25')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('logs.total', 0)
+            );
+    }
+
+    public function test_audit_logger_redacts_extended_secret_keys(): void
+    {
+        $admin = $this->userWithRole(Role::SUPER_ADMIN);
+
+        $log = AuditLogger::record('security.test', actor: $admin, newValues: [
+            'token' => 'tok-123',
+            'api_key' => 'key-456',
+            'otp' => '998877',
+            'current_password' => 'oldpass',
+            'secret' => 's3cr3t',
+            'fingerprint_pin' => '1234',
+            'credential_id' => 'cred-xyz',
+            'safe_field' => 'visible',
+        ]);
+
+        $fresh = $log->fresh();
+        foreach (['token', 'api_key', 'otp', 'current_password', 'secret', 'fingerprint_pin', 'credential_id'] as $key) {
+            $this->assertSame('[REDACTED]', $fresh->new_values[$key], "Expected {$key} to be redacted");
+        }
+        $this->assertSame('visible', $fresh->new_values['safe_field']);
+    }
+
+    public function test_audit_log_export_audits_itself_and_neutralizes_csv_formulas(): void
+    {
+        $admin = $this->userWithRole(Role::SUPER_ADMIN);
+
+        AuditLogger::record('employee.note', actor: $admin, reason: '=CMD|calc!A0');
+
+        $response = $this->actingAs($admin)->get('/pengaturan/audit-log/export');
+        $response->assertOk();
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $csv = $response->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("'=CMD|calc!A0", $csv);
+        $this->assertStringNotContainsString('"=CMD|calc!A0"', $csv);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'audit_log.exported',
+            'actor_id' => $admin->id,
+        ]);
+    }
 }

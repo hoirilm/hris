@@ -239,7 +239,7 @@ const faqItems: FaqItem[] = [
         id: 'org-audit',
         category: 'organisasi',
         question: 'Di mana memantau riwayat aktivitas penting sistem?',
-        answer: 'Buka foto profil → Pengaturan & Sistem → "Audit Log" (atau tombol Audit Log Aktivitas di halaman Perusahaan). Log bersifat immutable/append-only hingga level database PostgreSQL sehingga tidak dapat diubah atau dihapus. Tersedia filter sumber, aksi, pelaku, entitas, rentang tanggal, serta ekspor CSV.',
+        answer: 'Buka foto profil → Pengaturan & Sistem → "Audit Log" (atau tombol Audit Log Aktivitas di halaman Perusahaan). Log bersifat immutable/append-only hingga level database PostgreSQL sehingga tidak dapat diubah atau dihapus. Tersedia filter sumber, aksi (beserta pintasan prefix cepat), pelaku, entitas, rentang tanggal, ringkasan perubahan kolom di dialog detail, serta ekspor CSV teraudit (maks. 2.000 baris, otomatis tercatat sebagai event audit_log.exported).',
         adminOnly: true,
         link: { label: 'Buka Audit Log', href: '/pengaturan/audit-log' },
         keywords: ['log', 'riwayat', 'jejak', 'security', 'keamanan', 'aktivitas', 'csv'],
