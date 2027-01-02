@@ -113,7 +113,7 @@ export default function AppTopNavLayout({
             <header className="sticky top-0 z-30 h-16 shrink-0 border-b border-border bg-card print:hidden">
                 <div className="mx-auto flex h-full w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                     {/* Left: Brand & Horizontal Primary Links */}
-                    <div className="flex h-full shrink-0 items-center gap-4 lg:gap-6">
+                    <div className="flex h-full shrink-0 items-center gap-3 lg:gap-4">
                         <div className="flex shrink-0 items-center gap-2">
                             <Link
                                 href="/beranda"
@@ -135,7 +135,7 @@ export default function AppTopNavLayout({
 
                         <nav
                             aria-label="Navigasi utama"
-                            className="hidden h-full items-center gap-0.5 md:flex lg:gap-1"
+                            className="hidden h-full items-center gap-0 md:flex lg:gap-0.5"
                         >
                             {primaryNavItems.map((item) => {
                                 const Icon = item.icon;
@@ -150,18 +150,18 @@ export default function AppTopNavLayout({
                                         href={item.href}
                                         prefetch
                                         className={cn(
-                                            'relative inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors lg:gap-2 lg:px-3 lg:text-sm',
+                                            'relative inline-flex h-full shrink-0 items-center gap-1 border-b-2 px-2 text-[13px] font-medium whitespace-nowrap transition-colors lg:gap-1.5 lg:px-2.5',
                                             active
                                                 ? 'border-primary text-foreground'
                                                 : 'border-transparent text-muted-foreground hover:text-foreground',
                                         )}
                                     >
-                                        <Icon className="hidden size-4 shrink-0 lg:block" />
+                                        <Icon className="hidden size-3.5 shrink-0 lg:block" />
                                         <span>{item.title}</span>
                                         {badgeCount > 0 && (
                                             <Badge
                                                 variant="warning"
-                                                className="h-4.5 min-w-4.5 justify-center px-1 text-[10px] leading-none tabular-nums"
+                                                className="h-4 min-w-4 justify-center px-1 py-0 text-[10px] leading-none tabular-nums"
                                                 aria-label={`${badgeCount} perlu persetujuan`}
                                             >
                                                 {formatCount(badgeCount)}
