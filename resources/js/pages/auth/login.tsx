@@ -75,7 +75,7 @@ export default function Login({ status, canResetPassword }: Props) {
                                         className="text-xs font-medium text-primary hover:underline"
                                         tabIndex={5}
                                     >
-                                        Lupa kata sandi?
+                                        Lupa sandi?
                                     </TextLink>
                                 )}
                             </div>
@@ -115,11 +115,6 @@ export default function Login({ status, canResetPassword }: Props) {
                             {processing && <Spinner />}
                             Masuk
                         </Button>
-
-                        <p className="pt-2 text-center text-xs text-muted-foreground">
-                            Akses akun dikelola oleh tim HR / Admin internal
-                            perusahaan.
-                        </p>
                     </div>
                 )}
             </Form>
@@ -129,5 +124,5 @@ export default function Login({ status, canResetPassword }: Props) {
 
 Login.layout = {
     title: 'Masuk ke KaryaHR',
-    description: 'Masukkan email perusahaan dan kata sandi Anda untuk melanjutkan.',
+    description: 'Portal HRIS internal perusahaan.',
 };
