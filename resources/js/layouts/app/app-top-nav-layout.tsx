@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     Bell,
     Clock,
+    HelpCircle,
     LayoutGrid,
     Receipt,
     Search,
@@ -13,6 +14,7 @@ import { toast } from 'sonner';
 import AppLogo from '@/components/app-logo';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { CommandPalette } from '@/components/command-palette';
+import { HelpFaqDialog } from '@/components/help-faq-dialog';
 import { MobileBottomNav } from '@/components/mobile-bottom-nav';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -64,6 +66,7 @@ export default function AppTopNavLayout({
     const { isCurrentUrl } = useCurrentUrl();
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
+    const [helpOpen, setHelpOpen] = useState(false);
 
     useEffect(() => {
         if (flash?.success) {
@@ -196,6 +199,18 @@ export default function AppTopNavLayout({
                             </kbd>
                         </Button>
 
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setHelpOpen(true)}
+                            aria-label="Pusat Bantuan dan FAQ"
+                            title="Bantuan & FAQ"
+                            className="size-9 text-muted-foreground hover:text-foreground"
+                        >
+                            <HelpCircle className="size-4" />
+                        </Button>
+
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button
@@ -318,6 +333,15 @@ export default function AppTopNavLayout({
 
             <MobileBottomNav />
             <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+            <HelpFaqDialog
+                open={helpOpen}
+                onOpenChange={setHelpOpen}
+                isAdmin={Boolean(
+                    auth?.user?.permissions?.manage_employees ||
+                        auth?.user?.permissions?.manage_settings ||
+                        auth?.user?.permissions?.view_audit_logs,
+                )}
+            />
         </div>
     );
 }
