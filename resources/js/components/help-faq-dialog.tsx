@@ -197,7 +197,7 @@ const faqItems: FaqItem[] = [
         id: 'org-direktori',
         category: 'organisasi',
         question: 'Data apa saja yang tampil untuk rekan kerja di direktori Karyawan?',
-        answer: 'Untuk menjaga privasi (UU PDP), rekan kerja hanya dapat melihat informasi kolaborasi: foto profil (satu cabang), nama, NIP, email kerja (bisa disalin), cabang, departemen/jabatan/level, atasan langsung, mode kerja (WFO/WFA/Hybrid), status hari ini (Hadir/WFA/Cuti), dan ringkasan masa kerja. NIK, NPWP, alamat, rekening, gaji, BPJS, dan dokumen pribadi disembunyikan.',
+        answer: 'Untuk menjaga privasi (UU PDP), rekan kerja hanya dapat melihat informasi kolaborasi: foto profil (satu cabang), nama, NIP, email kerja (bisa disalin / kirim email), cabang beserta kota & zona waktu, departemen/jabatan/level, atasan langsung, daftar bawahan langsung (tim), mode kerja (WFO/WFA/Hybrid), status hari ini (Hadir/WFA/Cuti), dan ringkasan masa kerja. NIK, NPWP, alamat, rekening, gaji, BPJS, dan dokumen pribadi disembunyikan.',
         link: { label: 'Buka Direktori Karyawan', href: '/karyawan' },
         keywords: ['privasi', 'uu pdp', 'nik', 'npwp', 'rekening', 'bagan', 'foto'],
     },

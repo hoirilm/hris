@@ -45,6 +45,18 @@ export type EmployeeDetail = {
     department: { name: string } | null;
     job_position: { name: string; level_name: string } | null;
     manager: { public_id: string; full_name: string; nip: string } | null;
+    today_status?: 'hadir' | 'wfa' | 'cuti' | null;
+    tenure_label?: string | null;
+};
+
+export type SubordinateSummary = {
+    public_id: string;
+    full_name: string;
+    nip: string;
+    avatar_url: string | null;
+    job_position: string | null;
+    department: string | null;
+    work_mode: string;
 };
 
 export type FamilyMemberRow = {

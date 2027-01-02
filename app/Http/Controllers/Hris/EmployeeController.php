@@ -451,9 +451,69 @@ class EmployeeController extends Controller
 
         $tz = (string) ($employee->branch?->timezone ?? config('hris.default_timezone', 'Asia/Jakarta'));
         $nowTz = Carbon::now($tz);
+        $today = $nowTz->toDateString();
         $currentYear = $nowTz->year;
         $monthStart = $nowTz->copy()->startOfMonth()->toDateString();
         $monthEnd = $nowTz->copy()->endOfMonth()->toDateString();
+
+        // Safe collaboration metadata for directory & colleague views (UU PDP compliant)
+        $isOnLeaveToday = LeaveRequest::query()
+            ->where('employee_id', $employee->id)
+            ->where('status', 'approved')
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
+            ->exists();
+
+        $todayStatus = null;
+        if ($isOnLeaveToday) {
+            $todayStatus = 'cuti';
+        } else {
+            $todayAtt = AttendanceRecord::query()
+                ->where('employee_id', $employee->id)
+                ->whereDate('work_date', $today)
+                ->whereNotNull('clock_in_at')
+                ->whereIn('status', ['present', 'late', 'wfa'])
+                ->first(['status', 'work_mode']);
+            if ($todayAtt !== null) {
+                $todayStatus = ($todayAtt->status === 'wfa' || $todayAtt->work_mode === 'wfa') ? 'wfa' : 'hadir';
+            }
+        }
+
+        $tenureLabel = null;
+        if ($employee->join_date !== null) {
+            $totalMonths = (int) floor($employee->join_date->diffInMonths($nowTz));
+            if ($totalMonths >= 12) {
+                $years = intdiv($totalMonths, 12);
+                $remMonths = $totalMonths % 12;
+                $tenureLabel = $remMonths > 0 ? "{$years} thn {$remMonths} bln" : "{$years} thn";
+            } elseif ($totalMonths >= 1) {
+                $tenureLabel = "{$totalMonths} bln";
+            } else {
+                $tenureLabel = 'Baru';
+            }
+        }
+
+        $subordinatesQuery = Employee::query()
+            ->where('manager_id', $employee->id)
+            ->where('is_active', true)
+            ->when($allowed !== null, fn ($q) => $q->whereIn('branch_id', $allowed));
+        $subordinatesTotal = (clone $subordinatesQuery)->count();
+        $subordinates = $subordinatesQuery
+            ->with(['jobPosition:id,name', 'department:id,name', 'user:id,avatar_attachment_id', 'user.avatar:id,public_id'])
+            ->orderBy('full_name')
+            ->limit(24)
+            ->get()
+            ->map(fn (Employee $sub) => [
+                'public_id' => $sub->public_id,
+                'full_name' => $sub->full_name,
+                'nip' => $sub->nip,
+                'avatar_url' => $sub->user?->avatarUrl(),
+                'job_position' => $sub->jobPosition?->name,
+                'department' => $sub->department?->name,
+                'work_mode' => $sub->work_mode,
+            ])
+            ->values()
+            ->all();
 
         $familyMembers = [];
         $educations = [];
@@ -694,7 +754,11 @@ class EmployeeController extends Controller
                 'department' => $employee->department,
                 'job_position' => $employee->jobPosition,
                 'manager' => $employee->manager,
+                'today_status' => $todayStatus,
+                'tenure_label' => $tenureLabel,
             ],
+            'subordinates' => $subordinates,
+            'subordinatesTotal' => $subordinatesTotal,
             'familyMembers' => $familyMembers,
             'educations' => $educations,
             'assets' => $assets,

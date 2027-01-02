@@ -1,17 +1,24 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, setLayoutProps } from '@inertiajs/react';
 import {
+    Check,
     Clock,
+    Copy,
     Eye,
     EyeOff,
     FolderOpen,
     Lock,
+    Mail,
+    Network,
     Pencil,
     Receipt,
     Trash2,
     UserRound,
+    Users,
     Wallet,
+    ZoomIn,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -52,11 +59,14 @@ import type {
     EmployeeDetail,
     FamilyMemberRow,
     FinanceSummaryData,
+    SubordinateSummary,
     TimeManagementData,
 } from './profile-tabs/types';
 
 type Props = {
     employee: EmployeeDetail;
+    subordinates: SubordinateSummary[];
+    subordinatesTotal: number;
     familyMembers: FamilyMemberRow[];
     educations: EducationRow[];
     assets: AssetRow[];
@@ -72,6 +82,8 @@ type TabKey = 'umum' | 'payroll' | 'time' | 'finance' | 'dokumen';
 
 export default function KaryawanShow({
     employee,
+    subordinates,
+    subordinatesTotal,
     familyMembers,
     educations,
     assets,
@@ -85,7 +97,46 @@ export default function KaryawanShow({
     const getInitials = useInitials();
     const [activeTab, setActiveTab] = useState<TabKey>('umum');
     const [avatarOpen, setAvatarOpen] = useState(false);
+    const [copiedEmail, setCopiedEmail] = useState(false);
     const [archiveOpen, setArchiveOpen] = useState(false);
+
+    useEffect(() => {
+        setLayoutProps({
+            breadcrumbs: [
+                { title: 'Beranda', href: '/beranda' },
+                { title: 'Karyawan', href: '/karyawan' },
+                { title: employee.full_name, href: '#' },
+            ],
+        });
+    }, [employee.full_name]);
+
+    const handleCopyEmail = async () => {
+        try {
+            await navigator.clipboard.writeText(employee.work_email);
+            setCopiedEmail(true);
+            toast.success('Email kerja disalin.');
+            window.setTimeout(() => setCopiedEmail(false), 1800);
+        } catch {
+            toast.error('Gagal menyalin email.');
+        }
+    };
+
+    const formatTimezoneShort = (tz?: string | null) => {
+        if (!tz) return null;
+        if (tz === 'Asia/Jakarta' || tz === 'Asia/Pontianak') return 'WIB';
+        if (tz === 'Asia/Makassar') return 'WITA';
+        if (tz === 'Asia/Jayapura') return 'WIT';
+        return tz;
+    };
+
+    const todayStatusMeta =
+        employee.today_status === 'hadir'
+            ? { label: 'Hadir', variant: 'success' as const }
+            : employee.today_status === 'wfa'
+              ? { label: 'WFA', variant: 'info' as const }
+              : employee.today_status === 'cuti'
+                ? { label: 'Sedang Cuti', variant: 'warning' as const }
+                : { label: 'Belum Absen', variant: 'secondary' as const };
     const [revealTarget, setRevealTarget] = useState<
         'nik' | 'npwp' | 'bank_account_number' | null
     >(null);
@@ -258,8 +309,11 @@ export default function KaryawanShow({
                                 </AvatarFallback>
                             </Avatar>
                             {employee.avatar_url && (
-                                <span className="pointer-events-none absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground opacity-90 shadow-sm transition-transform group-hover:scale-110">
-                                    <Eye className="size-2.5" />
+                                <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute -right-0.5 -bottom-0.5 flex size-5.5 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground"
+                                >
+                                    <ZoomIn className="size-3" />
                                 </span>
                             )}
                         </button>
@@ -357,48 +411,267 @@ export default function KaryawanShow({
 
                 {/* Colleague view (non-private) vs full tabbed profile */}
                 {!abilities.view_private ? (
-                    <Card>
-                        <CardHeader>
-                            <CardTitle className="text-base">
-                                Profil Direktori Tim
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="grid grid-cols-2 gap-y-3 text-sm sm:max-w-lg">
-                            <span className="text-muted-foreground">
-                                Email Kerja
-                            </span>
-                            <span className="truncate font-medium">
-                                {employee.work_email}
-                            </span>
-                            <span className="text-muted-foreground">
-                                Cabang
-                            </span>
-                            <span>{employee.branch?.name ?? '-'}</span>
-                            <span className="text-muted-foreground">
-                                Departemen
-                            </span>
-                            <span>{employee.department?.name ?? '-'}</span>
-                            <span className="text-muted-foreground">
-                                Jabatan
-                            </span>
-                            <span>{employee.job_position?.name ?? '-'}</span>
-                            <span className="text-muted-foreground">
-                                Atasan Langsung
-                            </span>
-                            <span>
-                                {employee.manager ? (
-                                    <Link
-                                        href={`/karyawan/${employee.manager.public_id}`}
-                                        className="text-primary hover:underline"
+                    <div className="flex flex-col gap-4">
+                        <div className="grid gap-4 lg:grid-cols-3">
+                            <Card className="lg:col-span-2">
+                                <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+                                    <div>
+                                        <CardTitle className="text-base">
+                                            Profil Direktori Tim
+                                        </CardTitle>
+                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                            Informasi kolaborasi kerja yang aman
+                                            untuk rekan satu perusahaan.
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={handleCopyEmail}
+                                        >
+                                            {copiedEmail ? (
+                                                <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                                            ) : (
+                                                <Copy className="size-3.5" />
+                                            )}
+                                            {copiedEmail
+                                                ? 'Disalin'
+                                                : 'Salin Email'}
+                                        </Button>
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                        >
+                                            <a
+                                                href={`mailto:${employee.work_email}`}
+                                            >
+                                                <Mail className="size-3.5" />
+                                                Kirim Email
+                                            </a>
+                                        </Button>
+                                        <Button
+                                            asChild
+                                            variant="outline"
+                                            size="sm"
+                                        >
+                                            <Link href="/karyawan/bagan">
+                                                <Network className="size-3.5" />
+                                                Bagan
+                                            </Link>
+                                        </Button>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="pt-4">
+                                    <dl className="grid grid-cols-1 gap-x-6 gap-y-3.5 text-sm sm:grid-cols-2">
+                                        <div className="space-y-0.5">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Status Hari Ini
+                                            </dt>
+                                            <dd>
+                                                <Badge
+                                                    variant={
+                                                        todayStatusMeta.variant
+                                                    }
+                                                >
+                                                    {todayStatusMeta.label}
+                                                </Badge>
+                                            </dd>
+                                        </div>
+                                        <div className="space-y-0.5">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Masa Kerja
+                                            </dt>
+                                            <dd className="font-medium tabular-nums">
+                                                {employee.tenure_label ?? '-'}
+                                            </dd>
+                                        </div>
+                                        <div className="space-y-0.5">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Email Kerja
+                                            </dt>
+                                            <dd className="truncate font-medium">
+                                                {employee.work_email}
+                                            </dd>
+                                        </div>
+                                        <div className="space-y-0.5">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Cabang & Zona Waktu
+                                            </dt>
+                                            <dd className="font-medium">
+                                                {employee.branch ? (
+                                                    <>
+                                                        {employee.branch.name}
+                                                        {(employee.branch
+                                                            .city ||
+                                                            employee.branch
+                                                                .timezone) && (
+                                                            <span className="font-normal text-muted-foreground">
+                                                                {' '}
+                                                                ·{' '}
+                                                                {[
+                                                                    employee
+                                                                        .branch
+                                                                        .city,
+                                                                    formatTimezoneShort(
+                                                                        employee
+                                                                            .branch
+                                                                            .timezone,
+                                                                    ),
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(
+                                                                        ' · ',
+                                                                    )}
+                                                            </span>
+                                                        )}
+                                                    </>
+                                                ) : (
+                                                    '-'
+                                                )}
+                                            </dd>
+                                        </div>
+                                        <div className="space-y-0.5">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Departemen
+                                            </dt>
+                                            <dd className="font-medium">
+                                                {employee.department?.name ??
+                                                    '-'}
+                                            </dd>
+                                        </div>
+                                        <div className="space-y-0.5">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Jabatan & Level
+                                            </dt>
+                                            <dd className="flex flex-wrap items-center gap-2 font-medium">
+                                                <span>
+                                                    {employee.job_position
+                                                        ?.name ?? '-'}
+                                                </span>
+                                                {employee.job_position
+                                                    ?.level_name && (
+                                                    <Badge variant="secondary">
+                                                        {
+                                                            employee
+                                                                .job_position
+                                                                .level_name
+                                                        }
+                                                    </Badge>
+                                                )}
+                                            </dd>
+                                        </div>
+                                        <div className="space-y-0.5 sm:col-span-2">
+                                            <dt className="text-xs text-muted-foreground">
+                                                Atasan Langsung
+                                            </dt>
+                                            <dd>
+                                                {employee.manager ? (
+                                                    <Link
+                                                        href={`/karyawan/${employee.manager.public_id}`}
+                                                        className="font-medium text-primary hover:underline"
+                                                    >
+                                                        {
+                                                            employee.manager
+                                                                .full_name
+                                                        }
+                                                    </Link>
+                                                ) : (
+                                                    <span className="text-muted-foreground">
+                                                        -
+                                                    </span>
+                                                )}
+                                            </dd>
+                                        </div>
+                                    </dl>
+                                </CardContent>
+                            </Card>
+
+                            <Card className="overflow-hidden">
+                                <CardHeader className="flex flex-row items-center justify-between border-b border-border pb-4">
+                                    <CardTitle className="flex items-center gap-2 text-base">
+                                        <Users className="size-4 text-muted-foreground" />
+                                        Anggota Tim
+                                    </CardTitle>
+                                    <Badge
+                                        variant="secondary"
+                                        className="tabular-nums"
                                     >
-                                        {employee.manager.full_name}
-                                    </Link>
-                                ) : (
-                                    '-'
-                                )}
-                            </span>
-                        </CardContent>
-                    </Card>
+                                        {subordinatesTotal} orang
+                                    </Badge>
+                                </CardHeader>
+                                <CardContent className="p-0">
+                                    {subordinates.length === 0 ? (
+                                        <p className="px-5 py-6 text-center text-xs text-muted-foreground">
+                                            Tidak memiliki bawahan langsung.
+                                        </p>
+                                    ) : (
+                                        <div className="max-h-80 divide-y divide-border overflow-y-auto">
+                                            {subordinates.map((sub) => (
+                                                <Link
+                                                    key={sub.public_id}
+                                                    href={`/karyawan/${sub.public_id}`}
+                                                    className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+                                                >
+                                                    <Avatar className="size-8 shrink-0 overflow-hidden rounded-full border border-border">
+                                                        <AvatarImage
+                                                            src={
+                                                                sub.avatar_url ??
+                                                                undefined
+                                                            }
+                                                            alt={sub.full_name}
+                                                            className="object-cover"
+                                                        />
+                                                        <AvatarFallback className="bg-muted text-[11px] font-semibold text-foreground">
+                                                            {getInitials(
+                                                                sub.full_name,
+                                                            )}
+                                                        </AvatarFallback>
+                                                    </Avatar>
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="truncate text-sm font-medium text-foreground">
+                                                            {sub.full_name}
+                                                        </p>
+                                                        <p className="truncate text-xs text-muted-foreground">
+                                                            {sub.job_position ??
+                                                                sub.department ??
+                                                                sub.nip}
+                                                        </p>
+                                                    </div>
+                                                </Link>
+                                            ))}
+                                            {subordinatesTotal >
+                                                subordinates.length && (
+                                                <div className="px-4 py-2.5 text-center text-xs text-muted-foreground">
+                                                    +{subordinatesTotal -
+                                                        subordinates.length}{' '}
+                                                    anggota lainnya (lihat di{' '}
+                                                    <Link
+                                                        href="/karyawan/bagan"
+                                                        className="text-primary hover:underline"
+                                                    >
+                                                        Bagan
+                                                    </Link>
+                                                    )
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        </div>
+
+                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Lock className="size-3.5 shrink-0" />
+                            Data identitas, finansial, absensi rinci, dan
+                            dokumen pribadi hanya dapat diakses oleh yang
+                            bersangkutan serta HR/Admin berwenang.
+                        </p>
+                    </div>
                 ) : (
                     <>
                         {/* Tab Navigation */}
