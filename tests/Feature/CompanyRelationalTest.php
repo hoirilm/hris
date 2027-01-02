@@ -146,14 +146,21 @@ class CompanyRelationalTest extends TestCase
         $this->actingAs($env['admin'])->post('/perusahaan/onboarding/template', [
             'title' => 'Setup Email Kerja',
             'category' => 'it',
+            'verification_mode' => 'manual_note',
             'sort_order' => 1,
         ])->assertRedirect();
         $this->actingAs($env['admin'])->post('/perusahaan/onboarding/terapkan', [
             'employee_id' => $env['staffEmp']->id,
         ])->assertRedirect();
         $item = EmployeeOnboardingItem::query()->where('employee_id', $env['staffEmp']->id)->firstOrFail();
-        $this->actingAs($env['staff'])->patch("/perusahaan/onboarding/item/{$item->id}/toggle")->assertRedirect();
+
+        // Staff cannot blindly toggle manual_note item without note
+        $this->actingAs($env['staff'])->patch("/perusahaan/onboarding/item/{$item->id}/toggle")->assertStatus(422);
+        $this->actingAs($env['staff'])->post("/perusahaan/onboarding/item/{$item->id}/kirim", [
+            'notes' => 'Email kerja sudah aktif & diuji kirim pesan.',
+        ])->assertRedirect();
         $this->assertTrue($item->fresh()->is_completed);
+        $this->assertSame('completed', $item->fresh()->status);
 
         $this->actingAs($env['admin'])->post('/perusahaan/aset', [
             'asset_name' => 'MacBook Air M3',
@@ -224,5 +231,105 @@ class CompanyRelationalTest extends TestCase
         $this->actingAs($env['staff'])->get('/notifikasi')->assertOk();
         $this->actingAs($env['staff'])->get('/pengaturan/audit-log/export')->assertForbidden();
         $this->actingAs($env['admin'])->get('/pengaturan/audit-log/export')->assertOk();
+    }
+
+    public function test_onboarding_verification_modes_auto_checks_and_proof_review(): void
+    {
+        $env = $this->setupCompanyEnv();
+
+        // Create templates across all key modes
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/template', [
+            'title' => 'Lengkapi data pribadi, NPWP, dan rekening bank',
+            'category' => 'document',
+            'verification_mode' => 'auto_profile',
+            'sort_order' => 1,
+        ])->assertRedirect();
+
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/template', [
+            'title' => 'Tanda tangan PKWT & NDA',
+            'category' => 'admin',
+            'verification_mode' => 'require_proof',
+            'sort_order' => 2,
+        ])->assertRedirect();
+
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/template', [
+            'title' => 'Verifikasi akses internal HR',
+            'category' => 'admin',
+            'verification_mode' => 'hr_only',
+            'sort_order' => 3,
+        ])->assertRedirect();
+
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/terapkan', [
+            'employee_id' => $env['staffEmp']->id,
+        ])->assertRedirect();
+
+        $autoItem = EmployeeOnboardingItem::query()->where('verification_mode', 'auto_profile')->firstOrFail();
+        $proofItem = EmployeeOnboardingItem::query()->where('verification_mode', 'require_proof')->firstOrFail();
+        $hrItem = EmployeeOnboardingItem::query()->where('verification_mode', 'hr_only')->firstOrFail();
+
+        // Auto item rejects manual toggle even for admin
+        $this->actingAs($env['admin'])->patch("/perusahaan/onboarding/item/{$autoItem->id}/toggle")->assertStatus(422);
+
+        // hr_only item rejects staff submission
+        $this->actingAs($env['staff'])->post("/perusahaan/onboarding/item/{$hrItem->id}/kirim", [
+            'notes' => 'Mencoba menyelesaikan sendiri',
+        ])->assertForbidden();
+
+        // require_proof item rejects empty submission
+        $this->actingAs($env['staff'])->post("/perusahaan/onboarding/item/{$proofItem->id}/kirim", [
+            'notes' => '',
+        ])->assertSessionHasErrors('proof');
+
+        // Upload proof PDF -> status becomes submitted & proof stays private
+        $proofPdf = UploadedFile::fake()->create('pkwt-signed.pdf', 80, 'application/pdf');
+        $this->actingAs($env['staff'])->post("/perusahaan/onboarding/item/{$proofItem->id}/kirim", [
+            'notes' => 'Sudah ditandatangani.',
+            'proof' => $proofPdf,
+        ])->assertRedirect();
+        $proofItem->refresh();
+        $this->assertSame('submitted', $proofItem->status);
+        $this->assertFalse($proofItem->is_completed);
+
+        $att = Attachment::query()->findOrFail($proofItem->proof_attachment_id);
+        $this->actingAs($env['staff'])->get(route('lampiran.show', $att))->assertOk();
+        $this->actingAs($env['admin'])->get(route('lampiran.show', $att))->assertOk();
+        $this->actingAs($env['otherStaff'])->get(route('lampiran.show', $att))->assertForbidden();
+
+        // HR rejects with reason -> status rejected; then HR approves -> completed
+        $this->actingAs($env['admin'])->post("/perusahaan/onboarding/item/{$proofItem->id}/verifikasi", [
+            'decision' => 'reject',
+            'review_note' => 'Halaman tanda tangan kurang jelas.',
+        ])->assertRedirect();
+        $this->assertSame('rejected', $proofItem->fresh()->status);
+
+        $this->actingAs($env['admin'])->post("/perusahaan/onboarding/item/{$proofItem->id}/verifikasi", [
+            'decision' => 'approve',
+            'review_note' => 'Dokumen valid.',
+        ])->assertRedirect();
+        $this->assertTrue($proofItem->fresh()->is_completed);
+        $this->assertSame('completed', $proofItem->fresh()->status);
+
+        // Auto profile check reflects missing fields first, then passes once all 5 filled
+        $this->actingAs($env['staff'])->get('/perusahaan?tab=onboarding')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('onboardingGroups.0.items.0.verification_mode', 'auto_profile')
+                ->where('onboardingGroups.0.items.0.auto_passed', false)
+            );
+
+        $env['staffEmp']->update([
+            'phone' => '08123456789',
+            'address' => 'Jl. Sudirman No. 1',
+            'nik_encrypted' => '3171000000000001',
+            'npwp_encrypted' => '012345678901234',
+            'bank_account_encrypted' => '1234567890',
+        ]);
+
+        $this->actingAs($env['staff'])->get('/perusahaan?tab=onboarding')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('onboardingGroups.0.items.0.auto_passed', true)
+                ->where('onboardingGroups.0.items.0.is_completed', true)
+            );
     }
 }

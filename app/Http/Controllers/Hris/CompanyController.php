@@ -12,15 +12,18 @@ use App\Models\CompanyTask;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeAsset;
+use App\Models\EmployeeDocument;
 use App\Models\EmployeeOnboardingItem;
 use App\Models\EmployeeReprimand;
 use App\Models\OnboardingTemplate;
 use App\Models\Poll;
 use App\Models\PollOption;
 use App\Models\PollVote;
+use App\Models\User;
 use App\Services\AppNotifier;
 use App\Services\AttendanceService;
 use App\Services\AuditLogger;
+use App\Services\OnboardingVerifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -234,13 +237,23 @@ class CompanyController extends Controller
                 'title' => $tpl->title,
                 'description' => $tpl->description,
                 'category' => $tpl->category,
+                'verification_mode' => $tpl->verification_mode ?: 'manual_note',
+                'action_url' => $tpl->action_url,
                 'sort_order' => $tpl->sort_order,
                 'is_active' => $tpl->is_active,
             ])
             ->values();
 
         $onboardingItems = EmployeeOnboardingItem::query()
-            ->with(['employee:id,public_id,full_name,nip,branch_id,join_date', 'employee.department:id,name', 'completer:id,name'])
+            ->with([
+                'employee:id,public_id,user_id,full_name,nip,branch_id,join_date,phone,address,nik_encrypted,npwp_encrypted,bank_account_encrypted',
+                'employee.department:id,name',
+                'employee.user:id,two_factor_confirmed_at',
+                'completer:id,name',
+                'submitter:id,name',
+                'reviewer:id,name',
+                'proofAttachment:id,public_id,original_name,mime_type,size_bytes',
+            ])
             ->whereHas('employee', function ($q) use ($canManageCompany, $allowedBranchIds, $myEmployee, $subordinateIds): void {
                 if ($canManageCompany) {
                     return;
@@ -257,16 +270,88 @@ class CompanyController extends Controller
                 }
             })
             ->orderBy('employee_id')
-            ->orderBy('is_completed')
             ->orderBy('id')
             ->get();
 
+        $obEmployeeIds = $onboardingItems->pluck('employee_id')->unique()->values()->all();
+        $obContext = [
+            'asset_employee_ids' => $obEmployeeIds !== []
+                ? array_fill_keys(
+                    EmployeeAsset::query()
+                        ->whereIn('employee_id', $obEmployeeIds)
+                        ->where('status', 'borrowed')
+                        ->pluck('employee_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all(),
+                    true,
+                )
+                : [],
+            'contract_employee_ids' => $obEmployeeIds !== []
+                ? array_fill_keys(
+                    EmployeeDocument::query()
+                        ->whereIn('employee_id', $obEmployeeIds)
+                        ->whereIn('doc_type', ['pkwt', 'pkwtt', 'sk'])
+                        ->pluck('employee_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all(),
+                    true,
+                )
+                : [],
+        ];
+
         $onboardingGroups = $onboardingItems
             ->groupBy('employee_id')
-            ->map(function ($items) use ($canManageCompany, $myEmployee) {
+            ->map(function ($items) use ($canManageCompany, $myEmployee, $obContext) {
                 $emp = $items->first()?->employee;
-                $total = $items->count();
-                $done = $items->where('is_completed', true)->count();
+                $evaluatedItems = $items->map(function (EmployeeOnboardingItem $it) use ($emp, $obContext, $canManageCompany, $myEmployee) {
+                    $eval = OnboardingVerifier::evaluate($it, $emp, $obContext);
+                    $mode = (string) ($it->verification_mode ?: 'manual_note');
+                    $isOwner = $myEmployee !== null && (int) $it->employee_id === (int) $myEmployee->id;
+                    $canSubmit = ! $eval['is_auto']
+                        && ($mode !== 'hr_only' ? ($canManageCompany || $isOwner) : $canManageCompany)
+                        && in_array($eval['effective_status'], ['pending', 'rejected'], true);
+                    $canReview = $canManageCompany && ! $eval['is_auto'] && $eval['effective_status'] === 'submitted';
+
+                    return [
+                        'id' => $it->id,
+                        'title' => $it->title,
+                        'description' => $it->description,
+                        'category' => $it->category,
+                        'verification_mode' => $mode,
+                        'status' => $eval['effective_status'],
+                        'is_completed' => $eval['effective_completed'],
+                        'is_auto' => $eval['is_auto'],
+                        'auto_passed' => $eval['auto_passed'],
+                        'missing' => $eval['missing'],
+                        'summary' => $eval['summary'],
+                        'action_url' => $eval['action_url'],
+                        'action_label' => $eval['action_label'],
+                        'notes' => $it->notes,
+                        'submitted_at' => $it->submitted_at?->toISOString(),
+                        'submitted_by' => $it->submitter?->name,
+                        'reviewed_at' => $it->reviewed_at?->toISOString(),
+                        'reviewed_by' => $it->reviewer?->name,
+                        'review_note' => $it->review_note,
+                        'completed_at' => $it->completed_at?->toISOString(),
+                        'completed_by' => $it->completer?->name,
+                        'due_date' => $it->due_date?->toDateString(),
+                        'can_submit' => $canSubmit,
+                        'can_review' => $canReview,
+                        'can_reopen' => $canManageCompany && ! $eval['is_auto'] && $eval['effective_completed'],
+                        'can_toggle' => $canManageCompany && ! $eval['is_auto'],
+                        'proof' => $it->proofAttachment ? [
+                            'public_id' => $it->proofAttachment->public_id,
+                            'name' => $it->proofAttachment->original_name,
+                            'mime_type' => $it->proofAttachment->mime_type,
+                            'size_bytes' => $it->proofAttachment->size_bytes,
+                            'download_url' => URL::temporarySignedRoute('lampiran.signed', now()->addMinutes(15), ['attachment' => $it->proofAttachment->public_id]),
+                            'preview_url' => URL::temporarySignedRoute('lampiran.signed', now()->addMinutes(15), ['attachment' => $it->proofAttachment->public_id, 'inline' => 1]),
+                        ] : null,
+                    ];
+                })->values();
+
+                $total = $evaluatedItems->count();
+                $done = $evaluatedItems->where('is_completed', true)->count();
 
                 return [
                     'employee' => $emp ? [
@@ -280,17 +365,7 @@ class CompanyController extends Controller
                     'total' => $total,
                     'completed' => $done,
                     'percent' => $total > 0 ? (int) round(($done / $total) * 100) : 0,
-                    'items' => $items->map(fn (EmployeeOnboardingItem $it) => [
-                        'id' => $it->id,
-                        'title' => $it->title,
-                        'description' => $it->description,
-                        'category' => $it->category,
-                        'is_completed' => $it->is_completed,
-                        'completed_at' => $it->completed_at?->toISOString(),
-                        'completed_by' => $it->completer?->name,
-                        'due_date' => $it->due_date?->toDateString(),
-                        'can_toggle' => $canManageCompany || ($myEmployee !== null && (int) $it->employee_id === (int) $myEmployee->id),
-                    ])->values(),
+                    'items' => $evaluatedItems,
                 ];
             })
             ->values();
@@ -819,6 +894,8 @@ class CompanyController extends Controller
             'title' => ['required', 'string', 'max:180'],
             'description' => ['nullable', 'string', 'max:300'],
             'category' => ['required', Rule::in(['admin', 'document', 'it', 'culture', 'other'])],
+            'verification_mode' => ['nullable', Rule::in(OnboardingVerifier::MODES)],
+            'action_url' => ['nullable', 'string', 'max:255'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
@@ -827,11 +904,38 @@ class CompanyController extends Controller
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'category' => $data['category'],
+            'verification_mode' => $data['verification_mode'] ?? 'manual_note',
+            'action_url' => AppNotifier::safeInternalUrl($data['action_url'] ?? null),
             'sort_order' => (int) ($data['sort_order'] ?? 0),
             'is_active' => true,
         ]);
 
         return back()->with('success', 'Item template onboarding ditambahkan.');
+    }
+
+    public function updateOnboardingTemplate(Request $request, OnboardingTemplate $template): RedirectResponse
+    {
+        abort_unless($request->user()->canManageSettings(), 403);
+
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:180'],
+            'description' => ['nullable', 'string', 'max:300'],
+            'category' => ['required', Rule::in(['admin', 'document', 'it', 'culture', 'other'])],
+            'verification_mode' => ['required', Rule::in(OnboardingVerifier::MODES)],
+            'action_url' => ['nullable', 'string', 'max:255'],
+            'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+        ]);
+
+        $template->update([
+            'title' => $data['title'],
+            'description' => $data['description'] ?? null,
+            'category' => $data['category'],
+            'verification_mode' => $data['verification_mode'],
+            'action_url' => AppNotifier::safeInternalUrl($data['action_url'] ?? null),
+            'sort_order' => (int) ($data['sort_order'] ?? $template->sort_order),
+        ]);
+
+        return back()->with('success', 'Template onboarding diperbarui.');
     }
 
     public function destroyOnboardingTemplate(Request $request, OnboardingTemplate $template): RedirectResponse
@@ -878,6 +982,9 @@ class CompanyController extends Controller
                 'title' => $tpl->title,
                 'description' => $tpl->description,
                 'category' => $tpl->category,
+                'verification_mode' => $tpl->verification_mode ?: 'manual_note',
+                'action_url' => $tpl->action_url,
+                'status' => 'pending',
                 'due_date' => $data['due_date'] ?? null,
             ]);
             $created++;
@@ -903,14 +1010,211 @@ class CompanyController extends Controller
         $isOwner = $user->employee !== null && (int) $item->employee_id === (int) $user->employee->id;
         abort_unless($user->canManageSettings() || $isOwner, 403);
 
+        $mode = (string) ($item->verification_mode ?: 'manual_note');
+        abort_if(OnboardingVerifier::isAuto($mode), 422, 'Langkah ini diverifikasi otomatis oleh sistem.');
+        if ($mode === 'hr_only') {
+            abort_unless($user->canManageSettings(), 403, 'Langkah ini hanya dapat diverifikasi oleh HR.');
+        }
+        if (! $user->canManageSettings() && in_array($mode, ['manual_note', 'require_proof'], true)) {
+            abort(422, 'Lengkapi catatan atau bukti terlebih dahulu melalui tombol aksi langkah ini.');
+        }
+
         $next = ! $item->is_completed;
         $item->update([
+            'status' => $next ? 'completed' : 'pending',
             'is_completed' => $next,
             'completed_at' => $next ? now() : null,
             'completed_by' => $next ? $user->id : null,
+            'reviewed_at' => $next ? now() : null,
+            'reviewed_by' => $next ? $user->id : null,
         ]);
 
         return back();
+    }
+
+    public function submitOnboardingItem(Request $request, EmployeeOnboardingItem $item, AttendanceService $attendanceService): RedirectResponse
+    {
+        $user = $request->user();
+        $isOwner = $user->employee !== null && (int) $item->employee_id === (int) $user->employee->id;
+        $isHr = $user->canManageSettings();
+        abort_unless($isHr || $isOwner, 403);
+
+        $mode = (string) ($item->verification_mode ?: 'manual_note');
+        abort_if(OnboardingVerifier::isAuto($mode), 422, 'Langkah ini diverifikasi otomatis oleh sistem.');
+        if ($mode === 'hr_only' && ! $isHr) {
+            abort(403, 'Langkah ini hanya dapat diselesaikan oleh HR/Admin.');
+        }
+
+        if ($mode === 'manual_note' || $mode === 'hr_only') {
+            $data = $request->validate([
+                'notes' => ['required', 'string', 'min:5', 'max:500'],
+            ], [
+                'notes.required' => 'Catatan atau tanggal pelaksanaan wajib diisi.',
+                'notes.min' => 'Catatan minimal 5 karakter.',
+            ]);
+
+            $item->update([
+                'notes' => $data['notes'],
+                'status' => 'completed',
+                'is_completed' => true,
+                'submitted_at' => now(),
+                'submitted_by' => $user->id,
+                'completed_at' => now(),
+                'completed_by' => $user->id,
+                'review_note' => null,
+            ]);
+
+            AuditLogger::record('onboarding.completed', $item, null, ['title' => $item->title, 'mode' => $mode], $data['notes'], $user, $request);
+
+            if ($isOwner && ! $isHr) {
+                $hrIds = User::query()
+                    ->where('is_active', true)
+                    ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['super_admin', 'hr_admin']))
+                    ->pluck('id')
+                    ->all();
+                $empName = $item->employee?->full_name ?? $user->name;
+                foreach ($hrIds as $uid) {
+                    AppNotifier::notifyUser(
+                        (int) $uid,
+                        'onboarding',
+                        "Onboarding Selesai: {$empName}",
+                        "{$item->title} — {$data['notes']}",
+                        '/perusahaan?tab=onboarding',
+                        'EmployeeOnboardingItem',
+                        (int) $item->id,
+                    );
+                }
+            }
+
+            return back()->with('success', 'Langkah onboarding ditandai selesai.');
+        }
+
+        // require_proof mode: requires attachment file OR substantive note -> awaits HR review
+        $data = $request->validate([
+            'notes' => ['nullable', 'string', 'max:500'],
+            'proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+        ]);
+
+        if (! $request->hasFile('proof') && $item->proof_attachment_id === null && trim((string) ($data['notes'] ?? '')) === '') {
+            return back()->withErrors([
+                'proof' => 'Unggah file bukti atau isi catatan penyelesaian terlebih dahulu.',
+            ]);
+        }
+
+        $proofId = $item->proof_attachment_id;
+        if ($request->hasFile('proof')) {
+            $empPublicId = $item->employee?->public_id ?? 'unknown';
+            $att = $attendanceService->storePrivateAttachment($request->file('proof'), "company/onboarding/{$empPublicId}", 'onboarding_proof', $user);
+            $proofId = $att->id;
+        }
+
+        $item->update([
+            'notes' => filled($data['notes'] ?? null) ? trim((string) $data['notes']) : $item->notes,
+            'proof_attachment_id' => $proofId,
+            'status' => $isHr ? 'completed' : 'submitted',
+            'is_completed' => $isHr,
+            'submitted_at' => now(),
+            'submitted_by' => $user->id,
+            'completed_at' => $isHr ? now() : null,
+            'completed_by' => $isHr ? $user->id : null,
+            'reviewed_at' => $isHr ? now() : null,
+            'reviewed_by' => $isHr ? $user->id : null,
+            'review_note' => null,
+        ]);
+
+        AuditLogger::record($isHr ? 'onboarding.completed' : 'onboarding.submitted', $item, null, [
+            'title' => $item->title,
+            'has_proof' => $proofId !== null,
+        ], $data['notes'] ?? null, $user, $request);
+
+        if (! $isHr) {
+            $hrIds = User::query()
+                ->where('is_active', true)
+                ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['super_admin', 'hr_admin']))
+                ->pluck('id')
+                ->all();
+            $empName = $item->employee?->full_name ?? $user->name;
+            foreach ($hrIds as $uid) {
+                AppNotifier::notifyUser(
+                    (int) $uid,
+                    'onboarding',
+                    "Verifikasi Onboarding: {$empName}",
+                    "Bukti untuk \"{$item->title}\" menunggu tinjauan HR.",
+                    '/perusahaan?tab=onboarding',
+                    'EmployeeOnboardingItem',
+                    (int) $item->id,
+                );
+            }
+
+            return back()->with('success', 'Bukti berhasil dikirim dan menunggu verifikasi HR.');
+        }
+
+        return back()->with('success', 'Bukti disimpan & langkah ditandai selesai.');
+    }
+
+    public function reviewOnboardingItem(Request $request, EmployeeOnboardingItem $item): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canManageSettings(), 403);
+
+        $mode = (string) ($item->verification_mode ?: 'manual_note');
+        abort_if(OnboardingVerifier::isAuto($mode), 422, 'Langkah otomatis diverifikasi oleh sistem.');
+
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['approve', 'reject', 'reopen'])],
+            'review_note' => ['nullable', 'required_if:decision,reject', 'string', 'max:500'],
+        ], [
+            'review_note.required_if' => 'Alasan wajib diisi saat meminta perbaikan.',
+        ]);
+
+        $employee = $item->employee()->first(['id', 'user_id']);
+        if ($data['decision'] === 'approve') {
+            $item->update([
+                'status' => 'completed',
+                'is_completed' => true,
+                'completed_at' => now(),
+                'completed_by' => $user->id,
+                'reviewed_at' => now(),
+                'reviewed_by' => $user->id,
+                'review_note' => $data['review_note'] ?? null,
+            ]);
+            AuditLogger::record('onboarding.approved', $item, null, ['title' => $item->title], $data['review_note'] ?? null, $user, $request);
+            if ($employee !== null) {
+                AppNotifier::notifyEmployee($employee, 'onboarding', "Onboarding Disetujui: {$item->title}", $data['review_note'] ?: 'Langkah onboarding Anda telah diverifikasi HR.', '/perusahaan?tab=onboarding', 'EmployeeOnboardingItem', (int) $item->id);
+            }
+
+            return back()->with('success', 'Langkah onboarding diverifikasi & disetujui.');
+        }
+
+        if ($data['decision'] === 'reject') {
+            $item->update([
+                'status' => 'rejected',
+                'is_completed' => false,
+                'completed_at' => null,
+                'completed_by' => null,
+                'reviewed_at' => now(),
+                'reviewed_by' => $user->id,
+                'review_note' => $data['review_note'],
+            ]);
+            AuditLogger::record('onboarding.rejected', $item, null, ['title' => $item->title], $data['review_note'], $user, $request);
+            if ($employee !== null) {
+                AppNotifier::notifyEmployee($employee, 'onboarding', "Onboarding Perlu Perbaikan: {$item->title}", $data['review_note'], '/perusahaan?tab=onboarding', 'EmployeeOnboardingItem', (int) $item->id);
+            }
+
+            return back()->with('success', 'Permintaan perbaikan dikirim ke karyawan.');
+        }
+
+        $item->update([
+            'status' => 'pending',
+            'is_completed' => false,
+            'completed_at' => null,
+            'completed_by' => null,
+            'reviewed_at' => now(),
+            'reviewed_by' => $user->id,
+            'review_note' => $data['review_note'] ?? null,
+        ]);
+
+        return back()->with('success', 'Langkah onboarding dibuka kembali.');
     }
 
     // --- COMPANY ASSETS (CENTRALIZED POOL + HANDOVER HISTORY) ---

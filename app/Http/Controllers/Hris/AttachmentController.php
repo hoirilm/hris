@@ -9,6 +9,7 @@ use App\Models\AttendanceImport;
 use App\Models\AttendanceRecord;
 use App\Models\CompanyFile;
 use App\Models\EmployeeDocument;
+use App\Models\EmployeeOnboardingItem;
 use App\Models\EmployeeReprimand;
 use App\Models\LeaveRequest;
 use App\Models\OvertimeRequest;
@@ -83,6 +84,11 @@ class AttachmentController extends Controller
             $allowed = $user->canManageSettings() || $inScope;
         } elseif (($reprimand = EmployeeReprimand::query()->with('employee:id,branch_id,user_id,manager_id')->where('attachment_id', $attachment->id)->first()) && $reprimand->employee) {
             $emp = $reprimand->employee;
+            $isSelf = $user->employee?->id === $emp->id;
+            $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
+            $allowed = $isSelf || $isManager || $user->canManageSettings();
+        } elseif (($onboardingItem = EmployeeOnboardingItem::query()->with('employee:id,branch_id,user_id,manager_id')->where('proof_attachment_id', $attachment->id)->first()) && $onboardingItem->employee) {
+            $emp = $onboardingItem->employee;
             $isSelf = $user->employee?->id === $emp->id;
             $isManager = $user->employee !== null && (int) $emp->manager_id === (int) $user->employee->id;
             $allowed = $isSelf || $isManager || $user->canManageSettings();

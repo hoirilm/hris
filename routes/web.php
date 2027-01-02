@@ -95,9 +95,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/tugas/{task}', [CompanyController::class, 'destroyTask'])->name('tasks.destroy');
 
         Route::post('/onboarding/template', [CompanyController::class, 'storeOnboardingTemplate'])->name('onboarding.template.store');
+        Route::patch('/onboarding/template/{template}', [CompanyController::class, 'updateOnboardingTemplate'])->name('onboarding.template.update');
         Route::delete('/onboarding/template/{template}', [CompanyController::class, 'destroyOnboardingTemplate'])->name('onboarding.template.destroy');
         Route::post('/onboarding/terapkan', [CompanyController::class, 'assignOnboarding'])->name('onboarding.assign');
         Route::patch('/onboarding/item/{item}/toggle', [CompanyController::class, 'toggleOnboardingItem'])->name('onboarding.item.toggle');
+        Route::post('/onboarding/item/{item}/kirim', [CompanyController::class, 'submitOnboardingItem'])->name('onboarding.item.submit');
+        Route::post('/onboarding/item/{item}/verifikasi', [CompanyController::class, 'reviewOnboardingItem'])->name('onboarding.item.review');
 
         Route::post('/aset', [CompanyController::class, 'storeAsset'])->name('assets.store');
         Route::post('/aset/{asset}/serah-terima', [CompanyController::class, 'handoverAsset'])->name('assets.handover');

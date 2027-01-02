@@ -91,13 +91,61 @@ export type TaskRow = {
     can_update_status: boolean;
 };
 
+export type OnboardingVerificationMode =
+    | 'manual_note'
+    | 'require_proof'
+    | 'hr_only'
+    | 'auto_profile'
+    | 'auto_2fa'
+    | 'auto_asset'
+    | 'auto_contract';
+
 export type OnboardingTemplateRow = {
     id: number;
     title: string;
     description: string | null;
     category: 'admin' | 'document' | 'it' | 'culture' | 'other';
+    verification_mode: OnboardingVerificationMode;
+    action_url: string | null;
     sort_order: number;
     is_active: boolean;
+};
+
+export type OnboardingItemRow = {
+    id: number;
+    title: string;
+    description: string | null;
+    category: string;
+    verification_mode: OnboardingVerificationMode;
+    status: 'pending' | 'submitted' | 'completed' | 'rejected';
+    is_completed: boolean;
+    is_auto: boolean;
+    auto_passed: boolean;
+    missing: string[];
+    summary: string | null;
+    action_url: string | null;
+    action_label: string | null;
+    notes: string | null;
+    submitted_at: string | null;
+    submitted_by: string | null;
+    reviewed_at: string | null;
+    reviewed_by: string | null;
+    review_note: string | null;
+    completed_at: string | null;
+    completed_by: string | null;
+    due_date: string | null;
+    can_submit: boolean;
+    can_review: boolean;
+    can_reopen: boolean;
+    can_toggle: boolean;
+    proof: {
+        public_id: string;
+        name: string;
+        mime_type: string;
+        size_bytes: number;
+        download_url: string;
+        preview_url: string;
+    } | null;
 };
 
 export type OnboardingGroup = {
@@ -112,17 +160,7 @@ export type OnboardingGroup = {
     total: number;
     completed: number;
     percent: number;
-    items: Array<{
-        id: number;
-        title: string;
-        description: string | null;
-        category: string;
-        is_completed: boolean;
-        completed_at: string | null;
-        completed_by: string | null;
-        due_date: string | null;
-        can_toggle: boolean;
-    }>;
+    items: OnboardingItemRow[];
 };
 
 export type CompanyAssetRow = {
