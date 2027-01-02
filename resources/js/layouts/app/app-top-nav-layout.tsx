@@ -4,12 +4,8 @@ import {
     ChevronDown,
     Clock,
     LayoutGrid,
-    MapPin,
-    Network,
     Receipt,
     Search,
-    Settings,
-    ShieldCheck,
     Users,
     Wallet,
 } from 'lucide-react';
@@ -70,8 +66,6 @@ export default function AppTopNavLayout({
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
 
-    const perms = auth?.user?.permissions;
-
     useEffect(() => {
         if (flash?.success) {
             toast.success(flash.success);
@@ -84,29 +78,6 @@ export default function AppTopNavLayout({
         }
     }, [flash?.success, flash?.warning, flash?.error]);
 
-    const settingsItems: Array<{
-        title: string;
-        href: string;
-        icon: typeof MapPin;
-    }> = [];
-    if (perms?.manage_settings) {
-        settingsItems.push(
-            { title: 'Cabang & GPS', href: '/pengaturan/cabang', icon: MapPin },
-            {
-                title: 'Organisasi',
-                href: '/pengaturan/organisasi',
-                icon: Network,
-            },
-        );
-    }
-    if (perms?.view_audit_logs) {
-        settingsItems.push({
-            title: 'Audit Log',
-            href: '/pengaturan/audit-log',
-            icon: ShieldCheck,
-        });
-    }
-
     const isActivePrefix = (href: string) => {
         if (href === '/beranda') {
             return isCurrentUrl('/beranda');
@@ -117,10 +88,6 @@ export default function AppTopNavLayout({
             isCurrentUrl(href)
         );
     };
-
-    const settingsActive =
-        typeof window !== 'undefined' &&
-        window.location.pathname.startsWith('/pengaturan');
 
     const inboxItems = [
         {
@@ -210,59 +177,6 @@ export default function AppTopNavLayout({
                                     </Link>
                                 );
                             })}
-
-                            {settingsItems.length > 0 && (
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <button
-                                            type="button"
-                                            className={cn(
-                                                'inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-2 text-[13px] font-medium whitespace-nowrap transition-colors outline-none lg:px-3 lg:text-sm',
-                                                settingsActive
-                                                    ? 'border-primary text-foreground'
-                                                    : 'border-transparent text-muted-foreground hover:text-foreground',
-                                            )}
-                                        >
-                                            <Settings className="hidden size-4 shrink-0 lg:block" />
-                                            <span>Pengaturan</span>
-                                            <ChevronDown className="size-3.5 opacity-60" />
-                                        </button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent
-                                        align="start"
-                                        className="w-56"
-                                    >
-                                        <DropdownMenuLabel className="text-xs text-muted-foreground">
-                                            Pengaturan Sistem
-                                        </DropdownMenuLabel>
-                                        <DropdownMenuSeparator />
-                                        {settingsItems.map((sub) => {
-                                            const SubIcon = sub.icon;
-                                            return (
-                                                <DropdownMenuItem
-                                                    key={sub.href}
-                                                    asChild
-                                                >
-                                                    <Link
-                                                        href={sub.href}
-                                                        prefetch
-                                                        className={cn(
-                                                            'cursor-pointer',
-                                                            isActivePrefix(
-                                                                sub.href,
-                                                            ) &&
-                                                                'bg-muted font-medium text-foreground',
-                                                        )}
-                                                    >
-                                                        <SubIcon className="mr-2 size-4 text-muted-foreground" />
-                                                        {sub.title}
-                                                    </Link>
-                                                </DropdownMenuItem>
-                                            );
-                                        })}
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            )}
                         </nav>
                     </div>
 
@@ -356,7 +270,7 @@ export default function AppTopNavLayout({
                                     <button
                                         type="button"
                                         aria-label="Menu akun"
-                                        className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        className="hidden h-9 shrink-0 items-center gap-2 rounded-lg border border-transparent px-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:inline-flex"
                                     >
                                         <Avatar className="size-7 overflow-hidden rounded-full border border-border">
                                             <AvatarImage

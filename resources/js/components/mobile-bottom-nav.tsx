@@ -5,10 +5,10 @@ import {
     LayoutGrid,
     LogOut,
     MapPin,
+    Menu,
     Moon,
     Network,
     Receipt,
-    Settings,
     ShieldCheck,
     Sun,
     UserCog,
@@ -165,7 +165,7 @@ export function MobileBottomNav() {
                             type="button"
                             onClick={() => setSheetOpen(true)}
                             aria-expanded={sheetOpen}
-                            aria-label="Buka menu pengaturan dan akun"
+                            aria-label="Buka menu perusahaan dan akun"
                             className={`flex min-h-[58px] w-full flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] font-medium transition-colors ${
                                 settingsActive || sheetOpen
                                     ? 'text-primary'
@@ -179,10 +179,10 @@ export function MobileBottomNav() {
                                         : ''
                                 }`}
                             >
-                                <Settings className="size-4.5" />
+                                <Menu className="size-4.5" />
                             </span>
                             <span className="max-w-full truncate">
-                                Pengaturan
+                                Menu
                             </span>
                         </button>
                     </li>
@@ -197,7 +197,7 @@ export function MobileBottomNav() {
                     <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/25" />
                     <SheetHeader className="px-1 text-left">
                         <SheetTitle className="text-base">
-                            Pengaturan & Akun
+                            Menu & Akun
                         </SheetTitle>
                         <SheetDescription className="sr-only">
                             Menu pengaturan sistem, profil akun, dan keluar
@@ -214,7 +214,7 @@ export function MobileBottomNav() {
                     {settingsLinks.length > 0 && (
                         <div className="mt-4">
                             <div className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                                Pengaturan Sistem
+                                Perusahaan
                             </div>
                             <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
                                 {settingsLinks.map((item) => {
