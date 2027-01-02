@@ -299,6 +299,8 @@ class CompanyController extends Controller
         $canManageCompany = $user->canManageSettings();
         $subordinateIds = $user->subordinateEmployeeIds();
 
+        $today = now((string) config('hris.default_timezone', 'Asia/Jakarta'))->toDateString();
+
         $tasks = CompanyTask::query()
             ->with(['assignee:id,public_id,full_name,nip', 'creator:id,name'])
             ->where('company_id', $companyId)
@@ -317,21 +319,27 @@ class CompanyController extends Controller
             ->orderByDesc('id')
             ->limit(100)
             ->get()
-            ->map(fn (CompanyTask $t) => [
-                'id' => $t->public_id,
-                'title' => $t->title,
-                'description' => $t->description,
-                'assignee_name' => $t->assignee?->full_name,
-                'is_mine' => $emp !== null && (int) $t->assigned_to_employee_id === (int) $emp->id,
-                'creator_name' => $t->creator?->name ?? 'Sistem',
-                'due_date' => $t->due_date?->toDateString(),
-                'priority' => $t->priority,
-                'status' => $t->status,
-                'completed_at' => $t->completed_at?->toISOString(),
-                'can_update_status' => $canManageCompany
-                    || (int) $t->created_by === (int) $user->id
-                    || ($emp !== null && (int) $t->assigned_to_employee_id === (int) $emp->id),
-            ])
+            ->map(function (CompanyTask $t) use ($canManageCompany, $user, $emp, $today): array {
+                $dueDate = $t->due_date?->toDateString();
+
+                return [
+                    'id' => $t->public_id,
+                    'title' => $t->title,
+                    'description' => $t->description,
+                    'assignee_name' => $t->assignee?->full_name,
+                    'is_mine' => $emp !== null && (int) $t->assigned_to_employee_id === (int) $emp->id,
+                    'creator_name' => $t->creator?->name ?? 'Sistem',
+                    'due_date' => $dueDate,
+                    'is_overdue' => $dueDate !== null && $t->status !== 'done' && $dueDate < $today,
+                    'priority' => $t->priority,
+                    'status' => $t->status,
+                    'completed_at' => $t->completed_at?->toISOString(),
+                    'created_at' => $t->created_at?->toISOString(),
+                    'can_update_status' => $canManageCompany
+                        || (int) $t->created_by === (int) $user->id
+                        || ($emp !== null && (int) $t->assigned_to_employee_id === (int) $emp->id),
+                ];
+            })
             ->values();
 
         return response()->json(['tasks' => $tasks]);
@@ -354,26 +362,43 @@ class CompanyController extends Controller
             'completed_at' => $newStatus === 'done' ? now() : null,
         ]);
 
-        if ($oldStatus !== $newStatus && $newStatus === 'in_review' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
-            AppNotifier::notifyUser(
-                (int) $task->created_by,
-                'task',
-                'Tugas Siap Direview: '.$task->title,
-                'Diajukan untuk review oleh '.$user->name,
-                '/perusahaan?tab=tugas',
-                'CompanyTask',
-                (int) $task->id,
-            );
-        } elseif ($oldStatus !== $newStatus && $newStatus === 'done' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
-            AppNotifier::notifyUser(
-                (int) $task->created_by,
-                'task',
-                'Tugas Selesai: '.$task->title,
-                'Diselesaikan oleh '.$user->name,
-                '/perusahaan?tab=tugas',
-                'CompanyTask',
-                (int) $task->id,
-            );
+        if ($oldStatus !== $newStatus) {
+            AuditLogger::record('task.status_updated', $task, ['status' => $oldStatus], ['status' => $newStatus], null, $user, $request);
+
+            if ($newStatus === 'in_review' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
+                AppNotifier::notifyUser(
+                    (int) $task->created_by,
+                    'task',
+                    'Tugas Siap Direview: '.$task->title,
+                    'Diajukan untuk review oleh '.$user->name,
+                    '/perusahaan?tab=tugas',
+                    'CompanyTask',
+                    (int) $task->id,
+                );
+            } elseif ($newStatus === 'done' && $task->created_by !== null && (int) $task->created_by !== (int) $user->id) {
+                AppNotifier::notifyUser(
+                    (int) $task->created_by,
+                    'task',
+                    'Tugas Selesai: '.$task->title,
+                    'Diselesaikan oleh '.$user->name,
+                    '/perusahaan?tab=tugas',
+                    'CompanyTask',
+                    (int) $task->id,
+                );
+            } elseif ($oldStatus === 'in_review' && in_array($newStatus, ['todo', 'in_progress'], true) && ! $isAssignee) {
+                $assignee = $task->assignee()->first(['id', 'user_id']);
+                if ($assignee !== null) {
+                    AppNotifier::notifyEmployee(
+                        $assignee,
+                        'task',
+                        'Tugas Perlu Revisi: '.$task->title,
+                        'Dikembalikan ke tahap '.($newStatus === 'in_progress' ? 'Dikerjakan' : 'Belum Mulai').' oleh '.$user->name,
+                        '/perusahaan?tab=tugas',
+                        'CompanyTask',
+                        (int) $task->id,
+                    );
+                }
+            }
         } elseif ($oldStatus === 'in_review' && in_array($newStatus, ['todo', 'in_progress'], true) && ! $isAssignee) {
             $assignee = $task->assignee()->first(['id', 'user_id']);
             if ($assignee !== null) {
