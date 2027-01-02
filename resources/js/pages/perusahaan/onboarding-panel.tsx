@@ -4,6 +4,8 @@ import {
     ArrowUpRight,
     Bell,
     CheckCircle2,
+    ChevronDown,
+    ChevronRight,
     Circle,
     Clock,
     FileUp,
@@ -13,11 +15,12 @@ import {
     Pencil,
     Plus,
     RotateCcw,
+    Search,
     ShieldCheck,
     Trash2,
     UserPlus,
 } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
     AttachmentPreviewDialog,
     type AttachmentPreviewTarget,
@@ -99,11 +102,31 @@ const modeMeta: Record<
     },
 };
 
+type FilterKey = 'all' | 'review' | 'active' | 'done';
+
 type Props = {
     templates: OnboardingTemplateRow[];
     groups: OnboardingGroup[];
     options: CompanyOptions;
     canManage: boolean;
+};
+
+const groupKeyOf = (g: OnboardingGroup, idx: number) =>
+    g.employee?.public_id ?? String(idx);
+
+const getGroupMeta = (g: OnboardingGroup) => {
+    const reviewCount = g.items.filter((i) => i.status === 'submitted').length;
+    const rejectedCount = g.items.filter((i) => i.status === 'rejected').length;
+    const pendingDueDates = g.items
+        .filter((i) => !i.is_completed && i.due_date)
+        .map((i) => i.due_date!)
+        .sort();
+    return {
+        reviewCount,
+        rejectedCount,
+        nearestDue: pendingDueDates[0] ?? null,
+        isDone: g.total > 0 && g.completed >= g.total,
+    };
 };
 
 export function OnboardingPanel({
@@ -112,6 +135,7 @@ export function OnboardingPanel({
     options,
     canManage,
 }: Props) {
+    const [tplExpanded, setTplExpanded] = useState(false);
     const [tplOpen, setTplOpen] = useState(false);
     const [editingTpl, setEditingTpl] = useState<OnboardingTemplateRow | null>(
         null,
@@ -131,6 +155,62 @@ export function OnboardingPanel({
     const [preview, setPreview] = useState<AttachmentPreviewTarget | null>(
         null,
     );
+    const [search, setSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState<FilterKey>('all');
+    const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>(
+        {},
+    );
+
+    const isSingleSelfView = !canManage && groups.length === 1;
+
+    const toggleExpand = (key: string) => {
+        setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+    };
+
+    const counts = useMemo(() => {
+        let review = 0;
+        let active = 0;
+        let done = 0;
+        for (const g of groups) {
+            const meta = getGroupMeta(g);
+            if (meta.isDone) {
+                done++;
+            } else {
+                active++;
+            }
+            if (meta.reviewCount > 0) {
+                review++;
+            }
+        }
+        return { all: groups.length, review, active, done };
+    }, [groups]);
+
+    const filteredGroups = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return groups.filter((g) => {
+            const meta = getGroupMeta(g);
+            if (statusFilter === 'review' && meta.reviewCount === 0) {
+                return false;
+            }
+            if (statusFilter === 'active' && meta.isDone) {
+                return false;
+            }
+            if (statusFilter === 'done' && !meta.isDone) {
+                return false;
+            }
+            if (q !== '') {
+                const hay = [
+                    g.employee?.full_name ?? '',
+                    g.employee?.nip ?? '',
+                    g.employee?.department ?? '',
+                ]
+                    .join(' ')
+                    .toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [groups, search, statusFilter]);
 
     const tplForm = useForm({
         title: '',
@@ -290,8 +370,259 @@ export function OnboardingPanel({
         );
     };
 
+    const renderChecklistItems = (items: OnboardingItemRow[]) => (
+        <div className="divide-y divide-border/80">
+            {items.map((it) => (
+                <div
+                    key={it.id}
+                    className="flex flex-col gap-2 py-2.5 text-xs sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+                >
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        {renderStatusIcon(it)}
+                        <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-foreground">
+                                    {it.title}
+                                </span>
+                                <Badge
+                                    variant="outline"
+                                    className="text-[10px]"
+                                >
+                                    {catLabel[it.category] ?? it.category}
+                                </Badge>
+                                {it.status === 'submitted' && (
+                                    <Badge
+                                        variant="warning"
+                                        className="text-[10px]"
+                                    >
+                                        Menunggu Verifikasi
+                                    </Badge>
+                                )}
+                                {it.status === 'rejected' && (
+                                    <Badge
+                                        variant="destructive"
+                                        className="text-[10px]"
+                                    >
+                                        Perlu Perbaikan
+                                    </Badge>
+                                )}
+                                {it.is_completed && (
+                                    <Badge
+                                        variant="success"
+                                        className="text-[10px]"
+                                    >
+                                        {it.is_auto
+                                            ? 'Terverifikasi Sistem'
+                                            : 'Selesai'}
+                                    </Badge>
+                                )}
+                                {!it.is_completed &&
+                                    it.verification_mode === 'hr_only' && (
+                                        <Badge
+                                            variant="secondary"
+                                            className="text-[10px]"
+                                        >
+                                            <Lock className="size-2.5" />
+                                            Khusus HR
+                                        </Badge>
+                                    )}
+                            </div>
+
+                            {!it.is_completed && it.description && (
+                                <p className="text-muted-foreground">
+                                    {it.description}
+                                </p>
+                            )}
+
+                            {it.is_auto && !it.auto_passed && it.summary && (
+                                <p className="text-muted-foreground tabular-nums">
+                                    {it.summary}
+                                    {it.missing.length > 0
+                                        ? ` · Kurang: ${it.missing.join(', ')}`
+                                        : ''}
+                                </p>
+                            )}
+
+                            {it.notes && (
+                                <p className="rounded bg-muted/50 px-2 py-1 text-[11px] text-foreground">
+                                    Catatan: {it.notes}
+                                </p>
+                            )}
+
+                            {it.review_note && it.status === 'rejected' && (
+                                <p className="rounded border border-destructive/30 bg-destructive/5 px-2 py-1 text-[11px] text-destructive">
+                                    Catatan HR: {it.review_note}
+                                </p>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+                                {it.is_completed &&
+                                    !it.is_auto &&
+                                    it.completed_by && (
+                                        <span>
+                                            Oleh {it.completed_by}
+                                            {it.completed_at
+                                                ? ` · ${formatDateId(it.completed_at)}`
+                                                : ''}
+                                        </span>
+                                    )}
+                                {it.due_date && !it.is_completed && (
+                                    <span className="text-amber-600 dark:text-amber-400">
+                                        Target: {formatDateId(it.due_date)}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-6 sm:justify-end sm:pl-0">
+                        {it.action_url && !it.is_completed && (
+                            <Button
+                                asChild
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-[11px]"
+                            >
+                                <Link href={it.action_url}>
+                                    {it.action_label ?? 'Buka'}
+                                    <ArrowUpRight className="size-3" />
+                                </Link>
+                            </Button>
+                        )}
+
+                        {it.proof && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-[11px]"
+                                onClick={() =>
+                                    setPreview({
+                                        title: `Bukti: ${it.title}`,
+                                        url: it.proof!.preview_url,
+                                        downloadUrl: it.proof!.download_url,
+                                        name: it.proof!.name,
+                                        mime: it.proof!.mime_type,
+                                    })
+                                }
+                            >
+                                <Paperclip className="size-3" />
+                                Bukti
+                            </Button>
+                        )}
+
+                        {it.can_submit && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-[11px]"
+                                onClick={() => openSubmitDialog(it)}
+                            >
+                                {it.verification_mode === 'require_proof' ? (
+                                    <>
+                                        <FileUp className="size-3" />
+                                        {it.status === 'rejected'
+                                            ? 'Kirim Ulang'
+                                            : 'Kirim Bukti'}
+                                    </>
+                                ) : (
+                                    <>
+                                        <CheckCircle2 className="size-3" />
+                                        Konfirmasi
+                                    </>
+                                )}
+                            </Button>
+                        )}
+
+                        {it.can_review && (
+                            <>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-[11px]"
+                                    onClick={() =>
+                                        openReviewDialog(it, 'approve')
+                                    }
+                                >
+                                    Setujui
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 px-2.5 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    onClick={() =>
+                                        openReviewDialog(it, 'reject')
+                                    }
+                                >
+                                    Perbaiki
+                                </Button>
+                            </>
+                        )}
+
+                        {it.can_remind && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2.5 text-[11px]"
+                                onClick={() =>
+                                    router.post(
+                                        `/perusahaan/onboarding/item/${it.id}/ingatkan`,
+                                        {},
+                                        { preserveScroll: true },
+                                    )
+                                }
+                            >
+                                <Bell className="size-3" />
+                                Ingatkan
+                            </Button>
+                        )}
+
+                        {it.can_reopen && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                                onClick={() => openReviewDialog(it, 'reopen')}
+                            >
+                                <RotateCcw className="size-3" />
+                                Buka Kembali
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+
+    const renderGroupStatusBadge = (g: OnboardingGroup) => {
+        const meta = getGroupMeta(g);
+        if (meta.isDone) {
+            return <Badge variant="success">Selesai</Badge>;
+        }
+        if (meta.reviewCount > 0) {
+            return (
+                <Badge variant="warning" className="tabular-nums">
+                    {meta.reviewCount} Perlu Review
+                </Badge>
+            );
+        }
+        if (meta.rejectedCount > 0) {
+            return (
+                <Badge variant="destructive" className="tabular-nums">
+                    {meta.rejectedCount} Perbaikan
+                </Badge>
+            );
+        }
+        return <Badge variant="info">Berjalan</Badge>;
+    };
+
     return (
-        <div className="space-y-6">
+        <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 className="text-base font-semibold text-foreground">
@@ -321,62 +652,122 @@ export function OnboardingPanel({
                 )}
             </div>
 
+            {/* Collapsible Standard Template Card (collapsed by default to save vertical space) */}
             {canManage && templates.length > 0 && (
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-semibold">
-                            Template Standar ({templates.length} langkah)
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="divide-y divide-border pt-0">
-                        {templates.map((t) => (
-                            <div
-                                key={t.id}
-                                className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                            >
-                                <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-medium text-foreground">
-                                            {t.title}
-                                        </span>
-                                        <Badge variant="outline">
-                                            {catLabel[t.category] ?? t.category}
-                                        </Badge>
-                                        <Badge variant="secondary">
-                                            {modeMeta[t.verification_mode]
-                                                ?.label ?? t.verification_mode}
-                                        </Badge>
+                <Card className="overflow-hidden py-0">
+                    <button
+                        type="button"
+                        onClick={() => setTplExpanded((prev) => !prev)}
+                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                    >
+                        <div className="flex items-center gap-2">
+                            {tplExpanded ? (
+                                <ChevronDown className="size-4 text-muted-foreground" />
+                            ) : (
+                                <ChevronRight className="size-4 text-muted-foreground" />
+                            )}
+                            <span className="text-sm font-semibold text-foreground">
+                                Template Standar
+                            </span>
+                            <Badge variant="secondary" className="tabular-nums">
+                                {templates.length} langkah
+                            </Badge>
+                        </div>
+                        <span className="text-xs text-muted-foreground">
+                            {tplExpanded ? 'Sembunyikan' : 'Kelola'}
+                        </span>
+                    </button>
+                    {tplExpanded && (
+                        <div className="divide-y divide-border border-t border-border px-4">
+                            {templates.map((t) => (
+                                <div
+                                    key={t.id}
+                                    className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                >
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-medium text-foreground">
+                                                {t.title}
+                                            </span>
+                                            <Badge variant="outline">
+                                                {catLabel[t.category] ??
+                                                    t.category}
+                                            </Badge>
+                                            <Badge variant="secondary">
+                                                {modeMeta[t.verification_mode]
+                                                    ?.label ??
+                                                    t.verification_mode}
+                                            </Badge>
+                                        </div>
+                                        {t.description && (
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                                {t.description}
+                                            </p>
+                                        )}
                                     </div>
-                                    {t.description && (
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
-                                            {t.description}
-                                        </p>
-                                    )}
+                                    <div className="flex shrink-0 items-center gap-1">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label="Edit template"
+                                            onClick={() => openEditTpl(t)}
+                                        >
+                                            <Pencil className="size-3.5 text-muted-foreground hover:text-foreground" />
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label="Hapus template"
+                                            onClick={() => setDeleteTpl(t)}
+                                        >
+                                            <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
+                                        </Button>
+                                    </div>
                                 </div>
-                                <div className="flex shrink-0 items-center gap-1">
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label="Edit template"
-                                        onClick={() => openEditTpl(t)}
-                                    >
-                                        <Pencil className="size-3.5 text-muted-foreground hover:text-foreground" />
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label="Hapus template"
-                                        onClick={() => setDeleteTpl(t)}
-                                    >
-                                        <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
-                                    </Button>
-                                </div>
-                            </div>
-                        ))}
-                    </CardContent>
+                            ))}
+                        </div>
+                    )}
                 </Card>
+            )}
+
+            {/* Search & Quick Filter Bar */}
+            {groups.length > 0 && !isSingleSelfView && (
+                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative w-full sm:max-w-xs">
+                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Cari nama, NIP, atau departemen..."
+                            className="h-9 pl-9 text-sm"
+                        />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                            [
+                                ['all', 'Semua', counts.all],
+                                ['review', 'Perlu Review', counts.review],
+                                ['active', 'Berjalan', counts.active],
+                                ['done', 'Selesai', counts.done],
+                            ] as Array<[FilterKey, string, number]>
+                        ).map(([key, label, count]) => (
+                            <Button
+                                key={key}
+                                type="button"
+                                size="sm"
+                                variant={
+                                    statusFilter === key ? 'default' : 'outline'
+                                }
+                                onClick={() => setStatusFilter(key)}
+                                className="h-8 text-xs tabular-nums"
+                            >
+                                {label} ({count})
+                            </Button>
+                        ))}
+                    </div>
+                </div>
             )}
 
             {groups.length === 0 ? (
@@ -393,338 +784,253 @@ export function OnboardingPanel({
                         />
                     </CardContent>
                 </Card>
+            ) : isSingleSelfView ? (
+                /* Regular employee viewing their own single checklist: stay open immediately */
+                <Card>
+                    <CardHeader className="border-b border-border pb-3">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                                <CardTitle className="truncate text-sm font-semibold">
+                                    {groups[0].employee?.full_name ?? '-'}
+                                </CardTitle>
+                                <p className="text-xs text-muted-foreground">
+                                    {groups[0].employee?.nip}
+                                    {groups[0].employee?.department
+                                        ? ` · ${groups[0].employee.department}`
+                                        : ''}
+                                </p>
+                            </div>
+                            <Badge
+                                variant={
+                                    groups[0].percent === 100
+                                        ? 'success'
+                                        : 'info'
+                                }
+                                className="tabular-nums"
+                            >
+                                {groups[0].completed}/{groups[0].total} (
+                                {groups[0].percent}%)
+                            </Badge>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                            <div
+                                className={cn(
+                                    'h-full rounded-full transition-all',
+                                    groups[0].percent === 100
+                                        ? 'bg-emerald-500'
+                                        : 'bg-primary',
+                                )}
+                                style={{ width: `${groups[0].percent}%` }}
+                            />
+                        </div>
+                    </CardHeader>
+                    <CardContent className="py-1">
+                        {renderChecklistItems(groups[0].items)}
+                    </CardContent>
+                </Card>
+            ) : filteredGroups.length === 0 ? (
+                <Card>
+                    <CardContent className="py-8 text-center text-sm text-muted-foreground">
+                        Tidak ada karyawan onboarding yang cocok dengan filter
+                        saat ini.
+                    </CardContent>
+                </Card>
             ) : (
-                <div className="grid gap-4 lg:grid-cols-2">
-                    {groups.map((g, idx) => (
-                        <Card key={g.employee?.public_id ?? idx}>
-                            <CardHeader className="pb-3">
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <CardTitle className="truncate text-sm font-semibold">
-                                            {g.employee?.full_name ?? '-'}
-                                        </CardTitle>
-                                        <p className="text-xs text-muted-foreground">
-                                            {g.employee?.nip}
-                                            {g.employee?.department
-                                                ? ` · ${g.employee.department}`
-                                                : ''}
-                                        </p>
-                                    </div>
-                                    <Badge
-                                        variant={
-                                            g.percent === 100
-                                                ? 'success'
-                                                : 'info'
-                                        }
-                                        className="tabular-nums"
-                                    >
-                                        {g.completed}/{g.total} ({g.percent}%)
-                                    </Badge>
-                                </div>
-                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                                    <div
-                                        className={cn(
-                                            'h-full rounded-full transition-all',
-                                            g.percent === 100
-                                                ? 'bg-emerald-500'
-                                                : 'bg-primary',
-                                        )}
-                                        style={{ width: `${g.percent}%` }}
-                                    />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="divide-y divide-border pt-0">
-                                {g.items.map((it) => (
-                                    <div
-                                        key={it.id}
-                                        className="flex flex-col gap-2 py-3 text-xs"
-                                    >
-                                        <div className="flex items-start gap-2.5">
-                                            {renderStatusIcon(it)}
-                                            <div className="min-w-0 flex-1 space-y-1">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <span
-                                                        className={cn(
-                                                            'font-medium',
-                                                            it.is_completed
-                                                                ? 'text-foreground'
-                                                                : 'text-foreground',
-                                                        )}
-                                                    >
-                                                        {it.title}
-                                                    </span>
-                                                    <Badge
-                                                        variant="outline"
-                                                        className="text-[10px]"
-                                                    >
-                                                        {catLabel[
-                                                            it.category
-                                                        ] ?? it.category}
-                                                    </Badge>
-                                                    {it.status ===
-                                                        'submitted' && (
-                                                        <Badge
-                                                            variant="warning"
-                                                            className="text-[10px]"
-                                                        >
-                                                            Menunggu Verifikasi
-                                                        </Badge>
+                <>
+                    {/* Desktop Compact Expandable Table (Option 1) */}
+                    <Card className="hidden overflow-hidden py-0 md:block">
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead className="border-b border-border bg-muted/40 text-left text-xs font-medium text-muted-foreground">
+                                    <tr>
+                                        <th className="px-4 py-2.5">
+                                            Karyawan
+                                        </th>
+                                        <th className="w-56 px-4 py-2.5">
+                                            Progress
+                                        </th>
+                                        <th className="px-4 py-2.5 whitespace-nowrap">
+                                            Status
+                                        </th>
+                                        <th className="px-4 py-2.5 whitespace-nowrap">
+                                            Target
+                                        </th>
+                                        <th className="w-28 px-4 py-2.5 text-right whitespace-nowrap">
+                                            Aksi
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    {filteredGroups.map((g, idx) => {
+                                        const key = groupKeyOf(g, idx);
+                                        const open = Boolean(expandedKeys[key]);
+                                        const meta = getGroupMeta(g);
+                                        return (
+                                            <Fragment key={key}>
+                                                <tr
+                                                    onClick={() =>
+                                                        toggleExpand(key)
+                                                    }
+                                                    className={cn(
+                                                        'cursor-pointer transition-colors hover:bg-muted/40',
+                                                        open && 'bg-muted/30',
                                                     )}
-                                                    {it.status ===
-                                                        'rejected' && (
-                                                        <Badge
-                                                            variant="destructive"
-                                                            className="text-[10px]"
-                                                        >
-                                                            Perlu Perbaikan
-                                                        </Badge>
-                                                    )}
-                                                    {it.is_completed && (
-                                                        <Badge
-                                                            variant="success"
-                                                            className="text-[10px]"
-                                                        >
-                                                            {it.is_auto
-                                                                ? 'Terverifikasi Sistem'
-                                                                : 'Selesai'}
-                                                        </Badge>
-                                                    )}
-                                                    {!it.is_completed &&
-                                                        it.verification_mode ===
-                                                            'hr_only' && (
-                                                            <Badge
-                                                                variant="secondary"
-                                                                className="text-[10px]"
-                                                            >
-                                                                <Lock className="size-2.5" />
-                                                                Khusus HR
-                                                            </Badge>
-                                                        )}
-                                                </div>
-
-                                                {it.description && (
-                                                    <p className="text-muted-foreground">
-                                                        {it.description}
-                                                    </p>
-                                                )}
-
-                                                {it.is_auto && it.summary && (
-                                                    <p
-                                                        className={cn(
-                                                            'tabular-nums',
-                                                            it.auto_passed
-                                                                ? 'text-emerald-600 dark:text-emerald-400'
-                                                                : 'text-muted-foreground',
-                                                        )}
-                                                    >
-                                                        {it.summary}
-                                                        {!it.auto_passed &&
-                                                        it.missing.length > 0
-                                                            ? ` · Kurang: ${it.missing.join(', ')}`
-                                                            : ''}
-                                                    </p>
-                                                )}
-
-                                                {it.notes && (
-                                                    <p className="rounded-md bg-muted/50 px-2 py-1 text-[11px] text-foreground">
-                                                        Catatan: {it.notes}
-                                                    </p>
-                                                )}
-
-                                                {it.review_note &&
-                                                    it.status ===
-                                                        'rejected' && (
-                                                        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1 text-[11px] text-destructive">
-                                                            Catatan HR:{' '}
-                                                            {it.review_note}
-                                                        </p>
-                                                    )}
-
-                                                {it.is_completed &&
-                                                    !it.is_auto &&
-                                                    it.completed_by && (
-                                                        <p className="text-[11px] text-muted-foreground tabular-nums">
-                                                            Oleh{' '}
-                                                            {it.completed_by}
-                                                            {it.completed_at
-                                                                ? ` · ${formatDateId(it.completed_at)}`
+                                                >
+                                                    <td className="px-4 py-3">
+                                                        <div className="font-medium text-foreground">
+                                                            {g.employee
+                                                                ?.full_name ??
+                                                                '-'}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground tabular-nums">
+                                                            {g.employee?.nip}
+                                                            {g.employee
+                                                                ?.department
+                                                                ? ` · ${g.employee.department}`
                                                                 : ''}
-                                                        </p>
-                                                    )}
-
-                                                {it.due_date &&
-                                                    !it.is_completed && (
-                                                        <p className="text-[11px] text-amber-600 tabular-nums dark:text-amber-400">
-                                                            Target:{' '}
-                                                            {formatDateId(
-                                                                it.due_date,
-                                                            )}
-                                                        </p>
-                                                    )}
-
-                                                {/* Action Row */}
-                                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                                    {it.action_url &&
-                                                        !it.is_completed && (
-                                                            <Button
-                                                                asChild
-                                                                type="button"
-                                                                variant="outline"
-                                                                size="sm"
-                                                                className="h-7 px-2.5 text-[11px]"
-                                                            >
-                                                                <Link
-                                                                    href={
-                                                                        it.action_url
-                                                                    }
-                                                                >
-                                                                    {it.action_label ??
-                                                                        'Buka'}
-                                                                    <ArrowUpRight className="size-3" />
-                                                                </Link>
-                                                            </Button>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-3">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                                                                <div
+                                                                    className={cn(
+                                                                        'h-full rounded-full transition-all',
+                                                                        meta.isDone
+                                                                            ? 'bg-emerald-500'
+                                                                            : 'bg-primary',
+                                                                    )}
+                                                                    style={{
+                                                                        width: `${g.percent}%`,
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                            <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+                                                                {g.completed}/
+                                                                {g.total} (
+                                                                {g.percent}%)
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-4 py-3 whitespace-nowrap">
+                                                        {renderGroupStatusBadge(
+                                                            g,
                                                         )}
-
-                                                    {it.proof && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="h-7 px-2.5 text-[11px]"
-                                                            onClick={() =>
-                                                                setPreview({
-                                                                    title: `Bukti: ${it.title}`,
-                                                                    url: it
-                                                                        .proof!
-                                                                        .preview_url,
-                                                                    downloadUrl:
-                                                                        it
-                                                                            .proof!
-                                                                            .download_url,
-                                                                    name: it
-                                                                        .proof!
-                                                                        .name,
-                                                                    mime: it
-                                                                        .proof!
-                                                                        .mime_type,
-                                                                })
-                                                            }
-                                                        >
-                                                            <Paperclip className="size-3" />
-                                                            Lihat Bukti
-                                                        </Button>
-                                                    )}
-
-                                                    {it.can_submit && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="h-7 px-2.5 text-[11px]"
-                                                            onClick={() =>
-                                                                openSubmitDialog(
-                                                                    it,
-                                                                )
-                                                            }
-                                                        >
-                                                            {it.verification_mode ===
-                                                            'require_proof' ? (
-                                                                <>
-                                                                    <FileUp className="size-3" />
-                                                                    {it.status ===
-                                                                    'rejected'
-                                                                        ? 'Kirim Ulang Bukti'
-                                                                        : 'Kirim Bukti'}
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <CheckCircle2 className="size-3" />
-                                                                    Konfirmasi
-                                                                    Selesai
-                                                                </>
-                                                            )}
-                                                        </Button>
-                                                    )}
-
-                                                    {it.can_review && (
-                                                        <>
-                                                            <Button
-                                                                type="button"
-                                                                size="sm"
-                                                                className="h-7 px-2.5 text-[11px]"
-                                                                onClick={() =>
-                                                                    openReviewDialog(
-                                                                        it,
-                                                                        'approve',
-                                                                    )
-                                                                }
-                                                            >
-                                                                Setujui
-                                                            </Button>
-                                                            <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                size="sm"
-                                                                className="h-7 px-2.5 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                                                onClick={() =>
-                                                                    openReviewDialog(
-                                                                        it,
-                                                                        'reject',
-                                                                    )
-                                                                }
-                                                            >
-                                                                Minta Perbaikan
-                                                            </Button>
-                                                        </>
-                                                    )}
-
-                                                    {it.can_remind && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="h-7 px-2.5 text-[11px]"
-                                                            onClick={() =>
-                                                                router.post(
-                                                                    `/perusahaan/onboarding/item/${it.id}/ingatkan`,
-                                                                    {},
-                                                                    {
-                                                                        preserveScroll: true,
-                                                                    },
-                                                                )
-                                                            }
-                                                        >
-                                                            <Bell className="size-3" />
-                                                            Ingatkan
-                                                        </Button>
-                                                    )}
-
-                                                    {it.can_reopen && (
+                                                    </td>
+                                                    <td className="px-4 py-3 text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                                        {meta.nearestDue
+                                                            ? formatDateId(
+                                                                  meta.nearestDue,
+                                                              )
+                                                            : '—'}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right whitespace-nowrap">
                                                         <Button
                                                             type="button"
                                                             variant="ghost"
                                                             size="sm"
-                                                            className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
-                                                            onClick={() =>
-                                                                openReviewDialog(
-                                                                    it,
-                                                                    'reopen',
-                                                                )
-                                                            }
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                toggleExpand(
+                                                                    key,
+                                                                );
+                                                            }}
+                                                            className="h-7 gap-1 px-2 text-xs"
                                                         >
-                                                            <RotateCcw className="size-3" />
-                                                            Buka Kembali
+                                                            {open
+                                                                ? 'Tutup'
+                                                                : 'Detail'}
+                                                            {open ? (
+                                                                <ChevronDown className="size-3.5" />
+                                                            ) : (
+                                                                <ChevronRight className="size-3.5" />
+                                                            )}
                                                         </Button>
-                                                    )}
+                                                    </td>
+                                                </tr>
+                                                {open && (
+                                                    <tr className="bg-muted/15">
+                                                        <td
+                                                            colSpan={5}
+                                                            className="px-5 py-2"
+                                                        >
+                                                            {renderChecklistItems(
+                                                                g.items,
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                            </Fragment>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
+
+                    {/* Mobile Compact Expandable Cards */}
+                    <div className="space-y-2.5 md:hidden">
+                        {filteredGroups.map((g, idx) => {
+                            const key = groupKeyOf(g, idx);
+                            const open = Boolean(expandedKeys[key]);
+                            const meta = getGroupMeta(g);
+                            return (
+                                <Card key={key} className="overflow-hidden py-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleExpand(key)}
+                                        className="flex w-full flex-col gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="truncate text-sm font-semibold text-foreground">
+                                                    {g.employee?.full_name ??
+                                                        '-'}
+                                                </div>
+                                                <div className="text-xs text-muted-foreground tabular-nums">
+                                                    {g.employee?.nip}
+                                                    {g.employee?.department
+                                                        ? ` · ${g.employee.department}`
+                                                        : ''}
                                                 </div>
                                             </div>
+                                            {renderGroupStatusBadge(g)}
                                         </div>
-                                    </div>
-                                ))}
-                            </CardContent>
-                        </Card>
-                    ))}
-                </div>
+                                        <div className="flex items-center gap-2">
+                                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                                                <div
+                                                    className={cn(
+                                                        'h-full rounded-full transition-all',
+                                                        meta.isDone
+                                                            ? 'bg-emerald-500'
+                                                            : 'bg-primary',
+                                                    )}
+                                                    style={{
+                                                        width: `${g.percent}%`,
+                                                    }}
+                                                />
+                                            </div>
+                                            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                                                {g.completed}/{g.total} (
+                                                {g.percent}%)
+                                            </span>
+                                            {open ? (
+                                                <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                                            ) : (
+                                                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                                            )}
+                                        </div>
+                                    </button>
+                                    {open && (
+                                        <div className="border-t border-border bg-muted/15 px-4 py-1">
+                                            {renderChecklistItems(g.items)}
+                                        </div>
+                                    )}
+                                </Card>
+                            );
+                        })}
+                    </div>
+                </>
             )}
 
             {/* Create / Edit Template Dialog */}
