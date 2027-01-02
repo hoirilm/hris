@@ -108,7 +108,7 @@ export function MobileBottomNav() {
         <>
             <nav
                 aria-label="Navigasi utama mobile"
-                className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden print:hidden"
+                className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
             >
                 <ul className="grid grid-cols-6">
                     {items.map((item) => {

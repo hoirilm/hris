@@ -12,16 +12,16 @@ const badgeVariants = cva(
                 default:
                     'border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90',
                 secondary:
-                    'border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/80',
+                    'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 [a&]:hover:bg-slate-200/70',
                 destructive:
-                    'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/18 dark:text-rose-200',
+                    'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300',
                 success:
-                    'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/18 dark:text-emerald-200',
+                    'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
                 warning:
-                    'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-400/18 dark:text-amber-200',
-                info: 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-400/40 dark:bg-sky-400/18 dark:text-sky-200',
+                    'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300',
+                info: 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300',
                 outline:
-                    'border-border bg-background/60 text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
+                    'border-border bg-transparent text-muted-foreground [a&]:hover:bg-muted [a&]:hover:text-foreground',
             },
         },
         defaultVariants: {

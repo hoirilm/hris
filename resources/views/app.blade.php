@@ -3,8 +3,8 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-        <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
-        <meta name="theme-color" content="#1a2230" media="(prefers-color-scheme: dark)">
+        <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+        <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -28,11 +28,11 @@
         {{-- Inline style to prevent white/pitch-black flash before app.css loads --}}
         <style>
             html {
-                background-color: oklch(0.972 0.006 245);
+                background-color: #f8fafc;
             }
 
             html.dark {
-                background-color: oklch(0.235 0.02 256);
+                background-color: #0b1120;
             }
         </style>
 

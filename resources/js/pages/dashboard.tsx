@@ -9,7 +9,6 @@ import {
     Calculator,
     Calendar,
     CalendarDays,
-    CalendarOff,
     CheckCircle2,
     CheckSquare,
     Clock,
@@ -26,7 +25,7 @@ import {
     Users,
     Wallet,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GroupedTabBar } from '@/components/grouped-tab-bar';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -283,6 +282,10 @@ const auditActionLabel: Record<string, string> = {
     'employee.created': 'Karyawan baru ditambahkan',
     'employee.updated': 'Data karyawan diperbarui',
     'employee.deleted': 'Data karyawan dihapus',
+    'employee.archived': 'Karyawan diarsipkan',
+    'employee.contract_extended': 'Kontrak diperpanjang',
+    'employee.promoted_pkwtt': 'Diangkat tetap (PKWTT)',
+    'employee.contract_ended': 'Kontrak diakhiri / offboard',
     'employee.exported': 'Data karyawan diekspor',
     'employee.payroll_info_updated': 'Info pajak/BPJS diubah',
     'employee.salary_updated': 'Kompensasi karyawan diubah',
@@ -305,24 +308,21 @@ function initialsOf(name: string): string {
 
 function FeedEmptyState({
     icon: Icon,
-    tone,
     title,
     description,
+    actionHref,
+    actionLabel,
 }: {
     icon: typeof Calendar;
-    tone: string;
     title: string;
     description: string;
+    actionHref?: string;
+    actionLabel?: string;
 }) {
     return (
-        <div className="flex h-full min-h-[140px] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border/70 bg-muted/20 px-4 py-6 text-center">
-            <span
-                className={cn(
-                    'flex size-10 items-center justify-center rounded-2xl',
-                    tone,
-                )}
-            >
-                <Icon className="size-4.5" />
+        <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 px-4 py-6 text-center">
+            <span className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                <Icon className="size-4" />
             </span>
             <div className="space-y-0.5">
                 <div className="text-sm font-medium text-foreground">
@@ -332,6 +332,14 @@ function FeedEmptyState({
                     {description}
                 </p>
             </div>
+            {actionHref && actionLabel && (
+                <Link
+                    href={actionHref}
+                    className="mt-1 text-xs font-medium text-primary hover:underline"
+                >
+                    {actionLabel}
+                </Link>
+            )}
         </div>
     );
 }
@@ -349,30 +357,44 @@ export default function Dashboard({
     statutoryCaps,
     recentLogs,
 }: Props) {
-    const { auth, companyName } = usePage().props;
+    const page = usePage();
+    const { auth, companyName } = page.props;
     const hasEmployee = Boolean(auth.user.employee_public_id);
     const canManageEmployees = Boolean(auth.user.permissions?.manage_employees);
-    const [celebrationTab, setCelebrationTab] = useState<'birthday' | 'anniversary'>('birthday');
+    const [celebrationTab, setCelebrationTab] = useState<
+        'birthday' | 'anniversary'
+    >('birthday');
+
     const hasRoleSection = Boolean(
         hrAnalytics || financeAnalytics || statutoryCaps || recentLogs,
     );
     const hasManagementTab = Boolean(managerSummary || hasRoleSection);
     const showTabBar = hasEmployee && hasManagementTab;
 
-    const getInitialTab = (): 'pribadi' | 'manajemen' => {
+    const resolveTabFromUrl = (rawUrl: string): 'pribadi' | 'manajemen' => {
         if (!hasEmployee) return 'manajemen';
         if (!hasManagementTab) return 'pribadi';
-        if (typeof window !== 'undefined') {
-            const param = new URLSearchParams(window.location.search).get('tab');
-            if (param === 'manajemen') return 'manajemen';
-            if (param === 'pribadi') return 'pribadi';
-        }
+        const query = rawUrl.split('?')[1] ?? '';
+        const param = new URLSearchParams(query).get('tab');
+        if (param === 'manajemen') return 'manajemen';
+        if (param === 'pribadi') return 'pribadi';
         return 'pribadi';
     };
 
-    const [activeTab, setActiveTab] = useState<'pribadi' | 'manajemen'>(
-        getInitialTab,
+    const [activeTab, setActiveTab] = useState<'pribadi' | 'manajemen'>(() =>
+        resolveTabFromUrl(page.url),
     );
+
+    // Sync tab when navigating via navbar Mode Switcher (/beranda?tab=...)
+    useEffect(() => {
+        const query = page.url.split('?')[1] ?? '';
+        const param = new URLSearchParams(query).get('tab');
+        if (param === 'manajemen' && hasManagementTab) {
+            setActiveTab('manajemen');
+        } else if (param === 'pribadi' && hasEmployee) {
+            setActiveTab('pribadi');
+        }
+    }, [page.url, hasEmployee, hasManagementTab]);
 
     const handleTabSelect = (next: string) => {
         const value = next === 'manajemen' ? 'manajemen' : 'pribadi';
@@ -384,16 +406,14 @@ export default function Dashboard({
         }
     };
 
-    const heroSubtitle =
+    const pageSubtitle =
         hrAnalytics && financeAnalytics
-            ? `Pantau kehadiran harian, persetujuan tim, ringkasan SDM, dan keuangan ${companyName} dalam satu tempat.`
+            ? `Ringkasan kehadiran, tim, SDM, dan keuangan ${companyName}.`
             : financeAnalytics
-              ? `Pantau kehadiran pribadi, proses penggajian, reimbursement, dan kasbon ${companyName}.`
+              ? `Ringkasan kehadiran, penggajian, reimbursement, dan kasbon ${companyName}.`
               : hrAnalytics
-                ? `Pantau kehadiran harian, persetujuan tim, dan ringkasan SDM ${companyName}.`
-                : managerSummary
-                  ? `Pantau kehadiran pribadi, sisa cuti, dan persetujuan tim Anda di ${companyName}.`
-                  : `Ringkasan kehadiran harian, sisa cuti, dan pengajuan pribadi Anda di ${companyName}.`;
+                ? `Ringkasan kehadiran, persetujuan tim, dan SDM ${companyName}.`
+                : `Ringkasan kehadiran harian, sisa cuti, dan pengajuan Anda di ${companyName}.`;
 
     const quickActions = [
         {
@@ -401,28 +421,24 @@ export default function Dashboard({
             sub: 'Ajukan atau cek saldo',
             href: '/kehadiran?tab=cuti',
             icon: CalendarDays,
-            tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
         },
         {
             label: 'Lembur',
             sub: 'Catat jam tambahan',
             href: '/kehadiran?tab=lembur',
             icon: Clock4,
-            tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
         },
         {
             label: 'Reimbursement',
             sub: 'Klaim & pantau status',
             href: '/reimbursement?tab=klaim',
             icon: Receipt,
-            tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
         },
         {
             label: 'Slip Gaji',
             sub: 'Riwayat & cetak PDF',
             href: '/payroll?tab=slip',
             icon: ReceiptText,
-            tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
         },
     ];
 
@@ -478,7 +494,6 @@ export default function Dashboard({
                           .join(' · '),
                       href: '/karyawan',
                       icon: Users,
-                      tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
                   },
                   {
                       label: 'Cabang Aktif',
@@ -488,7 +503,6 @@ export default function Dashboard({
                           ? '/pengaturan/cabang'
                           : '/kehadiran',
                       icon: Building2,
-                      tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
                   },
               ]
             : []),
@@ -506,7 +520,6 @@ export default function Dashboard({
                           ? `/payroll?tab=proses&run=${financeAnalytics.latest_run.public_id}`
                           : '/payroll?tab=proses',
                       icon: Calculator,
-                      tone: 'bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300',
                   },
                   {
                       label: 'Reimburse Pending',
@@ -521,7 +534,6 @@ export default function Dashboard({
                               : 'Semua ditinjau',
                       href: '/reimbursement?tab=persetujuan',
                       icon: Receipt,
-                      tone: 'bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300',
                   },
                   {
                       label: 'Siap Dicairkan',
@@ -536,7 +548,6 @@ export default function Dashboard({
                               : 'Tidak ada antrean',
                       href: '/reimbursement?tab=pencairan&status=approved',
                       icon: Banknote,
-                      tone: 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300',
                   },
                   {
                       label: 'Kasbon Pending',
@@ -544,7 +555,6 @@ export default function Dashboard({
                       sub: `${financeAnalytics.loans_active_count} aktif · ${formatRupiah(financeAnalytics.loans_remaining_total)}`,
                       href: '/payroll?tab=kelola_kasbon',
                       icon: Wallet,
-                      tone: 'bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300',
                   },
               ]
             : []),
@@ -557,106 +567,101 @@ export default function Dashboard({
               ? 'grid-cols-2 lg:grid-cols-4'
               : 'grid-cols-2 sm:grid-cols-3';
 
+    const bottomCount =
+        (hrAnalytics ? 1 : 0) +
+        (statutoryCaps ? 1 : 0) +
+        (recentLogs && auth.user.permissions?.view_audit_logs ? 1 : 0);
+    const bottomCols =
+        bottomCount >= 3
+            ? 'md:grid-cols-2 xl:grid-cols-3'
+            : bottomCount === 2
+              ? 'lg:grid-cols-2'
+              : 'grid-cols-1';
+
     return (
         <>
             <Head title="Beranda" />
-            <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-                {/* 2FA Recommendation Banner for Privileged Roles */}
+            <div className="flex flex-1 flex-col gap-6">
+                {/* 2FA Recommendation Banner (contextual compliance alert) */}
                 {auth.user.needs_2fa_warning && (
-                    <div className="flex flex-col gap-3 rounded-2xl border border-amber-300/80 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between dark:border-amber-400/35 dark:bg-amber-400/12 dark:text-amber-200">
+                    <div className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                         <div className="flex items-start gap-2.5">
-                            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                            <ShieldCheck className="mt-0.5 size-4 shrink-0" />
                             <div>
                                 <span className="font-semibold">
-                                    Amankan akun istimewa Anda:
+                                    Keamanan akun:
                                 </span>{' '}
-                                Autentikasi 2 Faktor (2FA) belum aktif. Aktifkan
-                                2FA/Passkey untuk melindungi data kepegawaian &
-                                payroll.
+                                Autentikasi 2 Faktor (2FA) belum aktif pada akun
+                                istimewa Anda.
                             </div>
                         </div>
                         <Button
                             asChild
                             size="sm"
                             variant="outline"
-                            className="shrink-0 border-amber-300 bg-card/90 text-amber-900 hover:bg-amber-100 dark:border-amber-400/40 dark:text-amber-100"
+                            className="shrink-0 border-amber-300 bg-card text-amber-800 hover:bg-amber-100/60 dark:border-amber-500/40 dark:text-amber-200"
                         >
                             <Link href="/settings/security">Aktifkan 2FA</Link>
                         </Button>
                     </div>
                 )}
 
-                {/* Hero Welcome Banner */}
-                <section className="relative overflow-hidden rounded-2xl border border-teal-200/70 bg-gradient-to-br from-teal-50 via-card to-sky-50/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] md:p-6 dark:border-teal-500/25 dark:from-[#21333b] dark:via-card dark:to-[#223042]">
-                    <div className="pointer-events-none absolute -top-14 -right-14 size-48 rounded-full bg-teal-400/15 blur-2xl dark:bg-teal-400/12" />
-                    <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                        <div className="space-y-2">
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-background/80 px-2.5 py-1 font-medium text-foreground shadow-xs ring-1 ring-border/70">
-                                    <Calendar className="size-3.5 text-primary" />
-                                    {todayLabel}
-                                </span>
-                                {auth.user.roles?.map((r) => (
-                                    <Badge
-                                        key={r.slug}
-                                        variant="info"
-                                        className="font-medium"
-                                    >
-                                        {r.name}
-                                    </Badge>
-                                ))}
-                            </div>
-                            <h1 className="text-2xl font-semibold tracking-tight md:text-[26px]">
-                                {greeting}, {auth.user.name}
-                            </h1>
-                            <p className="max-w-xl text-sm text-muted-foreground">
-                                {heroSubtitle}
-                            </p>
+                {/* Clean Deel-style Page Header (no gradient, no blurred decoration, max 1 Primary CTA) */}
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+                            <span>{todayLabel}</span>
+                            {auth.user.roles?.map((r) => (
+                                <Badge key={r.slug} variant="secondary">
+                                    {r.name}
+                                </Badge>
+                            ))}
                         </div>
+                        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                            {greeting}, {auth.user.name}
+                        </h1>
+                        <p className="text-sm text-muted-foreground">
+                            {pageSubtitle}
+                        </p>
+                    </div>
 
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            {financeAnalytics && (
-                                <Button asChild size="default">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {financeAnalytics ? (
+                            <>
+                                {canManageEmployees && (
+                                    <Button asChild size="sm" variant="outline">
+                                        <Link href="/karyawan/tambah">
+                                            <UserPlus className="size-4" />
+                                            Tambah Karyawan
+                                        </Link>
+                                    </Button>
+                                )}
+                                <Button asChild size="sm">
                                     <Link href="/payroll?tab=proses">
                                         <Calculator className="size-4" />
                                         Proses Payroll
                                     </Link>
                                 </Button>
-                            )}
-                            {auth.user.permissions?.manage_employees && (
-                                <Button
-                                    asChild
-                                    size="default"
-                                    variant={
-                                        financeAnalytics ? 'outline' : 'default'
-                                    }
-                                    className={
-                                        financeAnalytics
-                                            ? 'bg-card/90'
-                                            : undefined
-                                    }
-                                >
-                                    <Link href="/karyawan/tambah">
-                                        <UserPlus className="size-4" />
-                                        Tambah Karyawan
-                                    </Link>
-                                </Button>
-                            )}
-                            {hasEmployee &&
-                                !financeAnalytics &&
-                                !auth.user.permissions?.manage_employees && (
-                                    <Button asChild size="default">
-                                        <Link href="/kehadiran?tab=cuti">
-                                            <CalendarDays className="size-4" />
-                                            Ajukan Cuti
-                                        </Link>
-                                    </Button>
-                                )}
-                        </div>
+                            </>
+                        ) : canManageEmployees ? (
+                            <Button asChild size="sm">
+                                <Link href="/karyawan/tambah">
+                                    <UserPlus className="size-4" />
+                                    Tambah Karyawan
+                                </Link>
+                            </Button>
+                        ) : hasEmployee ? (
+                            <Button asChild size="sm">
+                                <Link href="/kehadiran?tab=cuti">
+                                    <CalendarDays className="size-4" />
+                                    Ajukan Cuti
+                                </Link>
+                            </Button>
+                        ) : null}
                     </div>
-                </section>
+                </div>
 
-                {/* Dashboard Context Tabs (shown only for combined roles) */}
+                {/* Underline Context Tabs (shown only for combined roles) */}
                 {showTabBar && (
                     <GroupedTabBar
                         groups={dashboardTabGroups}
@@ -666,19 +671,20 @@ export default function Dashboard({
                     />
                 )}
 
-                {/* TAB 1: Pribadi Saya (Attendance, Quick Actions, 3 Core KPIs, Recent Requests, Daily Feeds) */}
+                {/* TAB 1: Pribadi Saya */}
                 {activeTab === 'pribadi' && hasEmployee && (
                     <div className="space-y-6">
                         <div className="grid gap-4 lg:grid-cols-2">
-                            <Card className="gap-4">
-                                <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                    <div className="space-y-2.5">
-                                        <div className="flex items-center gap-2">
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                                <Clock className="size-4.5" />
+                            {/* Attendance Card */}
+                            <Card className="py-4">
+                                <CardContent className="flex h-full flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                                    <div className="space-y-3">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                                                <Clock className="size-4" />
                                             </span>
                                             <div>
-                                                <div className="text-sm font-semibold">
+                                                <div className="text-sm font-semibold text-foreground">
                                                     Absensi Anda Hari Ini
                                                 </div>
                                                 <div className="text-xs text-muted-foreground">
@@ -702,34 +708,34 @@ export default function Dashboard({
                                                                     myToday.status}
                                                             </Badge>
                                                             <span>
-                                                                Mode{' '}
                                                                 {myToday.work_mode.toUpperCase()}
                                                             </span>
                                                         </span>
                                                     ) : (
-                                                        'Belum ada catatan absensi hari ini'
+                                                        'Belum ada catatan absensi'
                                                     )}
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <div className="flex items-center gap-3 text-sm">
-                                            <div className="inline-flex items-center gap-1.5 rounded-xl bg-muted/70 px-3 py-1.5 tabular-nums">
-                                                <LogIn className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                                        <div className="flex items-center gap-4 text-sm tabular-nums">
+                                            <div className="flex items-center gap-1.5">
+                                                <LogIn className="size-4 text-muted-foreground" />
                                                 <span className="text-xs text-muted-foreground">
                                                     Masuk
                                                 </span>
-                                                <span className="font-semibold">
+                                                <span className="font-semibold text-foreground">
                                                     {myToday?.clock_in_at ??
                                                         '--:--'}
                                                 </span>
                                             </div>
-                                            <div className="inline-flex items-center gap-1.5 rounded-xl bg-muted/70 px-3 py-1.5 tabular-nums">
-                                                <LogOut className="size-3.5 text-sky-600 dark:text-sky-400" />
+                                            <div className="h-4 w-px bg-border" />
+                                            <div className="flex items-center gap-1.5">
+                                                <LogOut className="size-4 text-muted-foreground" />
                                                 <span className="text-xs text-muted-foreground">
                                                     Pulang
                                                 </span>
-                                                <span className="font-semibold">
+                                                <span className="font-semibold text-foreground">
                                                     {myToday?.clock_out_at ??
                                                         '--:--'}
                                                 </span>
@@ -752,30 +758,29 @@ export default function Dashboard({
                                                 ? 'Clock-In'
                                                 : !myToday.clock_out_at
                                                   ? 'Clock-Out'
-                                                  : 'Lihat Riwayat'}
-                                            <ArrowRight className="size-3.5" />
+                                                  : 'Riwayat'}
+                                            <ArrowRight className="size-4" />
                                         </Link>
                                     </Button>
                                 </CardContent>
                             </Card>
 
-                            <Card className="gap-3">
-                                <CardContent className="grid grid-cols-2 gap-2.5">
+                            {/* Quick Actions Card (flat hover items, zero nested borders) */}
+                            <Card className="py-4">
+                                <CardContent className="grid grid-cols-2 gap-1 px-3">
                                     {quickActions.map((act) => {
                                         const Icon = act.icon;
                                         return (
                                             <Link
                                                 key={act.href}
                                                 href={act.href}
-                                                className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-muted/30 p-2.5 transition-colors hover:border-primary/40 hover:bg-muted/60"
+                                                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-muted"
                                             >
-                                                <span
-                                                    className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${act.tone}`}
-                                                >
+                                                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
                                                     <Icon className="size-4" />
                                                 </span>
                                                 <div className="min-w-0">
-                                                    <div className="truncate text-xs font-semibold">
+                                                    <div className="truncate text-xs font-semibold text-foreground">
                                                         {act.label}
                                                     </div>
                                                     <div className="truncate text-[11px] text-muted-foreground">
@@ -790,62 +795,51 @@ export default function Dashboard({
                         </div>
 
                         {ess && (
-                            <section className="space-y-4">
-                                <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                                    Kebutuhan Pribadi Saya
+                            <section className="space-y-3">
+                                <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                                    Ringkasan Pribadi
                                 </h2>
 
                                 <div className="grid gap-4 lg:grid-cols-12">
-                                    <div className="grid grid-cols-2 gap-2.5 lg:col-span-5 lg:grid-cols-1">
+                                    <div className="grid grid-cols-2 gap-3 lg:col-span-5 lg:grid-cols-1">
                                         <Link
                                             href="/kehadiran?tab=cuti"
-                                            className="group block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:bg-muted/40"
                                         >
-                                            <div className="flex h-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                                <div className="min-w-0 space-y-0.5">
-                                                    <div className="text-xs font-medium text-muted-foreground">
-                                                        Sisa Cuti Tahunan
-                                                    </div>
-                                                    <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                                                        {ess.annual_leave_remaining ??
-                                                            0}{' '}
-                                                        <span className="text-xs font-normal text-muted-foreground">
-                                                            hari
-                                                        </span>
-                                                    </div>
-                                                    <p className="truncate text-[11px] text-muted-foreground">
-                                                        Saldo tahun berjalan
-                                                    </p>
+                                            <div className="min-w-0 space-y-0.5">
+                                                <div className="text-xs font-medium text-muted-foreground">
+                                                    Sisa Cuti Tahunan
                                                 </div>
-                                                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                                    <CalendarDays className="size-4" />
-                                                </span>
+                                                <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                                                    {ess.annual_leave_remaining ??
+                                                        0}{' '}
+                                                    <span className="text-xs font-normal text-muted-foreground">
+                                                        hari
+                                                    </span>
+                                                </div>
                                             </div>
+                                            <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
                                         </Link>
 
                                         <Link
                                             href="/kehadiran"
-                                            className="group block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:bg-muted/40"
                                         >
-                                            <div className="flex h-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                                <div className="min-w-0 space-y-0.5">
-                                                    <div className="text-xs font-medium text-muted-foreground">
-                                                        Kehadiran Bulan Ini
-                                                    </div>
-                                                    <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                                                        {ess.month_attended}{' '}
-                                                        <span className="text-xs font-normal text-muted-foreground">
-                                                            hari
-                                                        </span>
-                                                    </div>
-                                                    <p className="truncate text-[11px] text-muted-foreground">
-                                                        {`${ess.month_wfa} WFA · ${ess.month_late} terlambat`}
-                                                    </p>
+                                            <div className="min-w-0 space-y-0.5">
+                                                <div className="text-xs font-medium text-muted-foreground">
+                                                    Kehadiran Bulan Ini
                                                 </div>
-                                                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
-                                                    <Clock className="size-4" />
-                                                </span>
+                                                <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                                                    {ess.month_attended}{' '}
+                                                    <span className="text-xs font-normal text-muted-foreground">
+                                                        hari
+                                                    </span>
+                                                </div>
+                                                <p className="truncate text-[11px] text-muted-foreground">
+                                                    {`${ess.month_wfa} WFA · ${ess.month_late} terlambat`}
+                                                </p>
                                             </div>
+                                            <Clock className="size-4 shrink-0 text-muted-foreground" />
                                         </Link>
 
                                         <Link
@@ -854,92 +848,84 @@ export default function Dashboard({
                                                     ? `/payroll/slip/${ess.latest_payslip.public_id}`
                                                     : '/payroll?tab=slip'
                                             }
-                                            className="group col-span-2 block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:col-span-1"
+                                            className="col-span-2 flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3.5 transition-colors hover:bg-muted/40 lg:col-span-1"
                                         >
-                                            <div className="flex h-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                                <div className="min-w-0 space-y-0.5">
-                                                    <div className="text-xs font-medium text-muted-foreground">
-                                                        Slip Gaji Terakhir
-                                                    </div>
-                                                    <div className="truncate text-xl font-semibold tracking-tight tabular-nums">
-                                                        {ess.latest_payslip
-                                                            ?.period_key ??
-                                                            'Belum ada'}
-                                                    </div>
-                                                    <p className="truncate text-[11px] text-muted-foreground">
-                                                        {ess.latest_payslip
-                                                            ? `Bayar ${formatDateId(ess.latest_payslip.pay_date)}`
-                                                            : 'Muncul setelah finalisasi'}
-                                                    </p>
+                                            <div className="min-w-0 space-y-0.5">
+                                                <div className="text-xs font-medium text-muted-foreground">
+                                                    Slip Gaji Terakhir
                                                 </div>
-                                                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
-                                                    <ReceiptText className="size-4" />
-                                                </span>
+                                                <div className="truncate text-xl font-semibold tracking-tight tabular-nums">
+                                                    {ess.latest_payslip
+                                                        ?.period_key ??
+                                                        'Belum ada'}
+                                                </div>
+                                                <p className="truncate text-[11px] text-muted-foreground">
+                                                    {ess.latest_payslip
+                                                        ? `Bayar ${formatDateId(ess.latest_payslip.pay_date)}`
+                                                        : 'Muncul setelah finalisasi'}
+                                                </p>
                                             </div>
+                                            <ReceiptText className="size-4 shrink-0 text-muted-foreground" />
                                         </Link>
                                     </div>
 
-                                    <Card className="flex h-full flex-col lg:col-span-7">
-                                        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-3">
-                                            <div>
-                                                <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                                    <Card className="flex h-full flex-col gap-2 py-4 lg:col-span-7">
+                                        <CardHeader className="px-5 pb-2">
+                                            <CardTitle className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                                                <span>
                                                     Pengajuan Terbaru Saya
-                                                    {ess.my_pending_count >
-                                                    0 ? (
-                                                        <Link
-                                                            href={
-                                                                ess.my_pending_href
-                                                            }
-                                                        >
-                                                            <Badge
-                                                                variant="warning"
-                                                                className="cursor-pointer hover:opacity-85"
-                                                            >
-                                                                {`${ess.my_pending_count} berjalan${
-                                                                    ess
-                                                                        .my_pending_breakdown
-                                                                        .length >
-                                                                    0
-                                                                        ? ` · ${ess.my_pending_breakdown.join(', ')}`
-                                                                        : ''
-                                                                }`}
-                                                            </Badge>
-                                                        </Link>
-                                                    ) : (
-                                                        <Badge variant="secondary">
-                                                            Semua selesai
+                                                </span>
+                                                {ess.my_pending_count > 0 ? (
+                                                    <Link
+                                                        href={
+                                                            ess.my_pending_href
+                                                        }
+                                                    >
+                                                        <Badge variant="warning">
+                                                            {`${ess.my_pending_count} berjalan${
+                                                                ess
+                                                                    .my_pending_breakdown
+                                                                    .length > 0
+                                                                    ? ` · ${ess.my_pending_breakdown.join(', ')}`
+                                                                    : ''
+                                                            }`}
                                                         </Badge>
-                                                    )}
-                                                </CardTitle>
-                                                <CardDescription className="mt-1">
-                                                    Status cuti, lembur,
-                                                    reimbursement & kasbon Anda
-                                                </CardDescription>
-                                            </div>
+                                                    </Link>
+                                                ) : (
+                                                    <Badge variant="secondary">
+                                                        Semua selesai
+                                                    </Badge>
+                                                )}
+                                            </CardTitle>
+                                            <CardDescription className="text-xs">
+                                                Status cuti, lembur,
+                                                reimbursement & kasbon Anda
+                                            </CardDescription>
                                         </CardHeader>
-                                        <CardContent className="flex-1">
+                                        <CardContent className="flex-1 px-5">
                                             {ess.recent_requests.length ===
                                             0 ? (
                                                 <FeedEmptyState
                                                     icon={CheckCircle2}
-                                                    tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
                                                     title="Belum ada pengajuan"
-                                                    description="Riwayat cuti, lembur, klaim, dan kasbon Anda akan muncul di sini."
+                                                    description="Riwayat cuti, lembur, klaim, dan kasbon akan tampil di sini."
+                                                    actionHref="/kehadiran?tab=cuti"
+                                                    actionLabel="Ajukan cuti atau izin"
                                                 />
                                             ) : (
-                                                <div className="divide-y divide-border/70">
+                                                <div className="divide-y divide-border">
                                                     {ess.recent_requests.map(
                                                         (req) => (
                                                             <Link
                                                                 key={req.key}
                                                                 href={req.href}
-                                                                className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
+                                                                className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 text-sm transition-colors hover:bg-muted/50"
                                                             >
                                                                 <div className="min-w-0">
-                                                                    <div className="truncate font-medium">
+                                                                    <div className="truncate font-medium text-foreground">
                                                                         {`${req.type} · ${req.title}`}
                                                                     </div>
-                                                                    <div className="text-xs text-muted-foreground">
+                                                                    <div className="text-xs text-muted-foreground tabular-nums">
                                                                         {formatDateId(
                                                                             req.date,
                                                                         )}
@@ -967,20 +953,19 @@ export default function Dashboard({
                                 </div>
                             </section>
                         )}
-
                     </div>
                 )}
 
-                {/* TAB 2: Tim & Manajemen (Operational Queue, Role Summary, Analytics, Contract Reminder, Audit) */}
+                {/* TAB 2: Tim & Manajemen */}
                 {activeTab === 'manajemen' && hasManagementTab && (
                     <div className="space-y-6">
                         {!hasRoleSection && managerSummary && (
-                            <Card className="border-amber-500/25 bg-amber-500/[0.03] dark:border-amber-400/20 dark:bg-amber-400/[0.04]">
+                            <Card className="py-4">
                                 <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                    <div className="space-y-2.5">
-                                        <div className="flex items-center gap-2">
-                                            <span className="flex size-9 items-center justify-center rounded-xl bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
-                                                <CheckSquare className="size-4.5" />
+                                    <div className="space-y-2">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+                                                <CheckSquare className="size-4" />
                                             </span>
                                             <div>
                                                 <div className="text-sm font-semibold">
@@ -1002,10 +987,7 @@ export default function Dashboard({
                                                             key={b.key}
                                                             href={b.href}
                                                         >
-                                                            <Badge
-                                                                variant="warning"
-                                                                className="cursor-pointer hover:opacity-85"
-                                                            >
+                                                            <Badge variant="warning">
                                                                 {`${b.count} ${b.label}`}
                                                             </Badge>
                                                         </Link>
@@ -1022,756 +1004,705 @@ export default function Dashboard({
                                     <Button
                                         asChild
                                         size="sm"
-                                        variant="outline"
-                                        className="shrink-0 bg-card"
+                                        className="shrink-0"
                                     >
                                         <Link
                                             href={managerSummary.primary_href}
                                         >
                                             Buka Antrean
-                                            <ArrowRight className="size-3.5" />
+                                            <ArrowRight className="size-4" />
                                         </Link>
                                     </Button>
                                 </CardContent>
                             </Card>
                         )}
 
-                {hasRoleSection && (
-                    <section className="space-y-4">
-                        <div className="flex flex-wrap items-end justify-between gap-2">
-                            <div>
-                                <h2 className="text-sm font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-300/90">
-                                    Ringkasan Sesuai Peran
-                                </h2>
-                                <p className="text-xs text-muted-foreground">
-                                    {hrAnalytics && financeAnalytics
-                                        ? 'Ringkasan SDM, keuangan, parameter regulasi, dan audit sistem'
-                                        : financeAnalytics
-                                          ? 'Ringkasan penggajian, reimbursement, kasbon, dan parameter BPJS aktif'
-                                          : 'Data SDM dan operasional cabang sesuai hak akses akun Anda'}
-                                </p>
-                            </div>
-                            {hrAnalytics && hrAnalytics.stats.missing_pin > 0 && (
-                                <Link href="/karyawan?missing_pin=1">
-                                    <Badge
-                                        variant="warning"
-                                        className="cursor-pointer gap-1.5 hover:opacity-85"
-                                    >
-                                        <Fingerprint className="size-3" />
-                                        {hrAnalytics.stats.missing_pin} belum
-                                        ada PIN mesin
-                                    </Badge>
-                                </Link>
-                            )}
-                        </div>
-
-                        {roleCards.length > 0 && (
-                            <div className={cn('grid gap-2.5', roleGridCols)}>
-                                {roleCards.map((item) => {
-                                    const Icon = item.icon;
-                                    return (
-                                        <Link
-                                            key={item.label}
-                                            href={item.href}
-                                            className="group block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                        >
-                                            <div className="flex h-full flex-col justify-between gap-2 rounded-xl border border-border/80 bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <span className="truncate text-xs font-medium text-muted-foreground">
-                                                        {item.label}
-                                                    </span>
-                                                    <span
-                                                        className={cn(
-                                                            'flex size-7 shrink-0 items-center justify-center rounded-lg',
-                                                            item.tone,
-                                                        )}
-                                                    >
-                                                        <Icon className="size-3.5" />
-                                                    </span>
-                                                </div>
-                                                <div className="space-y-0.5">
-                                                    <div className="truncate text-xl font-semibold tracking-tight tabular-nums">
-                                                        {item.value}
-                                                    </div>
-                                                    <p
-                                                        className="truncate text-[11px] text-muted-foreground"
-                                                        title={item.sub}
-                                                    >
-                                                        {item.sub}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </Link>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        {hrAnalytics && (
-                            <WorkforceCharts
-                                totalEmployees={
-                                    hrAnalytics.stats.total_employees
-                                }
-                                byStatus={hrAnalytics.byStatus}
-                                byBranch={hrAnalytics.byBranch}
-                                byDepartment={hrAnalytics.byDepartment}
-                                byTenure={hrAnalytics.byTenure}
-                                byGender={hrAnalytics.byGender}
-                                byAge={hrAnalytics.byAge}
-                                byEducation={hrAnalytics.byEducation}
-                            />
-                        )}
-
-                        {(hrAnalytics || statutoryCaps || recentLogs) && (() => {
-                            const bottomCount =
-                                (hrAnalytics ? 1 : 0) +
-                                (statutoryCaps ? 1 : 0) +
-                                (recentLogs &&
-                                auth.user.permissions?.view_audit_logs
-                                    ? 1
-                                    : 0);
-                            const bottomCols =
-                                bottomCount >= 3
-                                    ? 'md:grid-cols-2 xl:grid-cols-3'
-                                    : bottomCount === 2
-                                      ? 'lg:grid-cols-2'
-                                      : 'grid-cols-1';
-                            return (
-                                <div className={cn('grid gap-4', bottomCols)}>
-                                    {hrAnalytics && (
-                                        <Card className="flex h-full flex-col">
-                                            <CardHeader className="flex flex-row items-start justify-between gap-2 pb-3">
-                                                <div className="min-w-0">
-                                                    <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                                                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
-                                                            <AlertTriangle className="size-3.5" />
-                                                        </span>
-                                                        Kontrak & Probation
-                                                    </CardTitle>
-                                                    <CardDescription className="mt-1">
-                                                        {hrAnalytics.stats
-                                                            .expiring_contracts >
-                                                        0
-                                                            ? `≤ 60 hari · ${[
-                                                                  hrAnalytics
-                                                                      .stats
-                                                                      .pkwt_expiring_count >
-                                                                  0
-                                                                      ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
-                                                                      : null,
-                                                                  hrAnalytics
-                                                                      .stats
-                                                                      .probation_expiring_count >
-                                                                  0
-                                                                      ? `${hrAnalytics.stats.probation_expiring_count} prob`
-                                                                      : null,
-                                                                  hrAnalytics
-                                                                      .stats
-                                                                      .intern_expiring_count >
-                                                                  0
-                                                                      ? `${hrAnalytics.stats.intern_expiring_count} magang`
-                                                                      : null,
-                                                              ]
-                                                                  .filter(
-                                                                      Boolean,
-                                                                  )
-                                                                  .join(' · ')}`
-                                                            : 'Batas 60 hari ke depan'}
-                                                    </CardDescription>
-                                                </div>
-                                                <Button
-                                                    asChild
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="shrink-0"
-                                                >
-                                                    <Link href="/karyawan?expiring=60">
-                                                        Semua
-                                                        <ArrowRight className="size-3.5" />
-                                                    </Link>
-                                                </Button>
-                                            </CardHeader>
-                                            <CardContent className="flex-1">
-                                                {hrAnalytics.expiring_list
-                                                    .length === 0 ? (
-                                                    <FeedEmptyState
-                                                        icon={ShieldCheck}
-                                                        tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
-                                                        title="Semua kontrak aman"
-                                                        description="Tidak ada kontrak atau probation berakhir dalam 60 hari."
-                                                    />
-                                                ) : (
-                                                    <div className="divide-y divide-border/70">
-                                                        {hrAnalytics.expiring_list.map(
-                                                            (emp) => (
-                                                                <Link
-                                                                    key={
-                                                                        emp.public_id
-                                                                    }
-                                                                    href={`/karyawan/${emp.public_id}`}
-                                                                    className="flex items-center justify-between gap-2.5 py-2 text-sm transition-colors hover:text-primary"
-                                                                >
-                                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                                        <Avatar className="size-7 shrink-0">
-                                                                            {emp.avatar_url && (
-                                                                                <AvatarImage
-                                                                                    src={
-                                                                                        emp.avatar_url
-                                                                                    }
-                                                                                    alt={
-                                                                                        emp.full_name
-                                                                                    }
-                                                                                />
-                                                                            )}
-                                                                            <AvatarFallback className="text-[10px] font-medium">
-                                                                                {initialsOf(
-                                                                                    emp.full_name,
-                                                                                )}
-                                                                            </AvatarFallback>
-                                                                        </Avatar>
-                                                                        <div className="min-w-0">
-                                                                            <div className="truncate font-medium">
-                                                                                {
-                                                                                    emp.full_name
-                                                                                }
-                                                                            </div>
-                                                                            <div className="truncate text-[11px] text-muted-foreground">
-                                                                                {`${employmentStatusLabel[emp.employment_status] ?? emp.employment_status} · ${formatDateId(emp.contract_end_date)}`}
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                    <Badge
-                                                                        variant={
-                                                                            emp.days_left <=
-                                                                            14
-                                                                                ? 'destructive'
-                                                                                : 'warning'
-                                                                        }
-                                                                        className="shrink-0 tabular-nums"
-                                                                    >
-                                                                        {emp.days_left ===
-                                                                        0
-                                                                            ? 'Hari ini'
-                                                                            : `${emp.days_left} hr`}
-                                                                    </Badge>
-                                                                </Link>
-                                                            ),
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </CardContent>
-                                        </Card>
-                                    )}
-
-                                    {statutoryCaps && (
-                                        <Card className="flex h-full flex-col">
-                                            <CardHeader className="pb-3">
-                                                <CardTitle className="flex items-center gap-2 text-base">
-                                                    <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-teal-500/12 text-teal-700 dark:bg-teal-400/18 dark:text-teal-300">
-                                                        <ShieldCheck className="size-3.5" />
-                                                    </span>
-                                                    Regulasi Aktif (
-                                                    {statutoryCaps.effective_year}
-                                                    )
-                                                </CardTitle>
-                                                <CardDescription>
-                                                    Tarif dinamis BPJS aktif
-                                                </CardDescription>
-                                            </CardHeader>
-                                            <CardContent
-                                                className={cn(
-                                                    'grid flex-1 content-start gap-2.5 text-sm',
-                                                    bottomCount === 1 &&
-                                                        'sm:grid-cols-2',
-                                                )}
-                                            >
-                                            <div className="rounded-xl border border-teal-200/70 bg-teal-50/50 p-3.5 dark:border-teal-500/25 dark:bg-teal-500/10">
-                                                <div className="text-xs font-medium text-teal-800 dark:text-teal-300">
-                                                    Plafon BPJS Kesehatan
-                                                </div>
-                                                <div className="mt-1 text-xl font-semibold tabular-nums">
-                                                    {formatRupiah(
-                                                        statutoryCaps.bpjs_kes_cap,
-                                                    )}
-                                                </div>
-                                                <div className="mt-0.5 text-xs text-muted-foreground">
-                                                    {formatPct(
-                                                        statutoryCaps.bpjs_kes_company_rate,
-                                                    )}{' '}
-                                                    perusahaan ·{' '}
-                                                    {formatPct(
-                                                        statutoryCaps.bpjs_kes_employee_rate,
-                                                    )}{' '}
-                                                    karyawan
-                                                </div>
-                                            </div>
-                                            <div className="rounded-xl border border-sky-200/70 bg-sky-50/50 p-3.5 dark:border-sky-500/25 dark:bg-sky-500/10">
-                                                <div className="text-xs font-medium text-sky-800 dark:text-sky-300">
-                                                    Plafon BPJS JP (
-                                                    {statutoryCaps.bpjs_jp_ref ??
-                                                        statutoryCaps.effective_year}
-                                                    )
-                                                </div>
-                                                <div className="mt-1 text-xl font-semibold tabular-nums">
-                                                    {formatRupiah(
-                                                        statutoryCaps.bpjs_jp_cap,
-                                                    )}
-                                                </div>
-                                                <div className="mt-0.5 text-xs text-muted-foreground">
-                                                    {formatPct(
-                                                        statutoryCaps.bpjs_jp_company_rate,
-                                                    )}{' '}
-                                                    perusahaan ·{' '}
-                                                    {formatPct(
-                                                        statutoryCaps.bpjs_jp_employee_rate,
-                                                    )}{' '}
-                                                    karyawan
-                                                </div>
-                                            </div>
-                                        </CardContent>
-                                    </Card>
-                                )}
-
-                                {recentLogs &&
-                                    auth.user.permissions?.view_audit_logs && (
-                                        <Card>
-                                            <CardHeader className="flex flex-row items-center justify-between gap-2">
-                                                <div>
-                                                    <CardTitle className="text-base">
-                                                        Aktivitas Sistem Terbaru
-                                                    </CardTitle>
-                                                    <CardDescription>
-                                                        Jejak audit append-only
-                                                    </CardDescription>
-                                                </div>
-                                                <Button
-                                                    asChild
-                                                    variant="outline"
-                                                    size="sm"
-                                                >
-                                                    <Link href="/pengaturan/audit-log">
-                                                        Semua
-                                                        <ArrowRight className="size-3.5" />
-                                                    </Link>
-                                                </Button>
-                                            </CardHeader>
-                                            <CardContent>
-                                                {recentLogs.length === 0 ? (
-                                                    <p className="py-4 text-sm text-muted-foreground">
-                                                        Belum ada aktivitas
-                                                        tercatat.
-                                                    </p>
-                                                ) : (
-                                                    <div className="divide-y divide-border/70">
-                                                        {recentLogs.map(
-                                                            (log) => (
-                                                                <Link
-                                                                    key={log.id}
-                                                                    href={`/pengaturan/audit-log?q=${encodeURIComponent(log.action)}`}
-                                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm transition-colors hover:text-primary"
-                                                                >
-                                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                                        <span className="size-2 shrink-0 rounded-full bg-primary/70" />
-                                                                        <div className="min-w-0">
-                                                                            <div className="truncate font-medium">
-                                                                                {auditActionLabel[
-                                                                                    log
-                                                                                        .action
-                                                                                ] ??
-                                                                                    log.action}
-                                                                            </div>
-                                                                            <div className="text-xs text-muted-foreground">
-                                                                                {
-                                                                                    log.actor_name
-                                                                                }
-                                                                                {log.entity_type
-                                                                                    ? ` · ${log.entity_type}`
-                                                                                    : ''}
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-                                                                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                                                        {formatDateTimeId(
-                                                                            log.created_at,
-                                                                        )}
-                                                                    </span>
-                                                                </Link>
-                                                            ),
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </CardContent>
-                                        </Card>
-                                    )}
-                                </div>
-                            );
-                        })()}
-                    </section>
-                )}
-                    </div>
-                )}
-
-                {/* Daily Feeds & Company Calendar (Pribadi Saya, or pure admin without employee profile) */}
-                {((activeTab === 'pribadi' && hasEmployee) ||
-                    (activeTab === 'manajemen' && !hasEmployee)) && (
-                        <section className="space-y-4">
-                    <h2 className="text-sm font-semibold tracking-wider text-muted-foreground uppercase">
-                        Info & Aktivitas Harian
-                    </h2>
-                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                        {/* Who's Off Today */}
-                        <Card className="flex h-full flex-col">
-                            <CardHeader className="pb-3">
-                                <div className="flex items-start justify-between gap-2">
+                        {hasRoleSection && (
+                            <section className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <span className="flex size-7 items-center justify-center rounded-lg bg-amber-500/14 text-amber-700 dark:bg-amber-400/18 dark:text-amber-300">
-                                                <CalendarOff className="size-3.5" />
-                                            </span>
-                                            Yang Cuti Hari Ini
-                                        </CardTitle>
-                                        <CardDescription className="mt-1">
-                                            Karyawan yang sedang izin atau cuti
-                                        </CardDescription>
+                                        <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                                            Ringkasan Sesuai Peran
+                                        </h2>
                                     </div>
-                                    <Badge
-                                        variant="outline"
-                                        className="shrink-0 tabular-nums"
-                                    >
-                                        {dailyFeeds.off_today_total} org
-                                    </Badge>
+                                    {hrAnalytics &&
+                                        hrAnalytics.stats.missing_pin > 0 && (
+                                            <Link href="/karyawan?missing_pin=1">
+                                                <Badge variant="warning">
+                                                    <Fingerprint className="size-3" />
+                                                    {`${hrAnalytics.stats.missing_pin} belum ada PIN mesin`}
+                                                </Badge>
+                                            </Link>
+                                        )}
                                 </div>
-                            </CardHeader>
-                            <CardContent className="flex-1">
-                                {dailyFeeds.off_today.length === 0 ? (
-                                    <FeedEmptyState
-                                        icon={CheckCircle2}
-                                        tone="bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/18 dark:text-emerald-300"
-                                        title="Semua tim hadir hari ini"
-                                        description="Tidak ada jadwal cuti atau izin yang aktif hari ini."
-                                    />
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {dailyFeeds.off_today.map((item) => {
-                                            const rowInner = (
-                                                <>
-                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                        <Avatar className="size-8 shrink-0">
-                                                            {item.avatar_url && (
-                                                                <AvatarImage
-                                                                    src={
-                                                                        item.avatar_url
-                                                                    }
-                                                                    alt={
-                                                                        item.full_name
-                                                                    }
-                                                                />
-                                                            )}
-                                                            <AvatarFallback className="text-[11px] font-medium">
-                                                                {initialsOf(
-                                                                    item.full_name,
-                                                                )}
-                                                            </AvatarFallback>
-                                                        </Avatar>
-                                                        <div className="min-w-0">
-                                                            <div className="truncate font-medium">
-                                                                {item.full_name}
-                                                            </div>
-                                                            <div className="truncate text-xs text-muted-foreground">
-                                                                {[
-                                                                    item.department_name,
-                                                                    item.branch_code,
-                                                                ]
-                                                                    .filter(
-                                                                        Boolean,
-                                                                    )
-                                                                    .join(' · ') ||
-                                                                    '—'}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <Badge
-                                                        variant="warning"
-                                                        className="shrink-0 text-[11px]"
-                                                    >
-                                                        {item.leave_type_name}
-                                                    </Badge>
-                                                </>
-                                            );
-                                            return canManageEmployees &&
-                                                item.public_id ? (
+
+                                {roleCards.length > 0 && (
+                                    <div
+                                        className={cn(
+                                            'grid gap-3',
+                                            roleGridCols,
+                                        )}
+                                    >
+                                        {roleCards.map((item) => {
+                                            const Icon = item.icon;
+                                            return (
                                                 <Link
-                                                    key={`${item.public_id}-${item.end_date}`}
-                                                    href={`/karyawan/${item.public_id}`}
-                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm transition-colors hover:text-primary"
+                                                    key={item.label}
+                                                    href={item.href}
+                                                    className="flex h-full flex-col justify-between gap-2 rounded-xl border border-border bg-card px-3.5 py-3 transition-colors hover:bg-muted/40"
                                                 >
-                                                    {rowInner}
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="truncate text-xs font-medium text-muted-foreground">
+                                                            {item.label}
+                                                        </span>
+                                                        <Icon className="size-4 shrink-0 text-muted-foreground" />
+                                                    </div>
+                                                    <div className="space-y-0.5">
+                                                        <div className="truncate text-xl font-semibold tracking-tight tabular-nums">
+                                                            {item.value}
+                                                        </div>
+                                                        <p
+                                                            className="truncate text-[11px] text-muted-foreground"
+                                                            title={item.sub}
+                                                        >
+                                                            {item.sub}
+                                                        </p>
+                                                    </div>
                                                 </Link>
-                                            ) : (
-                                                <div
-                                                    key={`${item.public_id ?? item.full_name}-${item.end_date}`}
-                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
-                                                >
-                                                    {rowInner}
-                                                </div>
                                             );
                                         })}
                                     </div>
                                 )}
-                            </CardContent>
-                        </Card>
 
-                        {/* Birthdays & Work Anniversaries */}
-                        <Card className="flex h-full flex-col">
-                            <CardHeader className="gap-3 pb-3">
-                                <div className="flex items-start justify-between gap-2">
+                                {hrAnalytics && (
+                                    <WorkforceCharts
+                                        totalEmployees={
+                                            hrAnalytics.stats.total_employees
+                                        }
+                                        byStatus={hrAnalytics.byStatus}
+                                        byBranch={hrAnalytics.byBranch}
+                                        byDepartment={hrAnalytics.byDepartment}
+                                        byTenure={hrAnalytics.byTenure}
+                                        byGender={hrAnalytics.byGender}
+                                        byAge={hrAnalytics.byAge}
+                                        byEducation={hrAnalytics.byEducation}
+                                    />
+                                )}
+
+                                {bottomCount > 0 && (
+                                    <div
+                                        className={cn('grid gap-4', bottomCols)}
+                                    >
+                                        {hrAnalytics && (
+                                            <Card className="flex h-full flex-col gap-2 py-4">
+                                                <CardHeader className="flex flex-row items-start justify-between gap-2 px-5 pb-2">
+                                                    <div className="min-w-0">
+                                                        <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                                                            <AlertTriangle className="size-4 shrink-0 text-muted-foreground" />
+                                                            Kontrak & Probation
+                                                        </CardTitle>
+                                                        <CardDescription className="text-xs">
+                                                            {hrAnalytics.stats
+                                                                .expiring_contracts >
+                                                            0
+                                                                ? `≤ 60 hari · ${[
+                                                                      hrAnalytics
+                                                                          .stats
+                                                                          .pkwt_expiring_count >
+                                                                      0
+                                                                          ? `${hrAnalytics.stats.pkwt_expiring_count} PKWT`
+                                                                          : null,
+                                                                      hrAnalytics
+                                                                          .stats
+                                                                          .probation_expiring_count >
+                                                                      0
+                                                                          ? `${hrAnalytics.stats.probation_expiring_count} prob`
+                                                                          : null,
+                                                                      hrAnalytics
+                                                                          .stats
+                                                                          .intern_expiring_count >
+                                                                      0
+                                                                          ? `${hrAnalytics.stats.intern_expiring_count} magang`
+                                                                          : null,
+                                                                  ]
+                                                                      .filter(
+                                                                          Boolean,
+                                                                      )
+                                                                      .join(
+                                                                          ' · ',
+                                                                      )}`
+                                                                : 'Batas 60 hari ke depan'}
+                                                        </CardDescription>
+                                                    </div>
+                                                    <Button
+                                                        asChild
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 shrink-0 text-xs"
+                                                    >
+                                                        <Link href="/karyawan?expiring=60">
+                                                            Semua
+                                                            <ArrowRight className="size-3.5" />
+                                                        </Link>
+                                                    </Button>
+                                                </CardHeader>
+                                                <CardContent className="flex-1 px-5">
+                                                    {hrAnalytics.expiring_list
+                                                        .length === 0 ? (
+                                                        <FeedEmptyState
+                                                            icon={ShieldCheck}
+                                                            title="Semua kontrak aman"
+                                                            description="Tidak ada kontrak atau probation berakhir dalam 60 hari."
+                                                        />
+                                                    ) : (
+                                                        <div className="divide-y divide-border">
+                                                            {hrAnalytics.expiring_list.map(
+                                                                (emp) => (
+                                                                    <Link
+                                                                        key={
+                                                                            emp.public_id
+                                                                        }
+                                                                        href={`/karyawan/${emp.public_id}`}
+                                                                        className="-mx-2 flex items-center justify-between gap-2.5 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/50"
+                                                                    >
+                                                                        <div className="flex min-w-0 items-center gap-2.5">
+                                                                            <Avatar className="size-7 shrink-0">
+                                                                                {emp.avatar_url && (
+                                                                                    <AvatarImage
+                                                                                        src={
+                                                                                            emp.avatar_url
+                                                                                        }
+                                                                                        alt={
+                                                                                            emp.full_name
+                                                                                        }
+                                                                                    />
+                                                                                )}
+                                                                                <AvatarFallback className="text-[10px] font-medium">
+                                                                                    {initialsOf(
+                                                                                        emp.full_name,
+                                                                                    )}
+                                                                                </AvatarFallback>
+                                                                            </Avatar>
+                                                                            <div className="min-w-0">
+                                                                                <div className="truncate font-medium text-foreground">
+                                                                                    {
+                                                                                        emp.full_name
+                                                                                    }
+                                                                                </div>
+                                                                                <div className="truncate text-[11px] text-muted-foreground tabular-nums">
+                                                                                    {`${employmentStatusLabel[emp.employment_status] ?? emp.employment_status} · ${formatDateId(emp.contract_end_date)}`}
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                        <Badge
+                                                                            variant={
+                                                                                emp.days_left <=
+                                                                                14
+                                                                                    ? 'destructive'
+                                                                                    : 'warning'
+                                                                            }
+                                                                            className="shrink-0 tabular-nums"
+                                                                        >
+                                                                            {emp.days_left ===
+                                                                            0
+                                                                                ? 'Hari ini'
+                                                                                : `${emp.days_left} hr`}
+                                                                        </Badge>
+                                                                    </Link>
+                                                                ),
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </CardContent>
+                                            </Card>
+                                        )}
+
+                                        {statutoryCaps && (
+                                            <Card className="flex h-full flex-col gap-2 py-4">
+                                                <CardHeader className="px-5 pb-2">
+                                                    <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                                                        <ShieldCheck className="size-4 shrink-0 text-muted-foreground" />
+                                                        {`Regulasi Aktif (${statutoryCaps.effective_year})`}
+                                                    </CardTitle>
+                                                    <CardDescription className="text-xs">
+                                                        Tarif dinamis BPJS aktif
+                                                    </CardDescription>
+                                                </CardHeader>
+                                                <CardContent
+                                                    className={cn(
+                                                        'grid flex-1 content-start gap-2.5 px-5 text-sm',
+                                                        bottomCount === 1 &&
+                                                            'sm:grid-cols-2',
+                                                    )}
+                                                >
+                                                    <div className="rounded-lg bg-muted/50 p-3.5">
+                                                        <div className="text-xs font-medium text-muted-foreground">
+                                                            Plafon BPJS
+                                                            Kesehatan
+                                                        </div>
+                                                        <div className="mt-1 text-lg font-semibold tracking-tight tabular-nums">
+                                                            {formatRupiah(
+                                                                statutoryCaps.bpjs_kes_cap,
+                                                            )}
+                                                        </div>
+                                                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                                                            {`${formatPct(statutoryCaps.bpjs_kes_company_rate)} perusahaan · ${formatPct(statutoryCaps.bpjs_kes_employee_rate)} karyawan`}
+                                                        </div>
+                                                    </div>
+                                                    <div className="rounded-lg bg-muted/50 p-3.5">
+                                                        <div className="text-xs font-medium text-muted-foreground">
+                                                            {`Plafon BPJS JP (${statutoryCaps.bpjs_jp_ref ?? statutoryCaps.effective_year})`}
+                                                        </div>
+                                                        <div className="mt-1 text-lg font-semibold tracking-tight tabular-nums">
+                                                            {formatRupiah(
+                                                                statutoryCaps.bpjs_jp_cap,
+                                                            )}
+                                                        </div>
+                                                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                                                            {`${formatPct(statutoryCaps.bpjs_jp_company_rate)} perusahaan · ${formatPct(statutoryCaps.bpjs_jp_employee_rate)} karyawan`}
+                                                        </div>
+                                                    </div>
+                                                </CardContent>
+                                            </Card>
+                                        )}
+
+                                        {recentLogs &&
+                                            auth.user.permissions
+                                                ?.view_audit_logs && (
+                                                <Card className="flex h-full flex-col gap-2 py-4 md:col-span-2 xl:col-span-1">
+                                                    <CardHeader className="flex flex-row items-start justify-between gap-2 px-5 pb-2">
+                                                        <div>
+                                                            <CardTitle className="text-sm font-semibold">
+                                                                Aktivitas Sistem
+                                                            </CardTitle>
+                                                            <CardDescription className="text-xs">
+                                                                Jejak audit
+                                                                append-only
+                                                            </CardDescription>
+                                                        </div>
+                                                        <Button
+                                                            asChild
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-8 shrink-0 text-xs"
+                                                        >
+                                                            <Link href="/pengaturan/audit-log">
+                                                                Semua
+                                                                <ArrowRight className="size-3.5" />
+                                                            </Link>
+                                                        </Button>
+                                                    </CardHeader>
+                                                    <CardContent className="flex-1 px-5">
+                                                        {recentLogs.length ===
+                                                        0 ? (
+                                                            <FeedEmptyState
+                                                                icon={
+                                                                    ShieldCheck
+                                                                }
+                                                                title="Belum ada aktivitas"
+                                                                description="Jejak audit sistem akan muncul di sini."
+                                                            />
+                                                        ) : (
+                                                            <div className="divide-y divide-border">
+                                                                {recentLogs.map(
+                                                                    (log) => (
+                                                                        <Link
+                                                                            key={
+                                                                                log.id
+                                                                            }
+                                                                            href={`/pengaturan/audit-log?q=${encodeURIComponent(log.action)}`}
+                                                                            className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 text-xs transition-colors hover:bg-muted/50"
+                                                                        >
+                                                                            <div className="min-w-0">
+                                                                                <div className="truncate font-medium text-foreground">
+                                                                                    {auditActionLabel[
+                                                                                        log
+                                                                                            .action
+                                                                                    ] ??
+                                                                                        log.action}
+                                                                                </div>
+                                                                                <div className="truncate text-[11px] text-muted-foreground">
+                                                                                    {`${log.actor_name}${log.entity_type ? ` · ${log.entity_type}` : ''}`}
+                                                                                </div>
+                                                                            </div>
+                                                                            <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                                                                                {formatDateTimeId(
+                                                                                    log.created_at,
+                                                                                )}
+                                                                            </span>
+                                                                        </Link>
+                                                                    ),
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </CardContent>
+                                                </Card>
+                                            )}
+                                    </div>
+                                )}
+                            </section>
+                        )}
+                    </div>
+                )}
+
+                {/* Daily Feeds & Holidays (in Pribadi Saya, or pure admin without employee record) */}
+                {((activeTab === 'pribadi' && hasEmployee) ||
+                    (activeTab === 'manajemen' && !hasEmployee)) && (
+                    <section className="space-y-3">
+                        <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                            Info & Aktivitas Harian
+                        </h2>
+                        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                            {/* Who's Off Today */}
+                            <Card className="flex h-full flex-col gap-2 py-4">
+                                <CardHeader className="flex flex-row items-start justify-between gap-2 px-5 pb-2">
                                     <div>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <span className="flex size-7 items-center justify-center rounded-lg bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300">
-                                                {celebrationTab ===
-                                                'birthday' ? (
-                                                    <Cake className="size-3.5" />
-                                                ) : (
-                                                    <Award className="size-3.5" />
-                                                )}
-                                            </span>
-                                            Momen Bulan {dailyFeeds.month_label}
+                                        <CardTitle className="text-sm font-semibold">
+                                            Yang Cuti Hari Ini
                                         </CardTitle>
-                                        <CardDescription className="mt-1">
+                                        <CardDescription className="text-xs">
+                                            Karyawan yang sedang izin atau cuti
+                                        </CardDescription>
+                                    </div>
+                                    <Badge
+                                        variant="secondary"
+                                        className="shrink-0 tabular-nums"
+                                    >
+                                        {`${dailyFeeds.off_today_total} org`}
+                                    </Badge>
+                                </CardHeader>
+                                <CardContent className="flex-1 px-5">
+                                    {dailyFeeds.off_today.length === 0 ? (
+                                        <FeedEmptyState
+                                            icon={CheckCircle2}
+                                            title="Semua tim hadir hari ini"
+                                            description="Tidak ada jadwal cuti atau izin yang aktif hari ini."
+                                        />
+                                    ) : (
+                                        <div className="divide-y divide-border">
+                                            {dailyFeeds.off_today.map(
+                                                (item) => {
+                                                    const inner = (
+                                                        <>
+                                                            <div className="flex min-w-0 items-center gap-2.5">
+                                                                <Avatar className="size-8 shrink-0">
+                                                                    {item.avatar_url && (
+                                                                        <AvatarImage
+                                                                            src={
+                                                                                item.avatar_url
+                                                                            }
+                                                                            alt={
+                                                                                item.full_name
+                                                                            }
+                                                                        />
+                                                                    )}
+                                                                    <AvatarFallback className="text-[11px] font-medium">
+                                                                        {initialsOf(
+                                                                            item.full_name,
+                                                                        )}
+                                                                    </AvatarFallback>
+                                                                </Avatar>
+                                                                <div className="min-w-0">
+                                                                    <div className="truncate font-medium text-foreground">
+                                                                        {
+                                                                            item.full_name
+                                                                        }
+                                                                    </div>
+                                                                    <div className="truncate text-xs text-muted-foreground">
+                                                                        {[
+                                                                            item.department_name,
+                                                                            item.branch_code,
+                                                                        ]
+                                                                            .filter(
+                                                                                Boolean,
+                                                                            )
+                                                                            .join(
+                                                                                ' · ',
+                                                                            ) ||
+                                                                            '—'}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <Badge
+                                                                variant="warning"
+                                                                className="shrink-0 text-[11px]"
+                                                            >
+                                                                {
+                                                                    item.leave_type_name
+                                                                }
+                                                            </Badge>
+                                                        </>
+                                                    );
+                                                    return canManageEmployees &&
+                                                        item.public_id ? (
+                                                        <Link
+                                                            key={`${item.public_id}-${item.end_date}`}
+                                                            href={`/karyawan/${item.public_id}`}
+                                                            className="-mx-2 flex items-center justify-between gap-2.5 rounded-md px-2 py-2.5 text-sm transition-colors hover:bg-muted/50"
+                                                        >
+                                                            {inner}
+                                                        </Link>
+                                                    ) : (
+                                                        <div
+                                                            key={`${item.public_id ?? item.full_name}-${item.end_date}`}
+                                                            className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                                        >
+                                                            {inner}
+                                                        </div>
+                                                    );
+                                                },
+                                            )}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+
+                            {/* Birthdays & Work Anniversaries */}
+                            <Card className="flex h-full flex-col gap-2 py-4">
+                                <CardHeader className="gap-2 px-5 pb-0">
+                                    <div>
+                                        <CardTitle className="text-sm font-semibold">
+                                            {`Momen Bulan ${dailyFeeds.month_label}`}
+                                        </CardTitle>
+                                        <CardDescription className="text-xs">
                                             Ulang tahun & masa kerja tim
                                         </CardDescription>
                                     </div>
-                                </div>
-                                <div
-                                    className="inline-flex self-start rounded-xl border border-border/80 bg-muted/40 p-1"
-                                    role="tablist"
-                                    aria-label="Momen karyawan bulan ini"
-                                >
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={
-                                            celebrationTab === 'birthday'
-                                        }
-                                        onClick={() =>
-                                            setCelebrationTab('birthday')
-                                        }
-                                        className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                            celebrationTab === 'birthday'
-                                                ? 'bg-card text-foreground shadow-xs'
-                                                : 'text-muted-foreground hover:text-foreground',
-                                        )}
+                                    <div
+                                        className="flex items-center gap-4 border-b border-border"
+                                        role="tablist"
+                                        aria-label="Momen karyawan bulan ini"
                                     >
-                                        <Cake className="size-3" />
-                                        Ultah ({dailyFeeds.birthdays.length})
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        aria-selected={
-                                            celebrationTab === 'anniversary'
-                                        }
-                                        onClick={() =>
-                                            setCelebrationTab('anniversary')
-                                        }
-                                        className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all',
-                                            celebrationTab === 'anniversary'
-                                                ? 'bg-card text-foreground shadow-xs'
-                                                : 'text-muted-foreground hover:text-foreground',
-                                        )}
-                                    >
-                                        <Award className="size-3" />
-                                        Anniv (
-                                        {dailyFeeds.anniversaries.length})
-                                    </button>
-                                </div>
-                            </CardHeader>
-                            <CardContent className="flex-1">
-                                {celebrationTab === 'birthday' ? (
-                                    dailyFeeds.birthdays.length === 0 ? (
+                                        <button
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={
+                                                celebrationTab === 'birthday'
+                                            }
+                                            onClick={() =>
+                                                setCelebrationTab('birthday')
+                                            }
+                                            className={cn(
+                                                '-mb-px inline-flex items-center gap-1.5 border-b-2 py-1.5 text-xs font-medium transition-colors',
+                                                celebrationTab === 'birthday'
+                                                    ? 'border-primary text-foreground'
+                                                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                                            )}
+                                        >
+                                            <Cake className="size-3.5" />
+                                            {`Ultah (${dailyFeeds.birthdays.length})`}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={
+                                                celebrationTab === 'anniversary'
+                                            }
+                                            onClick={() =>
+                                                setCelebrationTab('anniversary')
+                                            }
+                                            className={cn(
+                                                '-mb-px inline-flex items-center gap-1.5 border-b-2 py-1.5 text-xs font-medium transition-colors',
+                                                celebrationTab === 'anniversary'
+                                                    ? 'border-primary text-foreground'
+                                                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                                            )}
+                                        >
+                                            <Award className="size-3.5" />
+                                            {`Anniv (${dailyFeeds.anniversaries.length})`}
+                                        </button>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="flex-1 px-5 pt-2">
+                                    {celebrationTab === 'birthday' ? (
+                                        dailyFeeds.birthdays.length === 0 ? (
+                                            <FeedEmptyState
+                                                icon={Cake}
+                                                title="Belum ada ulang tahun"
+                                                description={`Tidak ada perayaan di bulan ${dailyFeeds.month_label}.`}
+                                            />
+                                        ) : (
+                                            <div className="divide-y divide-border">
+                                                {dailyFeeds.birthdays.map(
+                                                    (b) => (
+                                                        <div
+                                                            key={b.public_id}
+                                                            className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                                        >
+                                                            <div className="flex min-w-0 items-center gap-2.5">
+                                                                <Avatar className="size-8 shrink-0">
+                                                                    {b.avatar_url && (
+                                                                        <AvatarImage
+                                                                            src={
+                                                                                b.avatar_url
+                                                                            }
+                                                                            alt={
+                                                                                b.full_name
+                                                                            }
+                                                                        />
+                                                                    )}
+                                                                    <AvatarFallback className="text-[11px] font-medium">
+                                                                        {initialsOf(
+                                                                            b.full_name,
+                                                                        )}
+                                                                    </AvatarFallback>
+                                                                </Avatar>
+                                                                <div className="min-w-0">
+                                                                    <div className="truncate font-medium text-foreground">
+                                                                        {
+                                                                            b.full_name
+                                                                        }
+                                                                    </div>
+                                                                    <div className="truncate text-xs text-muted-foreground">
+                                                                        {[
+                                                                            b.department_name,
+                                                                            b.branch_code,
+                                                                        ]
+                                                                            .filter(
+                                                                                Boolean,
+                                                                            )
+                                                                            .join(
+                                                                                ' · ',
+                                                                            ) ||
+                                                                            '—'}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <Badge
+                                                                variant={
+                                                                    b.is_today
+                                                                        ? 'success'
+                                                                        : 'secondary'
+                                                                }
+                                                                className="shrink-0 tabular-nums"
+                                                            >
+                                                                {b.is_today
+                                                                    ? 'Hari Ini'
+                                                                    : b.date_label}
+                                                            </Badge>
+                                                        </div>
+                                                    ),
+                                                )}
+                                            </div>
+                                        )
+                                    ) : dailyFeeds.anniversaries.length ===
+                                      0 ? (
                                         <FeedEmptyState
-                                            icon={Cake}
-                                            tone="bg-violet-500/12 text-violet-700 dark:bg-violet-400/18 dark:text-violet-300"
-                                            title="Belum ada ulang tahun"
-                                            description={`Tidak ada perayaan ulang tahun di bulan ${dailyFeeds.month_label}.`}
+                                            icon={Award}
+                                            title="Belum ada anniversary"
+                                            description={`Tidak ada perayaan masa kerja di bulan ${dailyFeeds.month_label}.`}
                                         />
                                     ) : (
-                                        <div className="divide-y divide-border/70">
-                                            {dailyFeeds.birthdays.map((b) => (
-                                                <div
-                                                    key={b.public_id}
-                                                    className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
-                                                >
-                                                    <div className="flex min-w-0 items-center gap-2.5">
-                                                        <Avatar className="size-8 shrink-0">
-                                                            {b.avatar_url && (
-                                                                <AvatarImage
-                                                                    src={
-                                                                        b.avatar_url
-                                                                    }
-                                                                    alt={
-                                                                        b.full_name
-                                                                    }
-                                                                />
-                                                            )}
-                                                            <AvatarFallback className="text-[11px] font-medium">
-                                                                {initialsOf(
-                                                                    b.full_name,
+                                        <div className="divide-y divide-border">
+                                            {dailyFeeds.anniversaries.map(
+                                                (a) => (
+                                                    <div
+                                                        key={a.public_id}
+                                                        className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
+                                                    >
+                                                        <div className="flex min-w-0 items-center gap-2.5">
+                                                            <Avatar className="size-8 shrink-0">
+                                                                {a.avatar_url && (
+                                                                    <AvatarImage
+                                                                        src={
+                                                                            a.avatar_url
+                                                                        }
+                                                                        alt={
+                                                                            a.full_name
+                                                                        }
+                                                                    />
                                                                 )}
-                                                            </AvatarFallback>
-                                                        </Avatar>
-                                                        <div className="min-w-0">
-                                                            <div className="truncate font-medium">
-                                                                {b.full_name}
+                                                                <AvatarFallback className="text-[11px] font-medium">
+                                                                    {initialsOf(
+                                                                        a.full_name,
+                                                                    )}
+                                                                </AvatarFallback>
+                                                            </Avatar>
+                                                            <div className="min-w-0">
+                                                                <div className="truncate font-medium text-foreground">
+                                                                    {
+                                                                        a.full_name
+                                                                    }
+                                                                </div>
+                                                                <div className="truncate text-xs text-muted-foreground tabular-nums">
+                                                                    {`${a.years} tahun · ${a.date_label}`}
+                                                                </div>
                                                             </div>
-                                                            <div className="truncate text-xs text-muted-foreground">
-                                                                {[
-                                                                    b.department_name,
-                                                                    b.branch_code,
-                                                                ]
-                                                                    .filter(
-                                                                        Boolean,
-                                                                    )
-                                                                    .join(' · ') ||
-                                                                    '—'}
-                                                            </div>
+                                                        </div>
+                                                        <Badge
+                                                            variant={
+                                                                a.is_today
+                                                                    ? 'success'
+                                                                    : 'info'
+                                                            }
+                                                            className="shrink-0 tabular-nums"
+                                                        >
+                                                            {a.is_today
+                                                                ? 'Hari Ini'
+                                                                : `${a.years} thn`}
+                                                        </Badge>
+                                                    </div>
+                                                ),
+                                            )}
+                                        </div>
+                                    )}
+                                </CardContent>
+                            </Card>
+
+                            {/* Upcoming Holidays */}
+                            <Card className="flex h-full flex-col gap-2 py-4 md:col-span-2 lg:col-span-1">
+                                <CardHeader className="px-5 pb-2">
+                                    <CardTitle className="text-sm font-semibold">
+                                        Hari Libur Terdekat
+                                    </CardTitle>
+                                    <CardDescription className="text-xs">
+                                        Jadwal libur nasional & cuti bersama
+                                    </CardDescription>
+                                </CardHeader>
+                                <CardContent className="flex-1 px-5">
+                                    {upcomingHolidays.length === 0 ? (
+                                        <FeedEmptyState
+                                            icon={Calendar}
+                                            title="Belum ada libur terdekat"
+                                            description="Jadwal libur nasional & cuti bersama belum tersedia."
+                                        />
+                                    ) : (
+                                        <div className="divide-y divide-border">
+                                            {upcomingHolidays.map((h) => (
+                                                <div
+                                                    key={h.id}
+                                                    className="flex items-center justify-between gap-3 py-2.5 text-sm"
+                                                >
+                                                    <div className="min-w-0">
+                                                        <div className="truncate font-medium text-foreground">
+                                                            {h.name}
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground tabular-nums">
+                                                            {formatDateId(
+                                                                h.date,
+                                                            )}
                                                         </div>
                                                     </div>
                                                     <Badge
                                                         variant={
-                                                            b.is_today
-                                                                ? 'success'
-                                                                : 'outline'
+                                                            h.is_joint_leave
+                                                                ? 'warning'
+                                                                : 'info'
                                                         }
-                                                        className="shrink-0 tabular-nums"
+                                                        className="shrink-0"
                                                     >
-                                                        {b.is_today
-                                                            ? 'Hari Ini'
-                                                            : b.date_label}
+                                                        {h.is_joint_leave
+                                                            ? 'Cuti Bersama'
+                                                            : 'Libur Nasional'}
                                                     </Badge>
                                                 </div>
                                             ))}
                                         </div>
-                                    )
-                                ) : dailyFeeds.anniversaries.length === 0 ? (
-                                    <FeedEmptyState
-                                        icon={Award}
-                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
-                                        title="Belum ada anniversary"
-                                        description={`Tidak ada perayaan masa kerja di bulan ${dailyFeeds.month_label}.`}
-                                    />
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {dailyFeeds.anniversaries.map((a) => (
-                                            <div
-                                                key={a.public_id}
-                                                className="flex items-center justify-between gap-2.5 py-2.5 text-sm"
-                                            >
-                                                <div className="flex min-w-0 items-center gap-2.5">
-                                                    <Avatar className="size-8 shrink-0">
-                                                        {a.avatar_url && (
-                                                            <AvatarImage
-                                                                src={
-                                                                    a.avatar_url
-                                                                }
-                                                                alt={
-                                                                    a.full_name
-                                                                }
-                                                            />
-                                                        )}
-                                                        <AvatarFallback className="text-[11px] font-medium">
-                                                            {initialsOf(
-                                                                a.full_name,
-                                                            )}
-                                                        </AvatarFallback>
-                                                    </Avatar>
-                                                    <div className="min-w-0">
-                                                        <div className="truncate font-medium">
-                                                            {a.full_name}
-                                                        </div>
-                                                        <div className="truncate text-xs text-muted-foreground">
-                                                            {a.years} tahun ·{' '}
-                                                            {a.date_label}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <Badge
-                                                    variant={
-                                                        a.is_today
-                                                            ? 'success'
-                                                            : 'info'
-                                                    }
-                                                    className="shrink-0 tabular-nums"
-                                                >
-                                                    {a.is_today
-                                                        ? 'Hari Ini'
-                                                        : `${a.years} thn`}
-                                                </Badge>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-
-                        {/* Upcoming Holidays (visible to ALL users including pure admins) */}
-                        <Card className="flex h-full flex-col md:col-span-2 lg:col-span-1">
-                            <CardHeader className="pb-3">
-                                <CardTitle className="flex items-center gap-2 text-base">
-                                    <span className="flex size-7 items-center justify-center rounded-lg bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300">
-                                        <Calendar className="size-3.5" />
-                                    </span>
-                                    Hari Libur Terdekat
-                                </CardTitle>
-                                <CardDescription className="mt-1">
-                                    Jadwal libur nasional & cuti bersama
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="flex-1">
-                                {upcomingHolidays.length === 0 ? (
-                                    <FeedEmptyState
-                                        icon={Calendar}
-                                        tone="bg-sky-500/12 text-sky-700 dark:bg-sky-400/18 dark:text-sky-300"
-                                        title="Belum ada libur terdekat"
-                                        description="Jadwal libur nasional & cuti bersama belum tersedia."
-                                    />
-                                ) : (
-                                    <div className="divide-y divide-border/70">
-                                        {upcomingHolidays.map((h) => (
-                                            <div
-                                                key={h.id}
-                                                className="flex items-center justify-between gap-3 py-2.5 text-sm"
-                                            >
-                                                <div className="min-w-0">
-                                                    <div className="truncate font-medium">
-                                                        {h.name}
-                                                    </div>
-                                                    <div className="text-xs text-muted-foreground">
-                                                        {formatDateId(h.date)}
-                                                    </div>
-                                                </div>
-                                                <Badge
-                                                    variant={
-                                                        h.is_joint_leave
-                                                            ? 'warning'
-                                                            : 'info'
-                                                    }
-                                                    className="shrink-0"
-                                                >
-                                                    {h.is_joint_leave
-                                                        ? 'Cuti Bersama'
-                                                        : 'Libur Nasional'}
-                                                </Badge>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </div>
-                        </section>
+                                    )}
+                                </CardContent>
+                            </Card>
+                        </div>
+                    </section>
                 )}
             </div>
         </>
