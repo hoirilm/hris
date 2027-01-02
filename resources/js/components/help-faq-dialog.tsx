@@ -267,7 +267,7 @@ const faqItems: FaqItem[] = [
         id: 'org-kontrak',
         category: 'organisasi',
         question: 'Apa tindakan untuk karyawan yang kontrak atau probation-nya ≤ 60 hari?',
-        answer: 'Pada tab "Tim & Manajemen" di Beranda maupun halaman detail karyawan, HR/Admin dapat langsung menjalankan aksi kontrak (perpanjang PKWT, angkat PKWTT, atau proses offboarding dengan checklist). Saat karyawan dinonaktifkan, akun login & token API terkait ikut dinonaktifkan otomatis.',
+        answer: 'Pada tab "Tim & Manajemen" di Beranda maupun halaman detail karyawan, HR/Admin dapat langsung menjalankan aksi kontrak (perpanjang PKWT, angkat PKWTT, atau proses offboarding dengan checklist). Saat karyawan dinonaktifkan (baik satuan maupun massal), akun login & token API terkait ikut dinonaktifkan otomatis, dan sistem memberi peringatan bila masih ada aset, kasbon, bawahan aktif, atau jabatan kepala departemen yang terkait.',
         adminOnly: true,
         keywords: ['pkwt', 'pkwtt', 'probation', 'resign', 'offboarding', 'nonaktif'],
     },

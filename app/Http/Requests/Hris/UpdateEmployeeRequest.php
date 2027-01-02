@@ -108,6 +108,21 @@ class UpdateEmployeeRequest extends FormRequest
                         $validator->errors()->add('fingerprint_pin', 'PIN fingerprint sudah dipakai karyawan lain di cabang ini.');
                     }
                 }
+                if ($this->filled('manager_id')) {
+                    $cursorId = (int) $this->input('manager_id');
+                    $visited = [$employee->id => true];
+                    $depth = 0;
+                    while ($cursorId > 0 && $depth < 50) {
+                        if (isset($visited[$cursorId])) {
+                            $validator->errors()->add('manager_id', 'Atasan langsung tidak boleh membentuk struktur pelaporan melingkar.');
+                            break;
+                        }
+                        $visited[$cursorId] = true;
+                        $nextId = Employee::query()->whereKey($cursorId)->value('manager_id');
+                        $cursorId = $nextId !== null ? (int) $nextId : 0;
+                        $depth++;
+                    }
+                }
             },
         ];
     }

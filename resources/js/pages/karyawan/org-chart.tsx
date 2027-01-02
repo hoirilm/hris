@@ -57,7 +57,7 @@ const levelTone = (rank: number | undefined): string => {
     switch (rank) {
         case 5:
         case 6:
-            return 'from-teal-500 to-cyan-600 text-white dark:from-teal-400 dark:to-cyan-500 dark:text-slate-950';
+            return 'bg-primary text-primary-foreground';
         case 4:
             return 'bg-sky-500/15 text-sky-700 dark:bg-sky-400/20 dark:text-sky-200';
         case 3:
@@ -102,21 +102,17 @@ function TreeBranch({
                 <button
                     type="button"
                     onClick={() => onSelect(node)}
-                    className={`group flex w-56 flex-col gap-2 rounded-2xl border bg-card p-3.5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/50 ${
+                    className={`group flex w-56 flex-col gap-2 rounded-2xl border bg-card p-3.5 text-left transition-colors hover:border-primary/50 ${
                         isSelected
-                            ? 'border-primary ring-2 ring-primary/25'
+                            ? 'border-primary bg-primary/5'
                             : isMatch
-                              ? 'border-amber-400 ring-2 ring-amber-400/35'
-                              : 'border-border/80'
+                              ? 'border-amber-400 bg-amber-500/5'
+                              : 'border-border'
                     }`}
                 >
                     <div className="flex items-start gap-2.5">
                         <span
-                            className={`flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
-                                (node.job_position?.level_rank ?? 1) >= 5
-                                    ? `bg-gradient-to-br ${levelTone(node.job_position?.level_rank)}`
-                                    : levelTone(node.job_position?.level_rank)
-                            }`}
+                            className={`flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${levelTone(node.job_position?.level_rank)}`}
                         >
                             {getInitials(node.full_name)}
                         </span>
@@ -134,7 +130,7 @@ function TreeBranch({
                         {node.branch && (
                             <Badge
                                 variant="outline"
-                                className="px-1.5 py-0 text-[10px]"
+                                className="px-1.5 py-0 text-[11px]"
                             >
                                 {node.branch.code}
                             </Badge>
@@ -142,13 +138,13 @@ function TreeBranch({
                         {node.department && (
                             <Badge
                                 variant="secondary"
-                                className="px-1.5 py-0 text-[10px]"
+                                className="px-1.5 py-0 text-[11px]"
                             >
                                 {node.department.code}
                             </Badge>
                         )}
                         {kids.length > 0 && (
-                            <span className="ml-auto inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground">
+                            <span className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
                                 <Users className="size-3" />
                                 {kids.length}
                             </span>
@@ -168,7 +164,7 @@ function TreeBranch({
                                 ? `Tampilkan bawahan ${node.full_name}`
                                 : `Sembunyikan bawahan ${node.full_name}`
                         }
-                        className="absolute -bottom-3 left-1/2 z-10 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-xs transition-colors hover:border-primary hover:text-primary"
+                        className="absolute -bottom-3 left-1/2 z-10 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:border-primary hover:text-primary"
                     >
                         {isCollapsed ? (
                             <ChevronRight className="size-3.5" />
@@ -470,15 +466,7 @@ export default function OrgChartPage({ nodes, filters, options }: Props) {
                             <CardContent className="space-y-4">
                                 <div className="flex items-start gap-3">
                                     <span
-                                        className={`flex size-11 shrink-0 items-center justify-center rounded-2xl text-sm font-bold ${
-                                            (selected.job_position
-                                                ?.level_rank ?? 1) >= 5
-                                                ? `bg-gradient-to-br ${levelTone(selected.job_position?.level_rank)}`
-                                                : levelTone(
-                                                      selected.job_position
-                                                          ?.level_rank,
-                                                  )
-                                        }`}
+                                        className={`flex size-11 shrink-0 items-center justify-center rounded-2xl text-sm font-bold ${levelTone(selected.job_position?.level_rank)}`}
                                     >
                                         {getInitials(selected.full_name)}
                                     </span>

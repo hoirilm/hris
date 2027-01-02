@@ -692,7 +692,7 @@ export default function KaryawanShow({
                                         onClick={() => setActiveTab(tab.key)}
                                         className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${
                                             active
-                                                ? 'bg-primary text-primary-foreground shadow-sm'
+                                                ? 'bg-primary text-primary-foreground'
                                                 : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                                         }`}
                                     >
@@ -701,7 +701,7 @@ export default function KaryawanShow({
                                         {typeof tab.count === 'number' &&
                                             tab.count > 0 && (
                                                 <span
-                                                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums ${
+                                                    className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none font-semibold tabular-nums ${
                                                         active
                                                             ? 'bg-primary-foreground/20 text-primary-foreground'
                                                             : 'bg-muted text-muted-foreground'

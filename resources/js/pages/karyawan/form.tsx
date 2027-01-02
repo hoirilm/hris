@@ -371,7 +371,7 @@ export default function KaryawanForm({ employee, options }: Props) {
                                     }}
                                     className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition-all ${
                                         active
-                                            ? 'border-primary bg-primary/8 shadow-xs'
+                                            ? 'border-primary bg-primary/10'
                                             : hasErr
                                               ? 'border-destructive/60 bg-destructive/5'
                                               : 'border-border/80 bg-card hover:border-primary/40'

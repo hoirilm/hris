@@ -300,7 +300,7 @@ export function GeneralInfoPanel({
                                             {m.is_emergency_contact && (
                                                 <Badge
                                                     variant="warning"
-                                                    className="gap-1 text-[10px]"
+                                                    className="gap-1 text-[11px]"
                                                 >
                                                     <ShieldAlert className="size-3" />
                                                     Kontak Darurat
@@ -309,7 +309,7 @@ export function GeneralInfoPanel({
                                             {m.is_bpjs_dependent && (
                                                 <Badge
                                                     variant="info"
-                                                    className="text-[10px]"
+                                                    className="text-[11px]"
                                                 >
                                                     Tanggungan BPJS
                                                 </Badge>

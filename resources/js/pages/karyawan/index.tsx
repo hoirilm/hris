@@ -4,6 +4,8 @@ import {
     ArrowUp,
     ArrowUpDown,
     Check,
+    ChevronLeft,
+    ChevronRight,
     Columns3,
     Copy,
     Download,
@@ -1035,30 +1037,78 @@ export default function KaryawanIndex({ employees, filters, options }: Props) {
                 </Card>
 
                 {employees.last_page > 1 && (
-                    <div className="flex items-center justify-end gap-1.5">
-                        {employees.links.map((link, idx) => (
-                            <Button
-                                key={idx}
-                                variant={link.active ? 'default' : 'outline'}
-                                size="sm"
-                                disabled={!link.url}
-                                onClick={() =>
-                                    link.url &&
-                                    router.visit(link.url, {
+                    <div className="flex flex-col gap-2 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                        <span className="tabular-nums">
+                            Halaman{' '}
+                            <span className="font-medium text-foreground">
+                                {employees.current_page}
+                            </span>{' '}
+                            dari{' '}
+                            <span className="font-medium text-foreground">
+                                {employees.last_page}
+                            </span>{' '}
+                            ({employees.total.toLocaleString('id-ID')} karyawan)
+                        </span>
+                        <div className="flex items-center gap-1">
+                            {(() => {
+                                const prevUrl = employees.links[0]?.url ?? null;
+                                const nextUrl =
+                                    employees.links[employees.links.length - 1]
+                                        ?.url ?? null;
+                                const pageLinks = employees.links.slice(1, -1);
+                                const go = (url: string | null) =>
+                                    url &&
+                                    router.visit(url, {
                                         preserveState: true,
                                         preserveScroll: true,
                                         onStart: () => setLoading(true),
                                         onFinish: () => setLoading(false),
-                                    })
-                                }
-                            >
-                                <span
-                                    dangerouslySetInnerHTML={{
-                                        __html: link.label,
-                                    }}
-                                />
-                            </Button>
-                        ))}
+                                    });
+                                return (
+                                    <>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon"
+                                            className="size-8"
+                                            aria-label="Halaman sebelumnya"
+                                            disabled={!prevUrl}
+                                            onClick={() => go(prevUrl)}
+                                        >
+                                            <ChevronLeft className="size-4" />
+                                        </Button>
+                                        {pageLinks.map((link, idx) => (
+                                            <Button
+                                                key={`${link.label}-${idx}`}
+                                                type="button"
+                                                variant={
+                                                    link.active
+                                                        ? 'default'
+                                                        : 'outline'
+                                                }
+                                                size="sm"
+                                                className="h-8 min-w-8 px-2 tabular-nums"
+                                                disabled={!link.url}
+                                                onClick={() => go(link.url)}
+                                            >
+                                                {link.label}
+                                            </Button>
+                                        ))}
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="icon"
+                                            className="size-8"
+                                            aria-label="Halaman berikutnya"
+                                            disabled={!nextUrl}
+                                            onClick={() => go(nextUrl)}
+                                        >
+                                            <ChevronRight className="size-4" />
+                                        </Button>
+                                    </>
+                                );
+                            })()}
+                        </div>
                     </div>
                 )}
 

@@ -7,6 +7,7 @@ use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\EmployeeAsset;
+use App\Models\EmployeeCompensation;
 use App\Models\EmployeeEducation;
 use App\Models\EmployeeFamilyMember;
 use App\Models\EmployeeLoan;
@@ -227,5 +228,87 @@ class EmployeeTalentaProfileTest extends TestCase
         $this->actingAs($hr)->delete("/karyawan/{$emp->public_id}/keluarga/{$fam->id}")->assertRedirect();
         $this->actingAs($hr)->delete("/karyawan/{$emp->public_id}/edukasi/{$edu->id}")->assertRedirect();
         $this->actingAs($hr)->delete("/karyawan/{$emp->public_id}/aset/{$asset->id}")->assertRedirect();
+    }
+
+    public function test_employee_audit_hardening_bulk_deactivate_csv_safe_cycle_and_compensation(): void
+    {
+        [$admin, $adminEmp] = $this->makeEmp(Role::SUPER_ADMIN, 'EMP-ADM');
+        [$staffUser, $staffEmp] = $this->makeEmp(Role::EMPLOYEE, 'EMP-STF');
+        $staffToken = $staffUser->createToken('mobile')->plainTextToken;
+        $this->assertNotEmpty($staffToken);
+        $staffEmp->update(['full_name' => '=SUM(1,2) Hacker']);
+
+        // 1. Bulk deactivate skips self, deactivates linked user, and revokes API tokens
+        $this->actingAs($admin)->post('/karyawan/bulk', [
+            'action' => 'deactivate',
+            'public_ids' => [$adminEmp->public_id, $staffEmp->public_id],
+        ])->assertRedirect()->assertSessionHas('warning');
+
+        $this->assertTrue($adminEmp->fresh()->is_active);
+        $this->assertFalse($staffEmp->fresh()->is_active);
+        $this->assertFalse($staffUser->fresh()->is_active);
+        $this->assertSame(0, $staffUser->tokens()->count());
+
+        // 2. Wildcard % search is escaped (returns 0 rows)
+        $this->actingAs($admin)->get('/karyawan?q=%25')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('employees.total', 0));
+
+        // 3. CSV export neutralizes formula injection
+        $csv = $this->actingAs($admin)->get('/karyawan/export')->streamedContent();
+        $this->assertStringContainsString("'=SUM(1,2) Hacker", $csv);
+        $this->assertStringNotContainsString('"=SUM(1,2) Hacker"', $csv);
+
+        // 4. Indirect manager cycle (A -> B -> A) is rejected
+        [, $a] = $this->makeEmp(Role::EMPLOYEE, 'EMP-CYC-A');
+        [, $b] = $this->makeEmp(Role::EMPLOYEE, 'EMP-CYC-B');
+        $b->update(['manager_id' => $a->id]);
+        $this->actingAs($admin)->put("/karyawan/{$a->public_id}", [
+            'branch_id' => $this->jkt->id,
+            'manager_id' => $b->id,
+            'nip' => $a->nip,
+            'full_name' => $a->full_name,
+            'work_email' => $a->work_email,
+            'employment_status' => $a->employment_status,
+            'work_mode' => $a->work_mode,
+            'join_date' => $a->join_date->toDateString(),
+            'ptkp_status' => $a->ptkp_status,
+            'is_active' => true,
+        ])->assertSessionHasErrors('manager_id');
+
+        // 5. storeCompensation rejects effective_from <= current active row
+        EmployeeCompensation::query()->create([
+            'employee_id' => $a->id,
+            'effective_from' => '2026-06-01',
+            'base_salary' => 10000000,
+            'fixed_allowance' => 0,
+            'daily_meal_allowance' => 0,
+            'daily_transport_allow' => 0,
+            'created_by' => $admin->id,
+        ]);
+        $this->actingAs($admin)->post("/karyawan/{$a->public_id}/kompensasi", [
+            'effective_from' => '2026-05-01',
+            'base_salary' => 11000000,
+            'fixed_allowance' => 0,
+            'daily_meal_allowance' => 0,
+            'daily_transport_allow' => 0,
+        ])->assertSessionHasErrors('effective_from');
+
+        // 6. Updating asset back to borrowed clears stale returned_date
+        $asset = $a->assets()->create([
+            'asset_name' => 'Laptop Audit',
+            'category' => 'laptop',
+            'assigned_date' => '2026-01-01',
+            'returned_date' => '2026-06-01',
+            'condition' => 'good',
+            'status' => 'returned',
+            'created_by' => $admin->id,
+        ]);
+        $this->actingAs($admin)->put("/karyawan/{$a->public_id}/aset/{$asset->id}", [
+            'status' => 'borrowed',
+            'condition' => 'good',
+            'returned_date' => '2026-06-01',
+        ])->assertRedirect();
+        $this->assertNull($asset->fresh()->returned_date);
     }
 }

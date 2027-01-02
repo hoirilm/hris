@@ -29,9 +29,11 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -176,18 +178,17 @@ class EmployeeController extends Controller
         $deptFilter = $request->query('department_id');
         $positionFilter = $request->query('job_position_id');
 
-        $rows = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, true, $positionFilter)
-            ->orderBy('nip')
-            ->get();
+        $query = $this->filteredQuery($allowedBranchIds, $search, $branchFilter, $deptFilter, $statusFilter, true, $positionFilter);
+        $count = (clone $query)->count();
 
         AuditLogger::record('employee.exported', null, null, [
-            'count' => $rows->count(),
+            'count' => min($count, 5000),
             'filters' => compact('search', 'branchFilter', 'deptFilter', 'statusFilter'),
         ], null, $user);
 
         $filename = 'karyawan-'.now()->format('Ymd-His').'.csv';
 
-        return response()->streamDownload(function () use ($rows): void {
+        return response()->streamDownload(function () use ($query): void {
             $out = fopen('php://output', 'w');
             if ($out === false) {
                 return;
@@ -195,26 +196,37 @@ class EmployeeController extends Controller
             fwrite($out, "\xEF\xBB\xBF");
             fputcsv($out, ['NIP', 'Nama Lengkap', 'Email Kerja', 'No. HP', 'Cabang', 'Departemen', 'Jabatan', 'Status', 'Mode Kerja', 'PIN Mesin', 'Tanggal Bergabung', 'Aktif']);
 
-            foreach ($rows as $emp) {
-                fputcsv($out, [
-                    $emp->nip,
-                    $emp->full_name,
-                    $emp->work_email,
-                    $emp->phone ?? '',
-                    $emp->branch?->name ?? '',
-                    $emp->department?->name ?? '',
-                    $emp->jobPosition?->name ?? '',
-                    strtoupper($emp->employment_status),
-                    strtoupper($emp->work_mode),
-                    $emp->fingerprint_pin ?? '',
-                    $emp->join_date?->toDateString() ?? '',
-                    $emp->is_active ? 'Ya' : 'Tidak',
-                ]);
-            }
+            $written = 0;
+            $query->chunkById(250, function ($rows) use ($out, &$written): bool {
+                foreach ($rows as $emp) {
+                    if ($written >= 5000) {
+                        return false;
+                    }
+
+                    fputcsv($out, [
+                        $this->safeCsvCell($emp->nip),
+                        $this->safeCsvCell($emp->full_name),
+                        $this->safeCsvCell($emp->work_email),
+                        $this->safeCsvCell($emp->phone ?? ''),
+                        $this->safeCsvCell($emp->branch?->name ?? ''),
+                        $this->safeCsvCell($emp->department?->name ?? ''),
+                        $this->safeCsvCell($emp->jobPosition?->name ?? ''),
+                        $this->safeCsvCell(strtoupper($emp->employment_status)),
+                        $this->safeCsvCell(strtoupper($emp->work_mode)),
+                        $this->safeCsvCell($emp->fingerprint_pin ?? ''),
+                        $emp->join_date?->toDateString() ?? '',
+                        $emp->is_active ? 'Ya' : 'Tidak',
+                    ]);
+                    $written++;
+                }
+
+                return $written < 5000;
+            });
             fclose($out);
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store, max-age=0',
         ]);
     }
 
@@ -231,28 +243,56 @@ class EmployeeController extends Controller
 
         $allowedBranchIds = $user->accessibleBranchIds();
         $isActive = $data['action'] === 'activate';
+        $skippedSelf = false;
+        $revokedTotal = 0;
+        $affectedIds = [];
 
-        $updated = DB::transaction(function () use ($data, $allowedBranchIds, $isActive, $user): int {
+        $updated = DB::transaction(function () use ($data, $allowedBranchIds, $isActive, $user, &$skippedSelf, &$revokedTotal, &$affectedIds): int {
             $targets = Employee::query()
                 ->whereIn('public_id', $data['public_ids'])
                 ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
+                ->lockForUpdate()
                 ->get();
 
+            $count = 0;
             foreach ($targets as $emp) {
+                if (! $isActive && $emp->user_id !== null && (int) $emp->user_id === (int) $user->id) {
+                    $skippedSelf = true;
+
+                    continue;
+                }
+
+                $wasActive = (bool) $emp->is_active;
                 $emp->update(['is_active' => $isActive]);
+                if ($wasActive !== $isActive) {
+                    $revokedTotal += $this->syncLinkedUserActiveState($emp, $isActive, $user);
+                }
+                $affectedIds[] = $emp->public_id;
+                $count++;
             }
 
             AuditLogger::record('employee.bulk_'.$data['action'], null, null, [
-                'count' => $targets->count(),
-                'public_ids' => $targets->pluck('public_id')->values()->all(),
+                'count' => $count,
+                'public_ids' => $affectedIds,
+                'revoked_tokens_count' => $revokedTotal,
+                'skipped_self' => $skippedSelf,
             ], null, $user);
 
-            return $targets->count();
+            return $count;
         });
 
         $label = $isActive ? 'diaktifkan' : 'dinonaktifkan';
+        $msg = "{$updated} data karyawan berhasil {$label}.";
+        if (! $isActive && $revokedTotal > 0) {
+            $msg .= " {$revokedTotal} token API dicabut.";
+        }
 
-        return back()->with('success', "{$updated} data karyawan berhasil {$label}.");
+        $redirect = back()->with('success', $msg);
+        if ($skippedSelf) {
+            $redirect->with('warning', 'Akun Anda sendiri dilewati karena tidak dapat dinonaktifkan mandiri.');
+        }
+
+        return $redirect;
     }
 
     public function orgChart(Request $request): Response
@@ -321,13 +361,13 @@ class EmployeeController extends Controller
             ->with(['branch:id,code,name', 'department:id,name', 'jobPosition:id,name,level_name', 'manager:id,public_id,full_name', 'user:id,avatar_attachment_id', 'user.avatar:id,public_id'])
             ->when($allowedBranchIds !== null, fn ($q) => $q->whereIn('branch_id', $allowedBranchIds))
             ->when($search !== '', function ($q) use ($search, $includePin): void {
-                $like = '%'.mb_strtolower($search).'%';
+                $like = '%'.$this->escapeLike(mb_strtolower($search)).'%';
                 $q->where(function ($sub) use ($like, $includePin): void {
-                    $sub->whereRaw('LOWER(full_name) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(nip) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(work_email) LIKE ?', [$like]);
+                    $sub->whereRaw("LOWER(full_name) LIKE ? ESCAPE '\\'", [$like])
+                        ->orWhereRaw("LOWER(nip) LIKE ? ESCAPE '\\'", [$like])
+                        ->orWhereRaw("LOWER(work_email) LIKE ? ESCAPE '\\'", [$like]);
                     if ($includePin) {
-                        $sub->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ?", [$like]);
+                        $sub->orWhereRaw("LOWER(COALESCE(fingerprint_pin, '')) LIKE ? ESCAPE '\\'", [$like]);
                     }
                 });
             })
@@ -982,63 +1022,71 @@ class EmployeeController extends Controller
         $note = trim((string) ($data['note'] ?? ''));
 
         if ($action === 'extend') {
-            if ($employee->employment_status === 'pkwtt') {
-                return back()->withErrors([
-                    'action' => 'Karyawan tetap (PKWTT) tidak memiliki batas akhir kontrak.',
+            return DB::transaction(function () use ($employee, $data, $note, $user, $request): RedirectResponse {
+                /** @var Employee $locked */
+                $locked = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+                if (! $locked->is_active || $locked->employment_status === 'pkwtt') {
+                    return back()->withErrors([
+                        'action' => 'Perpanjangan hanya berlaku untuk karyawan aktif non-PKWTT.',
+                    ]);
+                }
+
+                if ($locked->join_date !== null && Carbon::parse($data['new_contract_end_date'])->lessThan($locked->join_date)) {
+                    return back()->withErrors([
+                        'new_contract_end_date' => 'Tanggal akhir kontrak baru tidak boleh sebelum tanggal bergabung.',
+                    ]);
+                }
+
+                $old = $locked->only(['employment_status', 'contract_end_date']);
+                $locked->update([
+                    'contract_end_date' => $data['new_contract_end_date'],
                 ]);
-            }
 
-            if ($employee->join_date !== null && Carbon::parse($data['new_contract_end_date'])->lessThan($employee->join_date)) {
-                return back()->withErrors([
-                    'new_contract_end_date' => 'Tanggal akhir kontrak baru tidak boleh sebelum tanggal bergabung.',
-                ]);
-            }
+                AuditLogger::record(
+                    'employee.contract_extended',
+                    $locked,
+                    $old,
+                    $locked->only(['employment_status', 'contract_end_date']),
+                    $note !== '' ? $note : 'Perpanjangan masa kontrak / evaluasi',
+                    $user,
+                    $request,
+                );
 
-            $old = $employee->only(['employment_status', 'contract_end_date']);
-            $employee->update([
-                'contract_end_date' => $data['new_contract_end_date'],
-            ]);
-
-            AuditLogger::record(
-                'employee.contract_extended',
-                $employee,
-                $old,
-                $employee->only(['employment_status', 'contract_end_date']),
-                $note !== '' ? $note : 'Perpanjangan masa kontrak / evaluasi',
-                $user,
-                $request,
-            );
-
-            return back()->with(
-                'success',
-                "Kontrak {$employee->full_name} diperpanjang hingga ".Carbon::parse($data['new_contract_end_date'])->locale('id')->translatedFormat('j F Y').'.',
-            );
+                return back()->with(
+                    'success',
+                    "Kontrak {$locked->full_name} diperpanjang hingga ".Carbon::parse($data['new_contract_end_date'])->locale('id')->translatedFormat('j F Y').'.',
+                );
+            });
         }
 
         if ($action === 'convert_pkwtt') {
-            if ($employee->employment_status === 'pkwtt') {
-                return back()->withErrors([
-                    'action' => 'Karyawan sudah berstatus tetap (PKWTT).',
+            return DB::transaction(function () use ($employee, $note, $user, $request): RedirectResponse {
+                /** @var Employee $locked */
+                $locked = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+                if (! $locked->is_active || $locked->employment_status === 'pkwtt') {
+                    return back()->withErrors([
+                        'action' => 'Karyawan tidak aktif atau sudah berstatus tetap (PKWTT).',
+                    ]);
+                }
+
+                $old = $locked->only(['employment_status', 'contract_end_date']);
+                $locked->update([
+                    'employment_status' => 'pkwtt',
+                    'contract_end_date' => null,
                 ]);
-            }
 
-            $old = $employee->only(['employment_status', 'contract_end_date']);
-            $employee->update([
-                'employment_status' => 'pkwtt',
-                'contract_end_date' => null,
-            ]);
+                AuditLogger::record(
+                    'employee.promoted_pkwtt',
+                    $locked,
+                    $old,
+                    $locked->only(['employment_status', 'contract_end_date']),
+                    $note !== '' ? $note : 'Pengangkatan karyawan tetap (PKWTT)',
+                    $user,
+                    $request,
+                );
 
-            AuditLogger::record(
-                'employee.promoted_pkwtt',
-                $employee,
-                $old,
-                $employee->only(['employment_status', 'contract_end_date']),
-                $note !== '' ? $note : 'Pengangkatan karyawan tetap (PKWTT)',
-                $user,
-                $request,
-            );
-
-            return back()->with('success', "{$employee->full_name} berhasil diangkat menjadi karyawan tetap (PKWTT).");
+                return back()->with('success', "{$locked->full_name} berhasil diangkat menjadi karyawan tetap (PKWTT).");
+            });
         }
 
         // end_contract / offboarding
@@ -1109,7 +1157,17 @@ class EmployeeController extends Controller
         ]);
 
         DB::transaction(function () use ($employee, $data, $user): void {
-            $prev = $employee->compensations()->whereNull('effective_to')->first();
+            Employee::query()->lockForUpdate()->findOrFail($employee->id);
+
+            $prev = $employee->compensations()->whereNull('effective_to')->orderByDesc('effective_from')->first();
+            $newEffective = Carbon::parse($data['effective_from'])->startOfDay();
+
+            if ($prev && $newEffective->lessThanOrEqualTo($prev->effective_from)) {
+                throw ValidationException::withMessages([
+                    'effective_from' => 'Tanggal berlaku harus setelah kompensasi aktif saat ini ('.$prev->effective_from->toDateString().').',
+                ]);
+            }
+
             $comp = EmployeeCompensation::query()->create([
                 'employee_id' => $employee->id,
                 'effective_from' => $data['effective_from'],
@@ -1121,7 +1179,7 @@ class EmployeeController extends Controller
                 'created_by' => $user->id,
             ]);
 
-            if ($prev && $prev->effective_from->lt($comp->effective_from)) {
+            if ($prev) {
                 $prev->update(['effective_to' => $comp->effective_from->copy()->subDay()->toDateString()]);
             }
 
@@ -1158,33 +1216,41 @@ class EmployeeController extends Controller
         $safeOriginal = mb_substr((string) preg_replace('/[^\p{L}\p{N}._\- ]/u', '_', basename($file->getClientOriginalName())), 0, 200);
         $detectedMime = (string) ($file->getMimeType() ?: $file->getClientMimeType());
 
-        DB::transaction(function () use ($employee, $data, $file, $disk, $path, $safeOriginal, $detectedMime, $user): void {
-            $attachment = Attachment::query()->create([
-                'public_id' => (string) Str::uuid(),
-                'disk' => $disk,
-                'storage_path' => $path,
-                'original_name' => $safeOriginal !== '' ? $safeOriginal : 'document',
-                'mime_type' => $detectedMime,
-                'size_bytes' => (int) $file->getSize(),
-                'sha256' => hash_file('sha256', (string) $file->getRealPath()) ?: null,
-                'uploaded_by' => $user->id,
-                'category' => 'contract',
-            ]);
+        try {
+            DB::transaction(function () use ($employee, $data, $file, $disk, $path, $safeOriginal, $detectedMime, $user): void {
+                $attachment = Attachment::query()->create([
+                    'public_id' => (string) Str::uuid(),
+                    'disk' => $disk,
+                    'storage_path' => $path,
+                    'original_name' => $safeOriginal !== '' ? $safeOriginal : 'document',
+                    'mime_type' => $detectedMime,
+                    'size_bytes' => (int) $file->getSize(),
+                    'sha256' => hash_file('sha256', (string) $file->getRealPath()) ?: null,
+                    'uploaded_by' => $user->id,
+                    'category' => 'contract',
+                ]);
 
-            $doc = EmployeeDocument::query()->create([
-                'employee_id' => $employee->id,
-                'attachment_id' => $attachment->id,
-                'doc_type' => $data['doc_type'],
-                'title' => $data['title'],
-                'expires_at' => $data['expires_at'] ?? null,
-            ]);
+                $doc = EmployeeDocument::query()->create([
+                    'employee_id' => $employee->id,
+                    'attachment_id' => $attachment->id,
+                    'doc_type' => $data['doc_type'],
+                    'title' => $data['title'],
+                    'expires_at' => $data['expires_at'] ?? null,
+                ]);
 
-            AuditLogger::record('employee.document_uploaded', $doc, null, [
-                'employee_nip' => $employee->nip,
-                'doc_type' => $data['doc_type'],
-                'title' => $data['title'],
-            ], actor: $user);
-        });
+                AuditLogger::record('employee.document_uploaded', $doc, null, [
+                    'employee_nip' => $employee->nip,
+                    'doc_type' => $data['doc_type'],
+                    'title' => $data['title'],
+                ], actor: $user);
+            });
+        } catch (\Throwable $e) {
+            if (is_string($path) && $path !== '') {
+                Storage::disk($disk)->delete($path);
+            }
+
+            throw $e;
+        }
 
         return back()->with('success', 'Dokumen tersimpan aman di penyimpanan privat.');
     }
@@ -1265,9 +1331,21 @@ class EmployeeController extends Controller
         );
 
         $redirect = redirect()->route('karyawan.index')->with('success', "Data {$employee->full_name} telah diarsipkan.");
-        $warning = $this->formatOffboardingWarning($this->buildOffboardingChecklist($employee));
-        if ($warning !== null) {
-            $redirect->with('warning', $warning);
+        $warnings = [];
+        $offboardingWarning = $this->formatOffboardingWarning($this->buildOffboardingChecklist($employee));
+        if ($offboardingWarning !== null) {
+            $warnings[] = $offboardingWarning;
+        }
+        $activeSubordinates = $employee->subordinates()->where('is_active', true)->count();
+        $headedDepts = Department::query()->where('head_employee_id', $employee->id)->count();
+        if ($activeSubordinates > 0) {
+            $warnings[] = "{$activeSubordinates} bawahan aktif masih mengarah ke karyawan ini.";
+        }
+        if ($headedDepts > 0) {
+            $warnings[] = "Masih tercatat sebagai kepala {$headedDepts} departemen.";
+        }
+        if ($warnings !== []) {
+            $redirect->with('warning', implode(' ', $warnings));
         }
 
         return $redirect;
@@ -1570,7 +1648,7 @@ class EmployeeController extends Controller
 
         $returnedDate = $data['status'] === 'returned'
             ? ($data['returned_date'] ?? now()->toDateString())
-            : $data['returned_date'] ?? null;
+            : ($data['status'] === 'borrowed' ? null : ($data['returned_date'] ?? null));
 
         $asset->update([
             'status' => $data['status'],
@@ -1629,5 +1707,22 @@ class EmployeeController extends Controller
                 ->orderBy('full_name')
                 ->get(['id', 'nip', 'full_name']),
         ];
+    }
+
+    private function escapeLike(string $value): string
+    {
+        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    /**
+     * Neutralize CSV formula injection in Excel/Sheets (leading =, +, -, @, tab, CR).
+     */
+    private function safeCsvCell(string $value): string
+    {
+        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 }

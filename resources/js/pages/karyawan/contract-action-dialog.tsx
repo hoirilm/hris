@@ -196,8 +196,8 @@ export function ContractActionDialog({ employee, checklist }: Props) {
                                             'inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-all',
                                             active
                                                 ? opt.id === 'end_contract'
-                                                    ? 'bg-rose-600 text-white shadow-xs'
-                                                    : 'bg-card text-foreground shadow-xs'
+                                                    ? 'bg-rose-600 text-white'
+                                                    : 'border border-border bg-card text-foreground'
                                                 : 'text-muted-foreground hover:text-foreground',
                                         )}
                                     >

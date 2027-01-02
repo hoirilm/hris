@@ -186,7 +186,7 @@ export function FinancePanel({ data }: { data: FinanceSummaryData }) {
                                                             }}
                                                         />
                                                     </div>
-                                                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                                                    <span className="text-[11px] text-muted-foreground tabular-nums">
                                                         {
                                                             l.paid_installments_count
                                                         }
