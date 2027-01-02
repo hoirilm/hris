@@ -26,7 +26,8 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     return (
         <div className="flex w-full flex-col gap-5">
             <div className="space-y-1">
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-foreground">
+                    <UserCog className="size-5 shrink-0 text-primary" />
                     Pengaturan Akun
                 </h1>
                 <p className="text-sm text-muted-foreground">

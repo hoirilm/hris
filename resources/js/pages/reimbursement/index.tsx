@@ -120,7 +120,8 @@ export default function ReimbursementIndex(props: ReimbursementPageProps) {
             <Head title="Reimbursement" />
             <div className="space-y-6">
                 <div className="space-y-1">
-                    <h1 className="text-2xl font-semibold tracking-tight">
+                    <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+                        <Receipt className="size-5 shrink-0 text-primary" />
                         Reimbursement
                     </h1>
                     <p className="text-sm text-muted-foreground">

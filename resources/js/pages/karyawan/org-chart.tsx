@@ -301,7 +301,7 @@ export default function OrgChartPage({ nodes, filters, options }: Props) {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-                            <Network className="size-6 text-primary" />
+                            <Network className="size-5 shrink-0 text-primary" />
                             Bagan Organisasi
                         </h1>
                         <p className="text-sm text-muted-foreground">

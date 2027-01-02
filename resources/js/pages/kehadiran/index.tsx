@@ -143,7 +143,8 @@ export default function KehadiranIndex(props: Props) {
             <Head title="Kehadiran" />
             <div className="flex flex-1 flex-col gap-5">
                 <div>
-                    <h1 className="text-2xl font-semibold tracking-tight">
+                    <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+                        <Clock className="size-5 shrink-0 text-primary" />
                         Kehadiran
                     </h1>
                     <p className="text-sm text-muted-foreground">

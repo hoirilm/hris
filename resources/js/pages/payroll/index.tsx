@@ -168,7 +168,8 @@ export default function PayrollIndex(props: PayrollPageProps) {
             <div className="flex flex-1 flex-col gap-5 print:gap-0">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between print:hidden">
                     <div>
-                        <h1 className="text-2xl font-semibold tracking-tight">
+                        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+                            <Wallet className="size-5 shrink-0 text-primary" />
                             Payroll
                         </h1>
                         <p className="text-sm text-muted-foreground">

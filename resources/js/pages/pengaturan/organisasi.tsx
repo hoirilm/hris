@@ -349,7 +349,8 @@ export default function PengaturanOrganisasi({
                 {/* Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h1 className="text-2xl font-semibold tracking-tight">
+                        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+                            <Network className="size-5 shrink-0 text-primary" />
                             Organisasi
                         </h1>
                         <p className="text-sm text-muted-foreground">

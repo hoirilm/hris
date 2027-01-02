@@ -114,7 +114,8 @@ export default function NotifikasiIndex({
             <div className="flex flex-1 flex-col gap-6">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div className="space-y-1">
-                        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                        <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-foreground">
+                            <Bell className="size-5 shrink-0 text-primary" />
                             Pusat Notifikasi
                         </h1>
                         <p className="text-sm text-muted-foreground">
