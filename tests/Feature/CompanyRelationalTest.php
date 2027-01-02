@@ -331,5 +331,37 @@ class CompanyRelationalTest extends TestCase
                 ->where('onboardingGroups.0.items.0.auto_passed', true)
                 ->where('onboardingGroups.0.items.0.is_completed', true)
             );
+
+        // auto_2fa hides personal /settings/security link from admin viewing another employee & enables remind
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/template', [
+            'title' => 'Aktifkan keamanan 2FA',
+            'category' => 'it',
+            'verification_mode' => 'auto_2fa',
+            'sort_order' => 4,
+        ])->assertRedirect();
+        $this->actingAs($env['admin'])->post('/perusahaan/onboarding/terapkan', [
+            'employee_id' => $env['staffEmp']->id,
+        ])->assertRedirect();
+        $twoFaItem = EmployeeOnboardingItem::query()->where('verification_mode', 'auto_2fa')->firstOrFail();
+
+        $this->actingAs($env['admin'])->get('/perusahaan?tab=onboarding')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('onboardingGroups.0.items.3.action_url', null)
+                ->where('onboardingGroups.0.items.3.can_remind', true)
+            );
+        $this->actingAs($env['staff'])->get('/perusahaan?tab=onboarding')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('onboardingGroups.0.items.3.action_url', '/settings/security')
+                ->where('onboardingGroups.0.items.3.can_remind', false)
+            );
+        $this->actingAs($env['admin'])->post("/perusahaan/onboarding/item/{$twoFaItem->id}/ingatkan")->assertRedirect();
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $env['staff']->id,
+            'entity_type' => 'EmployeeOnboardingReminder',
+            'entity_id' => $twoFaItem->id,
+            'link_url' => '/settings/security',
+        ]);
     }
 }

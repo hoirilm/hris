@@ -136,6 +136,7 @@ export type OnboardingItemRow = {
     due_date: string | null;
     can_submit: boolean;
     can_review: boolean;
+    can_remind: boolean;
     can_reopen: boolean;
     can_toggle: boolean;
     proof: {

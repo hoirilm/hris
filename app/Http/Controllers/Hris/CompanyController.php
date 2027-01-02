@@ -307,6 +307,10 @@ class CompanyController extends Controller
                     $eval = OnboardingVerifier::evaluate($it, $emp, $obContext);
                     $mode = (string) ($it->verification_mode ?: 'manual_note');
                     $isOwner = $myEmployee !== null && (int) $it->employee_id === (int) $myEmployee->id;
+                    // Never send HR/Admin to their own personal /settings/security page for another employee's 2FA check
+                    $actionUrl = ($mode === 'auto_2fa' && ! $isOwner) ? null : $eval['action_url'];
+                    $actionLabel = ($mode === 'auto_2fa' && ! $isOwner) ? null : $eval['action_label'];
+                    $canRemind = $canManageCompany && ! $isOwner && ! $eval['effective_completed'] && $eval['effective_status'] !== 'submitted';
                     $canSubmit = ! $eval['is_auto']
                         && ($mode !== 'hr_only' ? ($canManageCompany || $isOwner) : $canManageCompany)
                         && in_array($eval['effective_status'], ['pending', 'rejected'], true);
@@ -324,8 +328,8 @@ class CompanyController extends Controller
                         'auto_passed' => $eval['auto_passed'],
                         'missing' => $eval['missing'],
                         'summary' => $eval['summary'],
-                        'action_url' => $eval['action_url'],
-                        'action_label' => $eval['action_label'],
+                        'action_url' => $actionUrl,
+                        'action_label' => $actionLabel,
                         'notes' => $it->notes,
                         'submitted_at' => $it->submitted_at?->toISOString(),
                         'submitted_by' => $it->submitter?->name,
@@ -337,6 +341,7 @@ class CompanyController extends Controller
                         'due_date' => $it->due_date?->toDateString(),
                         'can_submit' => $canSubmit,
                         'can_review' => $canReview,
+                        'can_remind' => $canRemind,
                         'can_reopen' => $canManageCompany && ! $eval['is_auto'] && $eval['effective_completed'],
                         'can_toggle' => $canManageCompany && ! $eval['is_auto'],
                         'proof' => $it->proofAttachment ? [
@@ -1215,6 +1220,30 @@ class CompanyController extends Controller
         ]);
 
         return back()->with('success', 'Langkah onboarding dibuka kembali.');
+    }
+
+    public function remindOnboardingItem(Request $request, EmployeeOnboardingItem $item): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canManageSettings(), 403);
+
+        $employee = $item->employee()->first(['id', 'user_id', 'full_name']);
+        if ($employee === null || $employee->user_id === null) {
+            return back()->with('error', 'Akun karyawan belum terhubung untuk dikirim notifikasi.');
+        }
+
+        $link = $item->verification_mode === 'auto_2fa' ? '/settings/security' : '/perusahaan?tab=onboarding';
+        AppNotifier::notifyEmployee(
+            $employee,
+            'onboarding',
+            "Pengingat Onboarding: {$item->title}",
+            "Mohon segera selesaikan langkah onboarding \"{$item->title}\" (diingatkan oleh {$user->name}).",
+            $link,
+            'EmployeeOnboardingReminder',
+            (int) $item->id,
+        );
+
+        return back()->with('success', "Pengingat dikirim ke {$employee->full_name}.");
     }
 
     // --- COMPANY ASSETS (CENTRALIZED POOL + HANDOVER HISTORY) ---

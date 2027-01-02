@@ -2,6 +2,7 @@ import { Link, router, useForm } from '@inertiajs/react';
 import {
     AlertCircle,
     ArrowUpRight,
+    Bell,
     CheckCircle2,
     Circle,
     Clock,
@@ -677,6 +678,27 @@ export function OnboardingPanel({
                                                         </>
                                                     )}
 
+                                                    {it.can_remind && (
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7 px-2.5 text-[11px]"
+                                                            onClick={() =>
+                                                                router.post(
+                                                                    `/perusahaan/onboarding/item/${it.id}/ingatkan`,
+                                                                    {},
+                                                                    {
+                                                                        preserveScroll: true,
+                                                                    },
+                                                                )
+                                                            }
+                                                        >
+                                                            <Bell className="size-3" />
+                                                            Ingatkan
+                                                        </Button>
+                                                    )}
+
                                                     {it.can_reopen && (
                                                         <Button
                                                             type="button"
@@ -715,9 +737,9 @@ export function OnboardingPanel({
                                 : 'Tambah Langkah Template'}
                         </DialogTitle>
                         <DialogDescription>
-                            Pilih cara verifikasi agar langkah onboarding
-                            memiliki bukti atau pengecekan nyata, bukan sekadar
-                            centang kosong.
+                            {editingTpl
+                                ? 'Perubahan template berlaku untuk checklist karyawan yang diterapkan berikutnya.'
+                                : 'Pilih cara verifikasi agar langkah onboarding memiliki bukti atau pengecekan nyata, bukan sekadar centang kosong.'}
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={submitTpl} className="space-y-4">

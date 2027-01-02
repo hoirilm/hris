@@ -101,6 +101,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/onboarding/item/{item}/toggle', [CompanyController::class, 'toggleOnboardingItem'])->name('onboarding.item.toggle');
         Route::post('/onboarding/item/{item}/kirim', [CompanyController::class, 'submitOnboardingItem'])->name('onboarding.item.submit');
         Route::post('/onboarding/item/{item}/verifikasi', [CompanyController::class, 'reviewOnboardingItem'])->name('onboarding.item.review');
+        Route::post('/onboarding/item/{item}/ingatkan', [CompanyController::class, 'remindOnboardingItem'])->name('onboarding.item.remind');
 
         Route::post('/aset', [CompanyController::class, 'storeAsset'])->name('assets.store');
         Route::post('/aset/{asset}/serah-terima', [CompanyController::class, 'handoverAsset'])->name('assets.handover');
